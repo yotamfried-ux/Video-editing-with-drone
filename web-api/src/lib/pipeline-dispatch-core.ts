@@ -41,6 +41,8 @@ export type DispatchDeps = {
   repo: string;
   token: string;
   ref: string;
+  cloudRunJob?: string;
+  cloudRunToken?: string;
   now?: () => number;
   logError?: (message: string, detail?: unknown) => void;
 };
@@ -146,26 +148,69 @@ export async function dispatchPipelineRun(
     return { status: 409, body: { error: message, pipeline_run_id: run.id, active_pipeline_run_id: earlier.id } };
   }
 
+  const cloudRunJob = (deps.cloudRunJob ?? process.env.CLOUD_RUN_PIPELINE_JOB ?? '').trim();
   try {
-    const response = await deps.fetchImpl(
-      `https://api.github.com/repos/${deps.repo}/actions/workflows/pipeline-run.yml/dispatches`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${deps.token}`,
-          Accept: 'application/vnd.github+json',
-          'Content-Type': 'application/json',
+    if (cloudRunJob) {
+      let accessToken = (deps.cloudRunToken ?? '').trim();
+      if (!accessToken) {
+        const metaRes = await fetch(
+          'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token',
+          { headers: { 'Metadata-Flavor': 'Google' } },
+        );
+        if (!metaRes.ok) {
+          throw new Error(`Metadata token fetch failed (${metaRes.status})`);
+        }
+        const metaJson = (await metaRes.json()) as { access_token?: string };
+        accessToken = metaJson.access_token ?? '';
+      }
+      const crRes = await deps.fetchImpl(
+        `https://run.googleapis.com/v2/${cloudRunJob}:run`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            overrides: {
+              containerOverrides: [{
+                env: [
+                  { name: 'PIPELINE_MODE', value: 'run' },
+                  { name: 'TRACKED_RUN_ID', value: run.id },
+                  { name: 'RESET', value: opts.mode === 'reset_and_rerun' ? 'true' : 'false' },
+                  { name: 'FULL_CLEAN', value: fullClean ? 'true' : 'false' },
+                ],
+              }],
+            },
+          }),
         },
-        body: JSON.stringify({ ref: deps.ref, inputs: buildWorkflowInputs(opts.mode, fullClean, run.id) }),
-      },
-    );
-    if (response.status !== 204) {
-      const message = deps.describeGithubError(response.status, await response.text());
-      await fail(message);
-      return { status: 502, body: { error: message, pipeline_run_id: run.id } };
+      );
+      if (crRes.status < 200 || crRes.status >= 300) {
+        const message = `Cloud Run Job dispatch failed (${crRes.status}): ${await crRes.text()}`;
+        await fail(message);
+        return { status: 502, body: { error: message, pipeline_run_id: run.id } };
+      }
+    } else {
+      const response = await deps.fetchImpl(
+        `https://api.github.com/repos/${deps.repo}/actions/workflows/pipeline-run.yml/dispatches`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${deps.token}`,
+            Accept: 'application/vnd.github+json',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ ref: deps.ref, inputs: buildWorkflowInputs(opts.mode, fullClean, run.id) }),
+        },
+      );
+      if (response.status !== 204) {
+        const message = deps.describeGithubError(response.status, await response.text());
+        await fail(message);
+        return { status: 502, body: { error: message, pipeline_run_id: run.id } };
+      }
     }
   } catch (error) {
-    const message = `GitHub dispatch failed: ${error instanceof Error ? error.message : 'unknown error'}`;
+    const message = `Pipeline dispatch failed: ${error instanceof Error ? error.message : 'unknown error'}`;
     await fail(message);
     return { status: 502, body: { error: message, pipeline_run_id: run.id } };
   }

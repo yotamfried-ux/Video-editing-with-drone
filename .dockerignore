@@ -1,0 +1,12 @@
+.git
+node_modules
+web-api
+annotation-studio
+mobile
+android
+ios
+.next
+docs
+*.md
+tests/fixtures
+.artifacts
