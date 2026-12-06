@@ -78,3 +78,5 @@ annotation-studio/.e2e-cloud-*/
 
 # YOLO weights are restored/verified by the workflow (models cache), never committed.
 /yolo*.pt
+
+mobile/google-services.json
