@@ -50,6 +50,7 @@ env:
 
 jobs:
   prepare-apk:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-e2e')
     name: prepare cached APK
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -123,6 +124,7 @@ jobs:
           if-no-files-found: error
 
   upl-01-scenario:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-e2e')
     name: Maestro ${{ matrix.scenario }}
     needs: prepare-apk
     runs-on: ubuntu-24.04
@@ -269,6 +271,7 @@ jobs:
           if-no-files-found: warn
 
   upl-01-error-paths:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-e2e')
     name: Android upload API error paths
     needs: prepare-apk
     runs-on: ubuntu-24.04

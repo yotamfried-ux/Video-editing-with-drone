@@ -200,11 +200,16 @@ on:
       - '.github/workflows/pipeline-run.yml'
       - '.github/workflows/cost-time-optimizations-check.yml'
 
+concurrency:
+  group: cost-time-optimizations-check-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   contract:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-e2e')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

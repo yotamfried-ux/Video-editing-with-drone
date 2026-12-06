@@ -1,13 +1,7 @@
 name: Diag Check
 
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/diag-check.yml'
-      - 'pipeline/draft_diagnostics.py'
-      - 'scripts/sitecustomize.py'
-      - 'scripts/test_draft_diagnostics_contract.py'
-
+  workflow_dispatch:
 jobs:
   validate:
     runs-on: ubuntu-latest

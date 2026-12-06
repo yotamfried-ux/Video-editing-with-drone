@@ -8,6 +8,10 @@ on:
       - 'pipeline/runtime_quality.py'
       - 'scripts/test_bbox_crop_contract.py'
 
+concurrency:
+  group: bbox-crop-check-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   validate:
     runs-on: ubuntu-latest

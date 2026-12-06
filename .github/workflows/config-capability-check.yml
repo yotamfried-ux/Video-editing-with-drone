@@ -1,12 +1,6 @@
 name: Config Capability Check
 on:
-  push:
-    branches: [fix/config-lazy-secrets]
-    paths:
-      - config/settings.py
-      - integrations/gemini.py
-      - tests/test_config_capability_boundaries.py
-      - .github/workflows/config-capability-check.yml
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

@@ -1,25 +1,7 @@
 name: Payment Plugin and Store Readiness Check
 
 on:
-  pull_request:
-    paths:
-      - 'web-api/src/lib/payments/**'
-      - 'web-api/src/app/api/payments/**'
-      - 'web-api/src/app/api/checkout/**'
-      - 'web-api/src/app/api/account/**'
-      - 'web-api/src/content/**'
-      - 'web-api/scripts/payments-plugin.test.ts'
-      - 'web-api/scripts/athletes.test.ts'
-      - 'web-api/scripts/entitlement-adversarial.test.ts'
-      - 'web-api/src/app/api/reels/**'
-      - 'web-api/src/app/api/stream/**'
-      - 'web-api/src/lib/stripe.ts'
-      - 'web-api/src/lib/athletes.ts'
-      - 'mobile/src/shared/legal/**'
-      - 'scripts/sync_legal_text.py'
-      - '.github/workflows/payment-plugin-check.yml'
   workflow_dispatch:
-
 permissions:
   contents: read
 

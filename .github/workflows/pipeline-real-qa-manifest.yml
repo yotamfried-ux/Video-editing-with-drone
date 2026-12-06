@@ -10,6 +10,10 @@ on:
       - 'pipeline/stages/editor.py'
   workflow_dispatch:
 
+concurrency:
+  group: pipeline-real-qa-manifest-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

@@ -11,6 +11,10 @@ on:
       - '.github/workflows/multi-person-clip-gate-check.yml'
   workflow_dispatch:
 
+concurrency:
+  group: multi-person-clip-gate-check-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   multi-person-clip-gate:
     runs-on: ubuntu-latest

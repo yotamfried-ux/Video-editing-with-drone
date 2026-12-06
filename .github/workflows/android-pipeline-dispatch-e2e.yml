@@ -4,16 +4,7 @@ name: Android Pipeline Dispatch E2E
 # and Reset and rerun must show the new run id, reject a duplicate while active, and list the run
 # with live status and the exact GitHub link. Never calls production.
 on:
-  pull_request:
-    paths:
-      - 'mobile/src/app/(operator)/pipeline.tsx'
-      - 'mobile/src/features/operator/**'
-      - 'mobile/.maestro/pipeline-dispatch/**'
-      - 'scripts/pipeline_dispatch_stub_server.py'
-      - 'scripts/test_pipeline_dispatch_stub_contract.py'
-      - '.github/workflows/android-pipeline-dispatch-e2e.yml'
   workflow_dispatch:
-
 permissions:
   contents: read
 

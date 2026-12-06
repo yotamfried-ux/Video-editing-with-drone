@@ -8,6 +8,10 @@ on:
       - 'scripts/test_llm_cost_logging_contract.py'
       - '.github/workflows/llm-cost-logging-check.yml'
 
+concurrency:
+  group: llm-cost-logging-check-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

@@ -15,6 +15,10 @@ on:
       - '.github/workflows/cold-inference-contract.yml'
       - 'scripts/assert_cold_inference.py'
       - 'scripts/test_cold_inference_contract.py'
+concurrency:
+  group: cold-inference-contract-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 jobs:

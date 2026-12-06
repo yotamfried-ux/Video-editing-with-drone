@@ -22,6 +22,10 @@ on:
       - '.github/workflows/quality-first-4k-contract.yml'
   workflow_dispatch:
 
+concurrency:
+  group: quality-first-4k-contract-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   contract:
     # Same image as pipeline-run.yml so the contract validates the encoder production uses.

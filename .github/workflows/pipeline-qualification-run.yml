@@ -7,6 +7,9 @@
 name: Pipeline Qualification Run (isolated namespace)
 'on':
   pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
     types:
     - labeled
 permissions:

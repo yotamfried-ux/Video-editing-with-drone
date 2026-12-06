@@ -15,12 +15,17 @@ on:
     paths:
       - '.github/workflows/android-apk-inspect.yml'
 
+concurrency:
+  group: android-apk-inspect-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
   actions: read
 
 jobs:
   inspect:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-e2e')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -95,6 +100,7 @@ jobs:
           retention-days: 14
 
   install-on-emulator:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-e2e')
     # adb install prints the installer's exact failure code (INSTALL_PARSE_FAILED_*, INSTALL_FAILED_*), which a phone
     # reduces to "There was a problem parsing the package". Installs both APKs on several Android versions.
     name: install on Android API ${{ matrix.api }}

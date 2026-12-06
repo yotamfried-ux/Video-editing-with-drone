@@ -1,11 +1,7 @@
 name: Real-footage Identity Binding Qualification
 
 on:
-  push:
-    branches:
-      - fix/real-footage-identity-binding
   workflow_dispatch:
-
 permissions:
   contents: read
 

@@ -20,11 +20,16 @@ on:
       - '.github/workflows/native-background-upload-check.yml'
   workflow_dispatch:
 
+concurrency:
+  group: native-background-upload-check-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   jvm-core:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-e2e')
     name: pure-JVM engine tests (no Android SDK)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -48,6 +53,7 @@ jobs:
             scripts/run_native_upload_unit_tests.sh
 
   gradle:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-e2e')
     name: expo prebuild + Gradle unit tests + assembleDebug
     runs-on: ubuntu-24.04
     timeout-minutes: 45

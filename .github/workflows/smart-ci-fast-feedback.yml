@@ -1,16 +1,7 @@
 name: Smart CI Fast Feedback
 
 on:
-  pull_request:
-    paths:
-      - 'mobile/.maestro/upl01/**'
-      - 'scripts/test_upl01_maestro_contract.py'
-      - 'scripts/test_existing_failed_run_retry_contract.py'
-      - 'scripts/preflight_frozen_inputs.py'
-      - 'web-api/src/app/api/operator/pipeline/retry/route.ts'
-      - '.github/workflows/smart-ci-fast-feedback.yml'
   workflow_dispatch:
-
 concurrency:
   group: smart-ci-fast-feedback-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true

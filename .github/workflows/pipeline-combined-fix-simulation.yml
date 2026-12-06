@@ -10,6 +10,10 @@ on:
       - '.github/workflows/pipeline-combined-fix-simulation.yml'
   workflow_dispatch:
 
+concurrency:
+  group: pipeline-combined-fix-simulation-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

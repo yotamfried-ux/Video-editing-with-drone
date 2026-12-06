@@ -10,6 +10,10 @@ on:
       - 'pipeline/qa_gate_policy.py'
       - 'scripts/test_qa_reedit_noop_contract.py'
 
+concurrency:
+  group: qa-reedit-noop-check-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   validate:
     runs-on: ubuntu-latest

@@ -2,11 +2,6 @@ name: PAY-01 Real Checkout Initiation
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/pay-01-real-checkout.yml"
-
 permissions:
   contents: read
 

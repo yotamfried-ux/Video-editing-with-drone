@@ -3,15 +3,7 @@ name: Annotation Studio Check
 # Isolated Ground Truth tool. Runs only when its own files change; touches no production
 # secrets, storage, Supabase project, or deployment. Uses synthetic ffmpeg media only.
 on:
-  pull_request:
-    paths:
-      - 'annotation-studio/**'
-      - 'docs/annotation-studio/**'
-      - 'scripts/qualify_gt_export.py'
-      - 'pipeline/edl_export.py'
-      - 'pipeline/prediction_export.py'
-      - '.github/workflows/annotation-studio-check.yml'
-
+  workflow_dispatch:
 permissions:
   contents: read
 

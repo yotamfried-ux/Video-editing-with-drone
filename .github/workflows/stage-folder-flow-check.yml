@@ -24,6 +24,10 @@ on:
       - '.github/workflows/stage-folder-flow-check.yml'
   workflow_dispatch:
 
+concurrency:
+  group: stage-folder-flow-check-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

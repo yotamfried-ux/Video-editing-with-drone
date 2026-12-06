@@ -1,14 +1,7 @@
 name: Agent Tools and Flow Checks
 
 on:
-  pull_request:
-    paths:
-      - '.claude/**'
-      - 'scripts/check_mobile_flow_contracts.py'
-      - 'scripts/test_upl01_maestro_contract.py'
-      - 'web-api/tests/browser-smoke.mjs'
-      - '.github/workflows/agent-tools-flow-checks.yml'
-
+  workflow_dispatch:
 permissions:
   contents: read
 

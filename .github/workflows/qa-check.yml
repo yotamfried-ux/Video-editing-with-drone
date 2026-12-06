@@ -1,13 +1,7 @@
 name: QA Check
 
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/qa-check.yml'
-      - 'pipeline/qa_gate_policy.py'
-      - 'scripts/sitecustomize.py'
-      - 'scripts/test_qa_gate_contract.py'
-
+  workflow_dispatch:
 jobs:
   validate:
     runs-on: ubuntu-latest

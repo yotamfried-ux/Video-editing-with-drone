@@ -14,6 +14,10 @@ on:
       - 'pipeline/publishable_reel_policy.py'
   workflow_dispatch:
 
+concurrency:
+  group: pipeline-integrated-video-qualification-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

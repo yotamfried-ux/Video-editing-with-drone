@@ -1,19 +1,6 @@
 name: Gemini model and billing notice
 on:
-  schedule:
-    - cron: '17 6 * * *'
   workflow_dispatch:
-    inputs:
-      send_email:
-        description: 'Send email if the monitor detects an alert'
-        type: boolean
-        default: false
-  pull_request:
-    paths:
-      - '.github/workflows/gemini-model-notice.yml'
-      - 'scripts/check_gemini_model_notice.py'
-      - 'tests/test_gemini_model_notice.py'
-
 permissions:
   contents: read
 

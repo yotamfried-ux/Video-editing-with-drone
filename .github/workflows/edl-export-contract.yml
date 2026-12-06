@@ -18,6 +18,10 @@ on:
       - '.github/workflows/edl-export-contract.yml'
   workflow_dispatch:
 
+concurrency:
+  group: edl-export-contract-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

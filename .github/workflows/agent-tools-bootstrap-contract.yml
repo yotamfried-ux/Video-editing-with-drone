@@ -24,6 +24,10 @@ on:
       - '.gitignore'
       - '.github/workflows/agent-tools-bootstrap-contract.yml'
 
+concurrency:
+  group: agent-tools-bootstrap-contract-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

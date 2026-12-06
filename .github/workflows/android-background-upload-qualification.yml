@@ -11,24 +11,7 @@ name: Android Background Upload Qualification
 # qualification is an explicit workflow_dispatch with scenarios=all, and only that run can report Qualified: YES.
 
 on:
-  push:
-    branches:
-      - feat/android-background-uploads
-    paths:
-      - .github/workflows/android-background-upload-qualification.yml
-      - mobile/.maestro/background-upload/**
-      - mobile/modules/sportreel-source-reader/**
-      - mobile/src/features/operator/**
-      - mobile/src/app/(operator)/**
-      - scripts/background_upload_evidence.py
-      - scripts/make_background_upload_fixtures.sh
   workflow_dispatch:
-    inputs:
-      scenarios:
-        description: 'Comma-separated scenarios to run, or "all" (single-scenario runs make harness iteration cheap)'
-        required: false
-        default: 'all'
-
 permissions:
   contents: read
 

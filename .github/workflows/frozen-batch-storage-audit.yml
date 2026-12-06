@@ -3,20 +3,7 @@ name: Frozen Batch Storage Audit (read-only)
 # Read-only forensic: HEADs every active verified source of one batch in R2 and compares
 # sizes with the verified size. Never writes to R2 or Supabase; never dispatches the pipeline.
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/frozen-batch-storage-audit.yml'
   workflow_dispatch:
-    inputs:
-      batch_id:
-        description: 'Batch id to audit'
-        required: true
-        type: string
-      sha256:
-        description: 'Also stream every object and compare SHA-256 (slow)'
-        type: boolean
-        default: false
-
 permissions:
   contents: read
 

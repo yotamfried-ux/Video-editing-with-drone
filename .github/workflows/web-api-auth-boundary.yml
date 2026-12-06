@@ -10,6 +10,10 @@ on:
       - 'scripts/web_api_operator_auth_boundary.py'
       - '.github/workflows/web-api-auth-boundary.yml'
 
+concurrency:
+  group: web-api-auth-boundary-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

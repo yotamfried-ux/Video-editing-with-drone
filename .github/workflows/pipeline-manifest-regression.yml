@@ -8,6 +8,10 @@ on:
       - 'scripts/test_publishable_multipart_manifest.py'
   workflow_dispatch:
 
+concurrency:
+  group: pipeline-manifest-regression-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

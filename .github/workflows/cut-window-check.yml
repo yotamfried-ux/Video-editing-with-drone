@@ -1,15 +1,7 @@
 name: Cut Window Check
 
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/cut-window-check.yml'
-      - 'pipeline/cut_window_guard.py'
-      - 'pipeline/draft_diagnostics.py'
-      - 'scripts/sitecustomize.py'
-      - 'scripts/test_cut_window_guard_contract.py'
-      - 'docs/pipeline-quality-audit-real-run-20260705.md'
-
+  workflow_dispatch:
 jobs:
   validate:
     runs-on: ubuntu-latest

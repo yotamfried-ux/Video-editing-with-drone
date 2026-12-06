@@ -7,9 +7,7 @@ name: Action Validity Experiment (EXP-14-002, read-only, label-triggered, capped
 #   label avexp-dry   -> grids + identity/coverage checks, NO model call ($0)
 #   label avexp-paid  -> production model calls, hard cap 0.40 USD (owner-authorized only)
 on:
-  pull_request:
-    types: [labeled]
-
+  workflow_dispatch:
 permissions:
   contents: read
   actions: read

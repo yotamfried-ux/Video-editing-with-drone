@@ -14,6 +14,10 @@ on:
       - "mobile/package.json"
       - ".github/workflows/payment-single-mechanism.yml"
 
+concurrency:
+  group: payment-single-mechanism-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

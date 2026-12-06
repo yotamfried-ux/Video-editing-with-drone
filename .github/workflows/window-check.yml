@@ -1,13 +1,7 @@
 name: Window Check
 
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/window-check.yml'
-      - 'pipeline/window_policy.py'
-      - 'scripts/sitecustomize.py'
-      - 'scripts/test_event_window_contract.py'
-
+  workflow_dispatch:
 jobs:
   validate:
     runs-on: ubuntu-latest

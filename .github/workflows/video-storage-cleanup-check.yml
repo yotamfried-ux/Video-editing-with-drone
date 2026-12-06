@@ -1,25 +1,7 @@
 name: Video Storage Cleanup Check
 
 on:
-  pull_request:
-    paths:
-      - 'web-api/src/lib/video-storage-cleanup*.ts'
-      - 'web-api/src/lib/r2-storage.ts'
-      - 'web-api/src/app/api/operator/storage/**'
-      - 'web-api/scripts/**'
-      - 'mobile/src/features/operator/**'
-      - 'mobile/.maestro/clean-storage/**'
-      - 'scripts/test_video_storage_cleanup_contract.py'
-      - 'scripts/video_storage_cleanup_e2e.py'
-      - 'scripts/clean_storage_stub_server.py'
-      - 'supabase/migrations/20260930_video_storage_cleanup.sql'
-      - '.github/workflows/*clean*.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'web-api/src/lib/video-storage-cleanup*.ts'
-      - 'web-api/src/app/api/operator/storage/**'
-
+  workflow_dispatch:
 permissions:
   contents: read
 

@@ -11,6 +11,10 @@ on:
       - 'scripts/print_run_diagnostics.py'
       - 'scripts/test_event_funnel_contract.py'
 
+concurrency:
+  group: event-funnel-contract-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   validate:
     runs-on: ubuntu-latest

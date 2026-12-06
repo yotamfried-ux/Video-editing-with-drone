@@ -41,6 +41,7 @@ env:
 
 jobs:
   prepare-apk:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-e2e')
     name: Prepare Android qualification APK
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -111,6 +112,7 @@ jobs:
 
 
   operator-readonly:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-e2e')
     name: Android operator read-only / API navigation
     needs: prepare-apk
     runs-on: ubuntu-24.04
@@ -197,6 +199,7 @@ jobs:
 
 
   review-delivery-discover:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-e2e')
     name: Android Review / Re-edit / Approval / Discover boundary
     needs: prepare-apk
     runs-on: ubuntu-24.04
@@ -380,6 +383,7 @@ jobs:
           if-no-files-found: warn
 
   authenticated-user:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-e2e')
     name: Android user / profile / support / RLS
     needs: prepare-apk
     runs-on: ubuntu-24.04

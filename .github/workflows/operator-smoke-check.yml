@@ -316,6 +316,10 @@ on:
       - 'mobile/src/features/operator/hooks/usePipelineStatus.ts'
       - 'mobile/src/features/operator/types/contracts.ts'
 
+concurrency:
+  group: operator-smoke-check-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

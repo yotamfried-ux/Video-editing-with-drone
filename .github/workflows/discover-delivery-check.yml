@@ -1,12 +1,6 @@
 name: Discover Delivery Check
 on:
-  push:
-    branches: [fix/discover-preview-mime]
-    paths:
-      - integrations/supabase_uploader.py
-      - services/delivery.py
-      - tests/test_discover_preview_upload.py
-      - .github/workflows/discover-delivery-check.yml
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

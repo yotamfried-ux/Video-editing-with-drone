@@ -19,11 +19,16 @@ on:
     paths:
       - '.github/workflows/visual-review-frames.yml'
 
+concurrency:
+  group: visual-review-frames-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   frames:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-e2e')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:

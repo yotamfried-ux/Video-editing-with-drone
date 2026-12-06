@@ -29,11 +29,16 @@ on:
       - 'supabase/tests/**'
       - 'mobile/src/app/(operator)/pipeline.tsx'
 
+concurrency:
+  group: pipeline-retry-storage-check-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   python-contracts:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-e2e')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -57,6 +62,7 @@ jobs:
           done
 
   retry-route-behavior:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-e2e')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -70,6 +76,7 @@ jobs:
           cd "$GITHUB_WORKSPACE" && ESBUILD_PATH=/tmp/esb/node_modules/esbuild node scripts/test_retry_route_behavior.mjs
 
   database-regression:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-e2e')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:

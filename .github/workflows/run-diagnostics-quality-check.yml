@@ -9,6 +9,10 @@ on:
       - 'scripts/test_run_diagnostics_quality_sidecar_contract.py'
       - 'pipeline/perception/runtime.py'
 
+concurrency:
+  group: run-diagnostics-quality-check-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   validate:
     runs-on: ubuntu-latest

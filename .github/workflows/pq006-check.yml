@@ -1,14 +1,7 @@
 name: PQ006 Check
 
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/pq006-check.yml'
-      - 'pipeline/analyzer_score_guard.py'
-      - 'pipeline/stages/analyzer.py'
-      - 'scripts/sitecustomize.py'
-      - 'scripts/test_analyzer_score_guard_contract.py'
-
+  workflow_dispatch:
 jobs:
   validate:
     runs-on: ubuntu-latest

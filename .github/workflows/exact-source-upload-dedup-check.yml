@@ -15,6 +15,10 @@ on:
       - 'web-api/src/app/api/operator/upload/verify/route.ts'
       - 'web-api/src/lib/source-upload-manifest.ts'
 
+concurrency:
+  group: exact-source-upload-dedup-check-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

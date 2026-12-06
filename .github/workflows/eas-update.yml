@@ -26,6 +26,10 @@ on:
           - preview
           - production
 
+concurrency:
+  group: eas-update-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   update:
     name: Push OTA update (preview channel)

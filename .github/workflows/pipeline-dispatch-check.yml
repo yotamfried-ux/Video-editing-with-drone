@@ -21,6 +21,10 @@ on:
       - '.github/workflows/pipeline-run.yml'
       - '.github/workflows/pipeline-dispatch-check.yml'
 
+concurrency:
+  group: pipeline-dispatch-check-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

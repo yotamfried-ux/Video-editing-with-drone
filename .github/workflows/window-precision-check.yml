@@ -11,6 +11,10 @@ on:
       - 'pipeline/perception/runtime.py'
       - 'scripts/test_window_precision_contract.py'
 
+concurrency:
+  group: window-precision-check-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   validate:
     runs-on: ubuntu-latest

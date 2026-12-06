@@ -80,6 +80,10 @@ on:
       - 'mobile/src/shared/components/Card.tsx'
   workflow_dispatch:
 
+concurrency:
+  group: performance-reel-contract-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

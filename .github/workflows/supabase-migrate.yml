@@ -1,27 +1,7 @@
 name: Run Supabase Migration
 
 on:
-  # Manual runner for any migration.
   workflow_dispatch:
-    inputs:
-      migration:
-        description: "Migration filename under supabase/migrations"
-        required: true
-        type: string
-        default: "20260624_add_pipeline_runs.sql"
-      confirm_apply:
-        description: "Type APPLY to run against the live database"
-        required: true
-        type: string
-        default: "DRY_RUN"
-
-  # One-time bootstrap for the current pipeline_runs migration. This fires when
-  # this workflow change reaches main. The SQL is idempotent, so reruns are safe.
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/supabase-migrate.yml"
-
 permissions:
   contents: read
 

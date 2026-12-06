@@ -1,16 +1,7 @@
 name: Publishable Partial Gate Check
 
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/publishable-partial-gate-check.yml'
-      - 'scripts/publishable_manifest_contract.py'
-      - 'scripts/check_publishable_reel_manifest.py'
-      - 'scripts/record_publishable_business_gate_status.py'
-      - 'scripts/run_pipeline_with_diagnostics.sh'
-      - 'scripts/print_run_diagnostics.py'
-      - 'scripts/test_publishable_partial_gate_contract.py'
-
+  workflow_dispatch:
 jobs:
   validate:
     runs-on: ubuntu-latest

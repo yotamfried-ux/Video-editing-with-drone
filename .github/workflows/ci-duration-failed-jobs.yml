@@ -1,15 +1,7 @@
 name: CI Duration and Failed Jobs
 
 on:
-  workflow_run:
-    workflows:
-      - Smart CI Fast Feedback
-      - UPL-01 Maestro Contract Check
-      - Pipeline Retry Storage Check
-      - UPL-01 Android App Upload E2E
-      - Full Android App Qualification
-    types: [completed]
-
+  workflow_dispatch:
 permissions:
   actions: write
   contents: read

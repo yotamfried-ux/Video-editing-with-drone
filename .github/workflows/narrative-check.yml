@@ -9,6 +9,10 @@ on:
       - 'scripts/sitecustomize.py'
       - 'scripts/test_narrative_policy_contract.py'
 
+concurrency:
+  group: narrative-check-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   validate:
     runs-on: ubuntu-latest
