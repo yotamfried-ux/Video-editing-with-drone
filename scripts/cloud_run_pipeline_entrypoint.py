@@ -15,9 +15,19 @@ import subprocess
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
 SAFE_IDENT = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
+PRISMA_ONLY_PARAMS = {"connection_limit", "pool_timeout", "schema", "pgbouncer"}
+
+
+def _sanitize_pg_url(url: str) -> str:
+    if not url:
+        return url
+    u = urlparse(url)
+    qs = parse_qs(u.query, keep_blank_values=True)
+    clean_qs = {k: v for k, v in qs.items() if k not in PRISMA_ONLY_PARAMS}
+    return urlunparse(u._replace(query=urlencode(clean_qs, doseq=True)))
 
 
 def _build_where(params: dict[str, list[str]]):
@@ -166,7 +176,7 @@ def run_cmd(cmd: list[str], check: bool = True) -> int:
 
 def main() -> int:
     mode = os.getenv("PIPELINE_MODE", "run").strip().lower()
-    db_url = os.getenv("CLOUD_SQL_DATABASE_URL", "").strip()
+    db_url = _sanitize_pg_url(os.getenv("CLOUD_SQL_DATABASE_URL", "").strip())
     if db_url:
         start_postgrest_shim(db_url, 54321)
         os.environ["SUPABASE_URL"] = "http://127.0.0.1:54321"
