@@ -1,3 +1,5 @@
+> **[INFRASTRUCTURE.md](INFRASTRUCTURE.md) (2026-12-11):** Migrated from Render/Supabase/Vercel/Upstash to **Google Cloud** (`sportreel-test-lab`: Cloud Run + cross-project Cloud SQL `sportreel_db`) with **Cloudflare R2** video storage, **Stripe**, **Resend**, and **Gemini API**.
+
 # SportReel — personal sports reels from shared footage
 
 SportReel turns raw or edited sports footage into a personal, publishable social-media video for every athlete who performs at least one usable action in the footage. The system is an app-controlled production platform with a mobile operator surface, a Next.js API boundary, GitHub Actions orchestration, Python video processing, storage, Supabase tracking, delivery approval, payments, and Discover.
