@@ -1,0 +1,93 @@
+{
+  "schema_version": "1.0.0",
+  "project_name": "Video-editing-with-drone (SportReel / SportReel Studio)",
+  "repository": "yotamfried-ux/Video-editing-with-drone",
+  "last_verified": "2026-12-11",
+  "classification": "MIGRATED",
+  "gcp_project_ids": [
+    "sportreel-test-lab",
+    "d2r-management"
+  ],
+  "active_providers": [
+    {
+      "layer": "Application Hosting",
+      "name": "Google Cloud Run",
+      "resource": "video-editing-with-drone-staging, sportreel-studio-staging (us-central1)",
+      "status": "ACTIVE"
+    },
+    {
+      "layer": "Pipeline Jobs",
+      "name": "Google Cloud Run Jobs",
+      "resource": "sportreel-pipeline-runner, pg-migrator",
+      "status": "ACTIVE"
+    },
+    {
+      "layer": "Database",
+      "name": "Google Cloud SQL (PostgreSQL)",
+      "resource": "d2r-shared-pg / sportreel_db (27 tables, cross-project in d2r-management)",
+      "status": "ACTIVE_SHARED"
+    },
+    {
+      "layer": "Object / Video Storage",
+      "name": "Cloudflare R2 + Google Drive",
+      "resource": "R2_* ($0 egress), APPROVED_FOLDER_ID, REVIEW_FOLDER_ID",
+      "status": "ACTIVE"
+    },
+    {
+      "layer": "Payments / Email / AI",
+      "name": "Stripe + Resend + Gemini API",
+      "resource": "STRIPE_*, RESEND_*, GEMINI_API_KEY",
+      "status": "ACTIVE"
+    },
+    {
+      "layer": "Secrets",
+      "name": "Google Secret Manager",
+      "resource": "24 secrets in sportreel-test-lab",
+      "status": "ACTIVE"
+    }
+  ],
+  "retired_providers": [
+    {
+      "name": "Render",
+      "status": "RETIRED",
+      "note": "Replaced by Cloud Run in sportreel-test-lab."
+    },
+    {
+      "name": "Supabase",
+      "status": "RETIRED",
+      "note": "sportreel Supabase DB migrated to Cloud SQL sportreel_db (27/27 tables)."
+    },
+    {
+      "name": "Vercel",
+      "status": "RETIRED",
+      "note": "Replaced by Cloud Run."
+    },
+    {
+      "name": "Upstash Redis",
+      "status": "RETIRED",
+      "note": "Deleted on Upstash."
+    }
+  ],
+  "required_env_vars": [
+    "CLOUD_SQL_DATABASE_URL",
+    "APP_DOMAIN",
+    "OPERATOR_SECRET",
+    "STUDIO_TOKEN",
+    "R2_ACCOUNT_ID",
+    "R2_BUCKET",
+    "R2_ACCESS_KEY_ID",
+    "R2_SECRET_ACCESS_KEY",
+    "STRIPE_SECRET_KEY",
+    "STRIPE_WEBHOOK_SECRET",
+    "RESEND_API_KEY",
+    "GEMINI_API_KEY"
+  ],
+  "evidence": [
+    "gcloud run services list --project=sportreel-test-lab",
+    "gcloud run jobs list --project=sportreel-test-lab",
+    "gcloud secrets list --project=sportreel-test-lab"
+  ],
+  "unresolved_questions": [
+    "Provision/verify production Cloudflare R2 bucket before domain cutover (studio.d2ryf.com / sportreel.d2ryf.com)."
+  ]
+}
