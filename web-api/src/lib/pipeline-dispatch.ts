@@ -29,18 +29,31 @@ const supabaseRunStore: RunStore = {
   },
 };
 
+async function getCloudRunAccessToken(): Promise<string> {
+  if (process.env.GCP_ACCESS_TOKEN) return process.env.GCP_ACCESS_TOKEN;
+  const res = await fetch(
+    'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token',
+    { headers: { 'Metadata-Flavor': 'Google' } },
+  );
+  if (!res.ok) throw new Error(`GCP metadata token failed (${res.status})`);
+  const data = (await res.json()) as { access_token?: string };
+  if (!data.access_token) throw new Error('GCP metadata response missing access_token');
+  return data.access_token;
+}
+
 // Route entry point shared by start-raw and reset-raw.
 export async function dispatchOperatorPipelineRun(mode: DispatchMode, fullClean = false): Promise<NextResponse> {
-  const token = process.env.GITHUB_DISPATCH_TOKEN;
-  const repo = process.env.GITHUB_REPO;
-  if (!token || !repo) return NextResponse.json({ error: 'GitHub dispatch is not configured' }, { status: 503 });
+  const project = process.env.CLOUD_RUN_PROJECT || 'sportreel-test-lab';
+  const region = process.env.CLOUD_RUN_REGION || 'us-central1';
+  const job = process.env.CLOUD_RUN_JOB || 'sportreel-pipeline-runner';
   const result = await dispatchPipelineRun({ mode, fullClean }, {
     store: supabaseRunStore,
     fetchImpl: (url, init) => fetch(url, init),
     describeGithubError: githubDispatchError,
-    repo,
-    token,
+    repo: process.env.GITHUB_REPO || '',
+    token: process.env.GITHUB_DISPATCH_TOKEN || '',
     ref: process.env.GITHUB_DISPATCH_REF || 'main',
+    cloudRun: { project, region, job, getAccessToken: getCloudRunAccessToken },
     logError: (message, detail) => console.error(message, detail),
   });
   return NextResponse.json(result.body, { status: result.status });

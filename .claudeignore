@@ -1,0 +1,8 @@
+node_modules/
+.next/
+dist/
+build/
+*.lock
+n8n-backup/
+.artifacts/
+.git/

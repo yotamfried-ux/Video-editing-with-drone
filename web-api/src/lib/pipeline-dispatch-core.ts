@@ -33,14 +33,22 @@ export interface RunStore {
   updateRun(id: string, patch: Record<string, unknown>, onlyIfStage?: string): Promise<{ error: string | null }>;
 }
 
+export type CloudRunTarget = {
+  project: string;
+  region: string;
+  job: string;
+  getAccessToken: () => Promise<string>;
+};
+
 export type DispatchDeps = {
   store: RunStore;
   fetchImpl: (url: string, init: { method: string; headers: Record<string, string>; body: string }) =>
-    Promise<{ status: number; text(): Promise<string> }>;
+    Promise<{ ok?: boolean; status: number; text(): Promise<string> }>;
   describeGithubError: (status: number, bodyText: string) => string;
   repo: string;
   token: string;
   ref: string;
+  cloudRun?: CloudRunTarget;
   now?: () => number;
   logError?: (message: string, detail?: unknown) => void;
 };
@@ -49,6 +57,10 @@ export type DispatchResult = { status: number; body: Record<string, unknown> };
 
 export function workflowUrl(repo: string): string {
   return `https://github.com/${repo}/actions/workflows/pipeline-run.yml`;
+}
+
+export function cloudRunJobUrl(cloudRun: CloudRunTarget): string {
+  return `https://console.cloud.google.com/run/jobs/details/${cloudRun.region}/${cloudRun.job}?project=${cloudRun.project}`;
 }
 
 export function buildRunMeta(mode: DispatchMode, fullClean: boolean): Record<string, unknown> {
@@ -70,6 +82,20 @@ export function buildWorkflowInputs(mode: DispatchMode, fullClean: boolean, runI
     batch_id: '',
     pipeline_run_id: runId,
   };
+}
+
+export function buildCloudRunEnvOverrides(
+  mode: DispatchMode,
+  fullClean: boolean,
+  runId: string,
+): Array<{ name: string; value: string }> {
+  const reset = mode === 'reset_and_rerun';
+  return [
+    { name: 'PIPELINE_MODE', value: reset ? 'reset' : 'run' },
+    { name: 'PIPELINE_RESET', value: String(reset) },
+    { name: 'PIPELINE_FULL_CLEAN', value: String(reset && fullClean) },
+    { name: 'PIPELINE_RUN_ID', value: runId },
+  ];
 }
 
 function parseTime(value: string): number {
@@ -147,25 +173,52 @@ export async function dispatchPipelineRun(
   }
 
   try {
-    const response = await deps.fetchImpl(
-      `https://api.github.com/repos/${deps.repo}/actions/workflows/pipeline-run.yml/dispatches`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${deps.token}`,
-          Accept: 'application/vnd.github+json',
-          'Content-Type': 'application/json',
+    if (deps.cloudRun) {
+      const accessToken = await deps.cloudRun.getAccessToken();
+      const { project, region, job } = deps.cloudRun;
+      const response = await deps.fetchImpl(
+        `https://run.googleapis.com/v2/projects/${project}/locations/${region}/jobs/${job}:run`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            overrides: {
+              containerOverrides: [{ env: buildCloudRunEnvOverrides(opts.mode, fullClean, run.id) }],
+            },
+          }),
         },
-        body: JSON.stringify({ ref: deps.ref, inputs: buildWorkflowInputs(opts.mode, fullClean, run.id) }),
-      },
-    );
-    if (response.status !== 204) {
-      const message = deps.describeGithubError(response.status, await response.text());
-      await fail(message);
-      return { status: 502, body: { error: message, pipeline_run_id: run.id } };
+      );
+      if (!response.ok) {
+        const text = await response.text();
+        const message = `Cloud Run dispatch failed (${response.status}): ${text.slice(0, 300)}`;
+        await fail(message);
+        return { status: 502, body: { error: message, pipeline_run_id: run.id } };
+      }
+    } else {
+      const response = await deps.fetchImpl(
+        `https://api.github.com/repos/${deps.repo}/actions/workflows/pipeline-run.yml/dispatches`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${deps.token}`,
+            Accept: 'application/vnd.github+json',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ ref: deps.ref, inputs: buildWorkflowInputs(opts.mode, fullClean, run.id) }),
+        },
+      );
+      if (response.status !== 204) {
+        const message = deps.describeGithubError(response.status, await response.text());
+        await fail(message);
+        return { status: 502, body: { error: message, pipeline_run_id: run.id } };
+      }
     }
   } catch (error) {
-    const message = `GitHub dispatch failed: ${error instanceof Error ? error.message : 'unknown error'}`;
+    const label = deps.cloudRun ? 'Cloud Run dispatch failed' : 'GitHub dispatch failed';
+    const message = `${label}: ${error instanceof Error ? error.message : 'unknown error'}`;
     await fail(message);
     return { status: 502, body: { error: message, pipeline_run_id: run.id } };
   }
@@ -180,7 +233,7 @@ export async function dispatchPipelineRun(
       pipeline_run_id: run.id,
       mode: opts.mode,
       ...(opts.mode === 'reset_and_rerun' ? { full_clean: fullClean } : {}),
-      github_actions_url: actionsUrl,
+      github_actions_url: deps.cloudRun ? cloudRunJobUrl(deps.cloudRun) : actionsUrl,
     },
   };
 }
