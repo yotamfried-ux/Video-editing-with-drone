@@ -3,7 +3,7 @@ import { Resend } from 'resend';
 const FROM = process.env.RESEND_FROM_EMAIL ?? 'onboarding@resend.dev';
 const APP_URL = process.env.APP_DOMAIN
   ? `https://${process.env.APP_DOMAIN}`
-  : 'https://video-editing-with-drone.vercel.app';
+  : 'https://sportreel.d2ryf.com';
 
 const resend = () => new Resend(process.env.RESEND_API_KEY);
 

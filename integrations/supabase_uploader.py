@@ -1,4 +1,4 @@
-"""Supabase integration — publish reels and track pipeline status."""
+"""Supabase integration Ã¢â‚¬â€ publish reels and track pipeline status."""
 
 import logging
 from typing import Any
@@ -6,7 +6,9 @@ from pathlib import Path
 from secrets import token_urlsafe
 from uuid import uuid4
 
-from supabase import create_client, Client
+Client = object
+def create_client(*_args, **_kwargs):
+    raise RuntimeError("NOT_MIGRATED: Supabase client removed; migrate to Cloud SQL (sportreel_db).")
 import config
 
 logger = logging.getLogger(__name__)
@@ -182,7 +184,7 @@ def publish_reel(local_path: str, athlete_desc: str, sport: str, drive_file_id: 
 
 def record_draft(draft_name: str, sources: list[dict],
                  sport: str, athlete_desc: str, athlete_key: str | None = None) -> None:
-    """Upsert the draft → raw-source mapping (drafts table). Enables operator
+    """Upsert the draft Ã¢â€ â€™ raw-source mapping (drafts table). Enables operator
     reprocess requests to find which raw videos produced a given draft, and gives delivery the draft's sport,
     description and athlete key (delivery runs in another job)."""
     row = {

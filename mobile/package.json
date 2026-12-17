@@ -15,7 +15,6 @@
     "@expo/metro-runtime": "~5.0.5",
     "@expo/vector-icons": "^14.1.0",
     "@react-native-async-storage/async-storage": "2.1.2",
-    "@supabase/supabase-js": "^2.47.2",
     "base64-arraybuffer": "^1.0.2",
     "esutils": "^2.0.3",
     "expo": "~53.0.27",
