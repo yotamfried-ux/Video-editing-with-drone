@@ -1,5 +1,8 @@
 # Cloud Build CI for Video-editing-with-drone (within 120 free min/day tier)
 # Runs fast Python/Node checks and optional Android/Docker build on main merges.
+# Cloud Run service video-editing-with-drone-staging (sportreel-test-lab) mounts
+# d2r-management:us-central1:d2r-shared-pg via --add-cloudsql-instances and
+# DATABASE_URL=sportreel-database-url:latest via --set-secrets.
 steps:
   - name: 'python:3.12-slim'
     entrypoint: 'bash'

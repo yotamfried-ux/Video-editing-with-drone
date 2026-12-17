@@ -4,9 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-Client = object
-def create_client(*_args, **_kwargs):
-    raise RuntimeError("NOT_MIGRATED: Supabase client removed; migrate to Cloud SQL (sportreel_db).")
+from integrations.pg_client import Client, create_pg_client as create_client
 
 import config
 

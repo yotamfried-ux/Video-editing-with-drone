@@ -6,9 +6,7 @@ from pathlib import Path
 from secrets import token_urlsafe
 from uuid import uuid4
 
-Client = object
-def create_client(*_args, **_kwargs):
-    raise RuntimeError("NOT_MIGRATED: Supabase client removed; migrate to Cloud SQL (sportreel_db).")
+from integrations.pg_client import Client, create_pg_client as create_client
 import config
 
 logger = logging.getLogger(__name__)
