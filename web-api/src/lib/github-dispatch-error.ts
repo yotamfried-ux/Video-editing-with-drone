@@ -5,7 +5,7 @@ export function githubDispatchError(status: number, rawText: string): string {
     case 403:
       return (
         'GitHub dispatch token is missing required permissions. ' +
-        'Update GITHUB_DISPATCH_TOKEN in Vercel with a fine-grained PAT that has ' +
+        'Update GITHUB_DISPATCH_TOKEN in Google Secret Manager / Cloud Run with a fine-grained PAT that has ' +
         'Actions: Read and write and Contents: Read and write for yotamfried-ux/Video-editing-with-drone.'
       );
     case 404:

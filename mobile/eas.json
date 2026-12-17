@@ -5,9 +5,7 @@
       "developmentClient": true,
       "distribution": "internal",
       "env": {
-        "EXPO_PUBLIC_SUPABASE_URL": "https://bcndgmymnismbxvdeetc.supabase.co",
-        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_mwAM5lvgulv3sCtrHm-OkA_4wMCpNZJ",
-        "EXPO_PUBLIC_API_BASE_URL": "https://video-editing-with-drone.vercel.app"
+        "EXPO_PUBLIC_API_BASE_URL": "https://sportreel.d2ryf.com"
       }
     },
     "preview": {
@@ -15,18 +13,14 @@
       "channel": "preview",
       "ios": { "simulator": false },
       "env": {
-        "EXPO_PUBLIC_SUPABASE_URL": "https://bcndgmymnismbxvdeetc.supabase.co",
-        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_mwAM5lvgulv3sCtrHm-OkA_4wMCpNZJ",
-        "EXPO_PUBLIC_API_BASE_URL": "https://video-editing-with-drone.vercel.app"
+        "EXPO_PUBLIC_API_BASE_URL": "https://sportreel.d2ryf.com"
       }
     },
     "production": {
       "autoIncrement": true,
       "channel": "production",
       "env": {
-        "EXPO_PUBLIC_SUPABASE_URL": "https://bcndgmymnismbxvdeetc.supabase.co",
-        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_mwAM5lvgulv3sCtrHm-OkA_4wMCpNZJ",
-        "EXPO_PUBLIC_API_BASE_URL": "https://video-editing-with-drone.vercel.app"
+        "EXPO_PUBLIC_API_BASE_URL": "https://sportreel.d2ryf.com"
       }
     }
   },

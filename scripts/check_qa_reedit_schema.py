@@ -6,7 +6,9 @@ import os
 import sys
 from textwrap import dedent
 
-from supabase import create_client
+Client = object
+def create_client(*_args, **_kwargs):
+    raise RuntimeError("NOT_MIGRATED: Supabase client removed; migrate to Cloud SQL (sportreel_db).")
 
 REEDIT_REQUIRED_COLUMNS = (
     "origin",

@@ -30,7 +30,7 @@ let versionCache = null;
 function appVersion() {
   if (versionCache) return versionCache;
   const here = path.dirname(fileURLToPath(import.meta.url));
-  let commit = process.env.VERCEL_GIT_COMMIT_SHA ? process.env.VERCEL_GIT_COMMIT_SHA.slice(0, 7) : null;   // hosted builds have no .git
+  let commit = process.env.APP_COMMIT_SHA ? process.env.APP_COMMIT_SHA.slice(0, 7) : (process.env.K_REVISION || null);   // hosted builds have no .git
   if (!commit) try { const r = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: here, encoding: 'utf8', timeout: 3000 }); if (r.status === 0) commit = r.stdout.trim() || null; } catch { /* git not installed */ }
   let version = null;
   try { version = JSON.parse(readFileSync(path.join(here, '..', 'package.json'), 'utf8')).version ?? null; } catch { /* no package.json */ }
@@ -301,7 +301,7 @@ export function createApp(ctx) {
       try { return send(res, 200, restoreBackup(db, backup, { actor: 'operator:migration' })); }
       catch (e) { throw new ApiError(/non-empty/.test(e.message) ? 'IMPORT_TARGET_NOT_EMPTY' : 'INVALID_INPUT', e.message); }
     }
-    if (m === 'GET' && p === '/api/backup/status') return send(res, 200, ctx.serverless ? { state: 'managed', provider: 'supabase' } : backupStatus(db));
+    if (m === 'GET' && p === '/api/backup/status') return send(res, 200, ctx.serverless ? { state: 'managed', provider: 'cloud-sql' } : backupStatus(db));
     if (m === 'POST' && p === '/api/integrity/verify') return send(res, 200, verifyIntegrity(db));
     if (m === 'GET' && p === '/api/outputs') return send(res, 200, { items: db.prepare('select id,output_id,run_id,source_id,created_at,payload from edl_records order by created_at desc').all().map(e => { const x = JSON.parse(e.payload); return { id: e.id, output_id: e.output_id, run_id: e.run_id, source_id: e.source_id, mode: x.mode, has_video: !!x.output_file, mapping: x.mapping ?? 'verified', output: x.output, source: x.source }; }) });
     if ((r = /^\/api\/outputs\/([\w-]+)\/edl$/.exec(p)) && m === 'GET') { const e = db.prepare('select payload from edl_records where id=?').get(r[1]); if (!e) throw new ApiError('NOT_FOUND'); return send(res, 200, JSON.parse(e.payload)); }

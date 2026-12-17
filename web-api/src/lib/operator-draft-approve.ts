@@ -146,7 +146,7 @@ export async function approveDraftPost(req: NextRequest) {
     return NextResponse.json({ error: error ? `${message} Also failed to persist delivery status.` : message, storage_move_completed: true, delivery_started: false, delivery_run_id: runId }, { status });
   }
 
-  if (!token || !repo) return failDispatch('Delivery dispatch is not configured. Set GITHUB_DISPATCH_TOKEN and GITHUB_REPO in Vercel, then trigger Deliver Preview manually.');
+  if (!token || !repo) return failDispatch('Delivery dispatch is not configured. Set GITHUB_DISPATCH_TOKEN and GITHUB_REPO in Cloud Run / Secret Manager, then trigger Deliver Preview manually.');
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8000);

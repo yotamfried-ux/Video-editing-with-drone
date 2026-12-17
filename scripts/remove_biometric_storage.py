@@ -7,7 +7,9 @@ import os
 import sys
 from pathlib import Path
 
-from supabase import create_client
+Client = object
+def create_client(*_args, **_kwargs):
+    raise RuntimeError("NOT_MIGRATED: Supabase client removed; migrate to Cloud SQL (sportreel_db).")
 
 BUCKET = "athlete-photos"
 CONFIRMATION = "REMOVE_BIOMETRICS"

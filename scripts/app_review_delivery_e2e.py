@@ -5,7 +5,9 @@ from pathlib import Path
 
 import boto3
 import requests
-from supabase import create_client
+Client = object
+def create_client(*_args, **_kwargs):
+    raise RuntimeError("NOT_MIGRATED: Supabase client removed; migrate to Cloud SQL (sportreel_db).")
 
 API_BASE = os.environ.get("API_BASE", "https://video-editing-with-drone.vercel.app").rstrip("/")
 SUPABASE_URL = os.environ["SUPABASE_URL"]
@@ -235,7 +237,7 @@ def wait_for_reedit_and_cancel():
     rid = find_correlated_workflow_run(
         "pipeline-run.yml",
         state["pipeline_baseline"],
-        f"Run Pipeline · {run_row['id']}",
+        f"Run Pipeline Ã‚Â· {run_row['id']}",
         durable_time=run_row.get("queued_at") or run_row.get("created_at"),
     )
     resp = requests.post(
@@ -276,7 +278,7 @@ def wait_for_approval_and_delivery():
     rid = find_correlated_workflow_run(
         "deliver.yml",
         state["delivery_baseline"],
-        f"Deliver Preview · {delivery['id']}",
+        f"Deliver Preview Ã‚Â· {delivery['id']}",
         durable_time=delivery.get("approved_at") or delivery.get("created_at"),
     )
     state["delivery_run_id"] = delivery["id"]

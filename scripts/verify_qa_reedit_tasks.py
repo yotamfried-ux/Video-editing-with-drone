@@ -14,7 +14,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from supabase import create_client
+Client = object
+def create_client(*_args, **_kwargs):
+    raise RuntimeError("NOT_MIGRATED: Supabase client removed; migrate to Cloud SQL (sportreel_db).")
 
 ACTIVE_REEDIT_STATUSES = ("qa_blocked", "pending", "queued")
 SELECT_COLUMNS = ",".join(
