@@ -5,9 +5,7 @@ from pathlib import Path
 
 import boto3
 import requests
-Client = object
-def create_client(*_args, **_kwargs):
-    raise RuntimeError("NOT_MIGRATED: Supabase client removed; migrate to Cloud SQL (sportreel_db).")
+from integrations.pg_client import Client, create_pg_client as create_client
 
 API_BASE = os.environ.get("API_BASE", "https://video-editing-with-drone.vercel.app").rstrip("/")
 SUPABASE_URL = os.environ["SUPABASE_URL"]
