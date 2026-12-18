@@ -65,6 +65,18 @@ BEGIN
       ADD CONSTRAINT athlete_profiles_user_id_fkey
       FOREIGN KEY (user_id) REFERENCES public.app_users(id)
       ON DELETE CASCADE NOT VALID;
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'athlete_profiles_user_id_fkey'
+      AND conrelid = 'public.athlete_profiles'::regclass
+      AND NOT convalidated
+  ) AND NOT EXISTS (
+    SELECT 1 FROM public.athlete_profiles t
+    LEFT JOIN public.app_users u ON u.id = t.user_id
+    WHERE t.user_id IS NOT NULL AND u.id IS NULL
+  ) THEN
     ALTER TABLE public.athlete_profiles
       VALIDATE CONSTRAINT athlete_profiles_user_id_fkey;
   END IF;
@@ -81,6 +93,18 @@ BEGIN
       ADD CONSTRAINT push_tokens_user_id_fkey
       FOREIGN KEY (user_id) REFERENCES public.app_users(id)
       ON DELETE CASCADE NOT VALID;
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'push_tokens_user_id_fkey'
+      AND conrelid = 'public.push_tokens'::regclass
+      AND NOT convalidated
+  ) AND NOT EXISTS (
+    SELECT 1 FROM public.push_tokens t
+    LEFT JOIN public.app_users u ON u.id = t.user_id
+    WHERE t.user_id IS NOT NULL AND u.id IS NULL
+  ) THEN
     ALTER TABLE public.push_tokens
       VALIDATE CONSTRAINT push_tokens_user_id_fkey;
   END IF;
@@ -97,6 +121,18 @@ BEGIN
       ADD CONSTRAINT support_tickets_user_id_fkey
       FOREIGN KEY (user_id) REFERENCES public.app_users(id)
       ON DELETE SET NULL NOT VALID;
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'support_tickets_user_id_fkey'
+      AND conrelid = 'public.support_tickets'::regclass
+      AND NOT convalidated
+  ) AND NOT EXISTS (
+    SELECT 1 FROM public.support_tickets t
+    LEFT JOIN public.app_users u ON u.id = t.user_id
+    WHERE t.user_id IS NOT NULL AND u.id IS NULL
+  ) THEN
     ALTER TABLE public.support_tickets
       VALIDATE CONSTRAINT support_tickets_user_id_fkey;
   END IF;
@@ -113,6 +149,18 @@ BEGIN
       ADD CONSTRAINT suggestions_user_id_fkey
       FOREIGN KEY (user_id) REFERENCES public.app_users(id)
       ON DELETE SET NULL NOT VALID;
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'suggestions_user_id_fkey'
+      AND conrelid = 'public.suggestions'::regclass
+      AND NOT convalidated
+  ) AND NOT EXISTS (
+    SELECT 1 FROM public.suggestions t
+    LEFT JOIN public.app_users u ON u.id = t.user_id
+    WHERE t.user_id IS NOT NULL AND u.id IS NULL
+  ) THEN
     ALTER TABLE public.suggestions
       VALIDATE CONSTRAINT suggestions_user_id_fkey;
   END IF;
