@@ -5,8 +5,22 @@ import { decodeXml, escapeXml } from './r2-xml';
 const REGION = 'auto';
 const SERVICE = 's3';
 const DEFAULT_BUCKET = 'sportreel';
-const EXPIRES = 3600;
+const EXPIRES = 900;
 const MULTIPART_PART_URL_EXPIRES = 900;
+
+export const R2_MAX_SIGNED_URL_EXPIRES = 900;
+export const R2_MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024;
+const ALLOWED_UPLOAD_CONTENT_TYPE_RE = /^(video|image)\//i;
+
+export function validateR2UploadConstraints(contentType: string, sizeBytes?: number | null): void {
+  const normalized = contentType.trim();
+  if (!ALLOWED_UPLOAD_CONTENT_TYPE_RE.test(normalized)) {
+    throw new Error('Upload Content-Type must be video/* or image/*');
+  }
+  if (typeof sizeBytes === 'number' && (!Number.isFinite(sizeBytes) || sizeBytes <= 0 || sizeBytes > R2_MAX_UPLOAD_BYTES)) {
+    throw new Error(`Upload size must be between 1 and ${R2_MAX_UPLOAD_BYTES} bytes`);
+  }
+}
 
 export const R2_MIN_MULTIPART_PART_SIZE = 5 * 1024 * 1024;
 export const R2_MAX_MULTIPART_PART_SIZE = 5 * 1024 * 1024 * 1024;
@@ -113,8 +127,9 @@ function presign(
   return `${endpoint()}${objectPath(key)}?${canonicalQuery(params)}`;
 }
 
-export function createR2SignedGetUrl(key: string): string {
-  return presign('GET', key);
+export function createR2SignedGetUrl(key: string, expires = R2_MAX_SIGNED_URL_EXPIRES): string {
+  const ttl = Math.max(1, Math.min(Math.floor(expires), R2_MAX_SIGNED_URL_EXPIRES));
+  return presign('GET', key, ttl);
 }
 
 export function createR2UploadTarget(

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createR2SignedGetUrl } from '@/lib/r2-storage';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { enforceRateLimit } from '@/lib/ratelimit';
 import { userIdFromRequest } from '@/lib/user-auth';
@@ -41,10 +42,11 @@ export async function GET(
 
   let downloadUrl: string | null = null;
   if (purchased && reel.full_storage_path) {
-    const { data: signed } = await supabaseAdmin.storage
-      .from('reels')
-      .createSignedUrl(reel.full_storage_path, 900);
-    downloadUrl = signed?.signedUrl ?? null;
+    try {
+      downloadUrl = createR2SignedGetUrl(reel.full_storage_path, 900);
+    } catch {
+      downloadUrl = null;
+    }
   }
 
   let following = false;

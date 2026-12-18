@@ -1,0 +1,123 @@
+import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
+import {
+  TotpMultiFactorGenerator,
+  browserLocalPersistence,
+  createUserWithEmailAndPassword,
+  getAuth,
+  getMultiFactorResolver,
+  multiFactor,
+  onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  setPersistence,
+  signInWithEmailAndPassword,
+  signOut,
+  type Auth,
+  type MultiFactorError,
+  type MultiFactorResolver,
+  type TotpSecret,
+  type User as FirebaseUser,
+} from 'firebase/auth';
+
+function getFirebaseConfig() {
+  const apiKey = process.env.EXPO_PUBLIC_FIREBASE_API_KEY?.trim();
+  const authDomain = process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN?.trim();
+  const projectId = process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID?.trim();
+  if (!apiKey || !authDomain || !projectId) {
+    throw new Error(
+      'Missing Firebase config: set EXPO_PUBLIC_FIREBASE_API_KEY, EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN, and EXPO_PUBLIC_FIREBASE_PROJECT_ID.',
+    );
+  }
+  return { apiKey, authDomain, projectId };
+}
+
+function getTenantId(): string {
+  const tenantId = process.env.EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL?.trim();
+  if (!tenantId) {
+    throw new Error('Missing EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL.');
+  }
+  return tenantId;
+}
+
+const app: FirebaseApp = getApps().length > 0 ? getApp() : initializeApp(getFirebaseConfig());
+const authInstance: Auth = getAuth(app);
+authInstance.tenantId = getTenantId();
+void setPersistence(authInstance, browserLocalPersistence).catch(() => undefined);
+
+export const firebaseAuth: Auth = authInstance;
+export { onAuthStateChanged, type FirebaseUser, type MultiFactorResolver, type TotpSecret };
+
+export async function getCurrentIdToken(forceRefresh = false): Promise<string | null> {
+  const user = firebaseAuth.currentUser;
+  if (!user) return null;
+  return user.getIdToken(forceRefresh);
+}
+
+export async function signInWithEmail(email: string, password: string) {
+  return signInWithEmailAndPassword(firebaseAuth, email.trim(), password);
+}
+
+export async function signUpWithEmail(email: string, password: string) {
+  const cred = await createUserWithEmailAndPassword(firebaseAuth, email.trim(), password);
+  await sendEmailVerification(cred.user);
+  return cred;
+}
+
+export async function sendVerificationEmail(user?: FirebaseUser | null) {
+  const target = user ?? firebaseAuth.currentUser;
+  if (!target) throw new Error('Not signed in');
+  await sendEmailVerification(target);
+}
+
+export async function sendResetEmail(email: string) {
+  await sendPasswordResetEmail(firebaseAuth, email.trim());
+}
+
+export async function signOutFirebase() {
+  await signOut(firebaseAuth);
+}
+
+export function getTotpEnrolledFactors(user?: FirebaseUser | null) {
+  const target = user ?? firebaseAuth.currentUser;
+  if (!target) return [];
+  return multiFactor(target).enrolledFactors.filter((f) => f.factorId === TotpMultiFactorGenerator.FACTOR_ID);
+}
+
+export async function enrollTotpStart(user?: FirebaseUser | null): Promise<TotpSecret> {
+  const target = user ?? firebaseAuth.currentUser;
+  if (!target) throw new Error('Not signed in');
+  const session = await multiFactor(target).getSession();
+  return TotpMultiFactorGenerator.generateSecret(session);
+}
+
+export async function enrollTotpFinalize(
+  secret: TotpSecret,
+  verificationCode: string,
+  displayName = 'Authenticator App',
+  user?: FirebaseUser | null,
+) {
+  const target = user ?? firebaseAuth.currentUser;
+  if (!target) throw new Error('Not signed in');
+  const assertion = TotpMultiFactorGenerator.assertionForEnrollment(secret, verificationCode.trim());
+  await multiFactor(target).enroll(assertion, displayName);
+}
+
+export async function unenrollTotpFactor(factorUid: string, user?: FirebaseUser | null) {
+  const target = user ?? firebaseAuth.currentUser;
+  if (!target) throw new Error('Not signed in');
+  await multiFactor(target).unenroll(factorUid);
+}
+
+export function getTotpResolver(error: unknown): MultiFactorResolver | null {
+  if (!error || typeof error !== 'object') return null;
+  const code = (error as { code?: string }).code;
+  if (code !== 'auth/multi-factor-auth-required') return null;
+  return getMultiFactorResolver(firebaseAuth, error as MultiFactorError);
+}
+
+export async function resolveTotpSignIn(resolver: MultiFactorResolver, verificationCode: string) {
+  const totpHint = resolver.hints.find((h) => h.factorId === TotpMultiFactorGenerator.FACTOR_ID);
+  if (!totpHint) throw new Error('No TOTP factor enrolled on this account.');
+  const assertion = TotpMultiFactorGenerator.assertionForSignIn(totpHint.uid, verificationCode.trim());
+  return resolver.resolveSignIn(assertion);
+}

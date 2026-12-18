@@ -10,6 +10,7 @@ import { Text } from '@/shared/components/Text';
 import { Button } from '@/shared/components/Button';
 import { Spacer } from '@/shared/components/Spacer';
 import { FormField } from '@/shared/components/FormField';
+import { authedFetch } from '@/shared/lib/authedFetch';
 import { supabase } from '@/shared/lib/supabase';
 import { Colors, Spacing } from '@/shared/constants/theme';
 
@@ -23,7 +24,7 @@ export default function LoginScreen() {
   const login = async () => {
     setLoading(true);
     setError(null);
-    const { data, error: e } = await supabase.auth.signInWithPassword({
+    const { error: e } = await supabase.auth.signInWithPassword({
       email,
       password,
     });
@@ -34,13 +35,15 @@ export default function LoginScreen() {
     }
     // Resume onboarding if the profile was never completed (e.g. the user
     // signed up but closed the app before entering their name).
-    const { data: profile } = await supabase
-      .from('athlete_profiles')
-      .select('name')
-      .eq('user_id', data.user.id)
-      .maybeSingle();
+    let profileName: string | null = null;
+    try {
+      const res = await authedFetch<{ data: { name: string | null } | null }>('/api/me/profile');
+      profileName = res.data?.name ?? null;
+    } catch {
+      profileName = null;
+    }
     router.replace(
-      profile?.name ? '/(tabs)/discover' : '/(auth)/register?step=profile&nameOnly=true'
+      profileName ? '/(tabs)/discover' : '/(auth)/register?step=profile&nameOnly=true'
     );
     setLoading(false);
   };

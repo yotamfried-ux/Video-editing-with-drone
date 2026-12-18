@@ -1,18 +1,12 @@
 import { NextRequest } from 'next/server';
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { verifySportReelRequest } from '@/lib/firebase-auth';
 
 /**
- * The signed-in app user behind a request, from their own Supabase access token
- * (`Authorization: Bearer <token>`). Returns null for a missing or invalid token.
+ * The signed-in app user behind a request, from their Firebase Identity Platform
+ * ID token (`Authorization: Bearer <token>`), strictly scoped to the SportReel tenant.
+ * Returns the internal `public.app_users.id` UUID, or null when missing/invalid.
  */
 export async function userIdFromRequest(req: NextRequest): Promise<string | null> {
-  const header = req.headers.get('authorization') ?? '';
-  const token = header.toLowerCase().startsWith('bearer ') ? header.slice(7).trim() : '';
-  if (!token) return null;
-  try {
-    const { data, error } = await supabaseAdmin.auth.getUser(token);
-    return error ? null : data?.user?.id ?? null;
-  } catch {
-    return null;
-  }
+  const verified = await verifySportReelRequest(req);
+  return verified?.userId ?? null;
 }

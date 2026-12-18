@@ -1,13 +1,25 @@
 /**
- * Thin stub replacing @supabase/supabase-js in the mobile app.
- * Runtime auth/db/storage calls fail loudly with NOT_MIGRATED until migrated to the Cloud Run / Cloud SQL API.
+ * Firebase Identity Platform compatibility adapter for existing mobile imports.
+ * Auth uses Firebase JS SDK (SportReel tenant, email+password, email verification, TOTP MFA only).
+ * No SMS / phone auth and no direct DB access from the client app (data goes through web-api).
  */
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import {
+  firebaseAuth,
+  getCurrentIdToken,
+  onAuthStateChanged,
+  sendResetEmail,
+  signInWithEmail,
+  signOutFirebase,
+  signUpWithEmail,
+  type FirebaseUser,
+} from './firebase';
+
 export interface User {
   id: string;
   email?: string;
-  phone?: string;
+  email_verified?: boolean;
   user_metadata?: Record<string, any>;
   app_metadata?: Record<string, any>;
   created_at?: string;
@@ -47,21 +59,17 @@ export interface DbQueryBuilder<T = any[]> extends PromiseLike<DbResult<T | null
   gte: (...args: any[]) => DbQueryBuilder<T>;
   lt: (...args: any[]) => DbQueryBuilder<T>;
   lte: (...args: any[]) => DbQueryBuilder<T>;
-  is: (...args: any[]) => DbQueryBuilder<T>;
   in: (...args: any[]) => DbQueryBuilder<T>;
-  not: (...args: any[]) => DbQueryBuilder<T>;
-  or: (...args: any[]) => DbQueryBuilder<T>;
-  ilike: (...args: any[]) => DbQueryBuilder<T>;
+  is: (...args: any[]) => DbQueryBuilder<T>;
   order: (...args: any[]) => DbQueryBuilder<T>;
   limit: (...args: any[]) => DbQueryBuilder<T>;
-  range: (...args: any[]) => DbQueryBuilder<T>;
-  single: () => Promise<DbResult<any>>;
-  maybeSingle: () => Promise<DbResult<any>>;
+  single: <R = any>() => Promise<DbResult<R | null>>;
+  maybeSingle: <R = any>() => Promise<DbResult<R | null>>;
 }
 
 export interface MobileDbClient {
   from: (relation: string) => DbQueryBuilder<any[]>;
-  rpc: (fn: string, params?: Record<string, any>) => DbQueryBuilder<any>;
+  rpc: (fn: string, params?: Record<string, any>) => Promise<DbResult<any>>;
   channel: (...args: any[]) => any;
   removeChannel: (...args: any[]) => any;
   auth: {
@@ -70,27 +78,140 @@ export interface MobileDbClient {
     onAuthStateChange: (cb: (event: string, session: Session | null) => void) => {
       data: { subscription: { unsubscribe: () => void } };
     };
-    signInWithPassword: (...args: any[]) => Promise<DbResult<{ session: Session; user: User }>>;
-    signInWithOtp: (...args: any[]) => Promise<DbResult<any>>;
-    signUp: (...args: any[]) => Promise<DbResult<{ session: Session | null; user: User | null }>>;
-    signOut: (...args: any[]) => Promise<{ error: DbError | null }>;
-    resetPasswordForEmail: (...args: any[]) => Promise<DbResult<any>>;
-    updateUser: (...args: any[]) => Promise<DbResult<{ user: User | null }>>;
-    setSession: (...args: any[]) => Promise<DbResult<{ session: Session | null; user: User | null }>>;
-    verifyOtp: (...args: any[]) => Promise<DbResult<any>>;
-  };
-  storage: {
-    from: (bucket: string) => Record<string, (...args: any[]) => any>;
+    signInWithPassword: (credentials: { email: string; password: string }) => Promise<DbResult<{ session: Session; user: User } | null>>;
+    signUp: (credentials: { email: string; password: string }) => Promise<DbResult<{ session: Session | null; user: User | null } | null>>;
+    signOut: () => Promise<{ error: DbError | null }>;
+    resetPasswordForEmail: (email: string) => Promise<DbResult<null>>;
   };
 }
 
-function notMigrated(): never {
-  throw new Error('NOT_MIGRATED: SportReel mobile Supabase client has been removed; migrate to Cloud Run API.');
+function toUser(fbUser: FirebaseUser): User {
+  return {
+    id: fbUser.uid,
+    email: fbUser.email ?? undefined,
+    email_verified: fbUser.emailVerified,
+    created_at: fbUser.metadata.creationTime,
+  };
 }
 
-export const supabase: MobileDbClient = new Proxy({} as MobileDbClient, {
-  get(_target, prop) {
-    if (prop === 'then') return undefined;
-    return notMigrated;
+async function toSession(fbUser: FirebaseUser | null): Promise<Session | null> {
+  if (!fbUser) return null;
+  const accessToken = await fbUser.getIdToken();
+  return {
+    access_token: accessToken,
+    refresh_token: fbUser.refreshToken,
+    token_type: 'bearer',
+    user: toUser(fbUser),
+  };
+}
+
+function toError(err: unknown): DbError {
+  if (err && typeof err === 'object') {
+    const e = err as { code?: string; message?: string };
+    return { message: e.message ?? 'Auth error', code: e.code };
+  }
+  return { message: String(err) };
+}
+
+function apiOnlyError(operation: string): DbError {
+  return { message: `Direct mobile DB access (${operation}) is disabled; use web-api.` };
+}
+
+function makeDisabledQueryBuilder(relation: string): DbQueryBuilder<any> {
+  const errResult: DbResult<null> = { data: null, error: apiOnlyError(`from(${relation})`) };
+  const builder: any = {
+    select: () => builder,
+    insert: () => builder,
+    update: () => builder,
+    upsert: () => builder,
+    delete: () => builder,
+    eq: () => builder,
+    neq: () => builder,
+    gt: () => builder,
+    gte: () => builder,
+    lt: () => builder,
+    lte: () => builder,
+    in: () => builder,
+    is: () => builder,
+    order: () => builder,
+    limit: () => builder,
+    single: async () => errResult,
+    maybeSingle: async () => errResult,
+    then: (onFulfilled: any, onRejected: any) => Promise.resolve(errResult).then(onFulfilled, onRejected),
+  };
+  return builder;
+}
+
+export const supabase: MobileDbClient = {
+  from: (relation: string) => makeDisabledQueryBuilder(relation),
+  rpc: async (fn: string) => ({ data: null, error: apiOnlyError(`rpc(${fn})`) }),
+  channel: () => ({ on: () => ({ subscribe: () => ({}) }), subscribe: () => ({}) }),
+  removeChannel: () => undefined,
+  auth: {
+    getSession: async () => {
+      try {
+        const session = await toSession(firebaseAuth.currentUser);
+        return { data: { session }, error: null };
+      } catch (err) {
+        return { data: { session: null }, error: toError(err) };
+      }
+    },
+    getUser: async () => {
+      try {
+        const fbUser = firebaseAuth.currentUser;
+        return { data: { user: fbUser ? toUser(fbUser) : null }, error: null };
+      } catch (err) {
+        return { data: { user: null }, error: toError(err) };
+      }
+    },
+    onAuthStateChange: (cb) => {
+      const unsubscribe = onAuthStateChanged(firebaseAuth, (fbUser) => {
+        if (!fbUser) {
+          cb('SIGNED_OUT', null);
+          return;
+        }
+        void toSession(fbUser)
+          .then((session) => cb('SIGNED_IN', session))
+          .catch(() => cb('SIGNED_OUT', null));
+      });
+      return { data: { subscription: { unsubscribe } } };
+    },
+    signInWithPassword: async ({ email, password }) => {
+      try {
+        const cred = await signInWithEmail(email, password);
+        const session = await toSession(cred.user);
+        if (!session) return { data: null, error: { message: 'Could not create session.' } };
+        return { data: { session, user: session.user }, error: null };
+      } catch (err) {
+        return { data: null, error: toError(err) };
+      }
+    },
+    signUp: async ({ email, password }) => {
+      try {
+        const cred = await signUpWithEmail(email, password);
+        const session = await toSession(cred.user);
+        return { data: { session, user: session?.user ?? toUser(cred.user) }, error: null };
+      } catch (err) {
+        return { data: null, error: toError(err) };
+      }
+    },
+    signOut: async () => {
+      try {
+        await signOutFirebase();
+        return { error: null };
+      } catch (err) {
+        return { error: toError(err) };
+      }
+    },
+    resetPasswordForEmail: async (email) => {
+      try {
+        await sendResetEmail(email);
+        return { data: null, error: null };
+      } catch (err) {
+        return { data: null, error: toError(err) };
+      }
+    },
   },
-});
+};
+
+export { getCurrentIdToken };

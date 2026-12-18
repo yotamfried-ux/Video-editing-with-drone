@@ -1,7 +1,7 @@
 /** Server runtime for the shared cleanup service: real R2/Supabase deps + durable run tracking. */
 import { supabaseAdmin } from './supabase-admin';
 import {
-  abortR2MultipartUpload, deleteR2Object, listR2AllObjects, listR2MultipartUploads,
+  abortR2MultipartUpload, deleteR2Object, listR2AllObjects, listR2MultipartUploads, listR2Prefix,
 } from './r2-storage';
 import {
   CLEANUP_CONFIRMATION, emptyTotals, runCleanupStep, summarize, takeInventory,
@@ -22,23 +22,12 @@ export class CleanupError extends Error {
   }
 }
 
-async function listSupabaseFilesRecursive(bucket: string, path = ''): Promise<SbFile[]> {
-  const out: SbFile[] = [];
-  for (let offset = 0; ; offset += 100) {
-    const { data, error } = await supabaseAdmin.storage.from(bucket).list(path, { limit: 100, offset });
-    if (error) {
-      if (/not found/i.test(error.message)) return out; // bucket absent: nothing to clean
-      throw new Error(`Supabase list ${bucket} failed: ${error.message}`);
-    }
-    if (!data?.length) break;
-    for (const entry of data) {
-      const full = path ? `${path}/${entry.name}` : entry.name;
-      if (entry.id === null || entry.id === undefined) out.push(...(await listSupabaseFilesRecursive(bucket, full)));
-      else out.push({ path: full, size: (entry.metadata as { size?: number } | null)?.size ?? null });
-    }
-    if (data.length < 100) break;
-  }
-  return out;
+async function listR2FilesForPrefix(bucket: string, path = ''): Promise<SbFile[]> {
+  const prefix = [bucket.replace(/^\/+|\/+$/g, ''), path.replace(/^\/+|\/+$/g, '')]
+    .filter(Boolean)
+    .join('/');
+  const objects = await listR2Prefix(prefix ? `${prefix}/` : '');
+  return objects.map((obj) => ({ path: obj.key, size: obj.size }));
 }
 
 export const realStorage: CleanupStorage = {
@@ -46,10 +35,11 @@ export const realStorage: CleanupStorage = {
   listR2Multipart: listR2MultipartUploads,
   deleteR2Object,
   abortR2Multipart: abortR2MultipartUpload,
-  listSupabaseFiles: (bucket) => listSupabaseFilesRecursive(bucket),
-  async removeSupabaseFiles(bucket, paths) {
-    const { error } = await supabaseAdmin.storage.from(bucket).remove(paths);
-    if (error) throw new Error(`Supabase remove ${bucket} failed: ${error.message}`);
+  listSupabaseFiles: (bucket) => listR2FilesForPrefix(bucket),
+  async removeSupabaseFiles(_bucket, paths) {
+    for (const key of paths) {
+      await deleteR2Object(key);
+    }
   },
 };
 
