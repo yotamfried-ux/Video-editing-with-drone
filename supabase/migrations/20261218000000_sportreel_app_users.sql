@@ -118,3 +118,7 @@ BEGIN
   END IF;
 END
 $$;
+
+-- Required when imported as postgres so the application role can access public.app_users.
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.app_users TO sportreel_app;
+
