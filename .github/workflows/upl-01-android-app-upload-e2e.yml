@@ -1,35 +1,8 @@
 name: UPL-01 Android App Upload E2E
 
+# Disabled automatic triggers: legacy E2E still references Supabase URL/REST.
+# Re-enable after migrating the harness to Firebase Identity Platform + Cloud SQL.
 on:
-  push:
-    branches:
-      - main
-      - validation/upl01-android-e2e
-      - claude/keen-feynman-mkxbgp
-      - perf/upl01-maestro-parallel
-    paths:
-      - .github/workflows/upl-01-android-app-upload-e2e.yml
-      - mobile/.maestro/upl01/**
-      - scripts/upl01_backend_evidence.py
-      - scripts/upl01_error_path_server.py
-      - mobile/src/shared/components/**
-      - mobile/src/shared/lib/api.ts
-      - mobile/src/app/(operator)/**
-      - mobile/src/app/index.tsx
-      - mobile/src/features/operator/**
-      - web-api/src/app/api/operator/upload/**
-  pull_request:
-    paths:
-      - .github/workflows/upl-01-android-app-upload-e2e.yml
-      - mobile/.maestro/upl01/**
-      - scripts/upl01_backend_evidence.py
-      - scripts/upl01_error_path_server.py
-      - mobile/src/shared/components/**
-      - mobile/src/shared/lib/api.ts
-      - mobile/src/app/(operator)/**
-      - mobile/src/app/index.tsx
-      - mobile/src/features/operator/**
-      - web-api/src/app/api/operator/upload/**
   workflow_dispatch:
 
 permissions:
