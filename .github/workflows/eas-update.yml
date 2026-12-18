@@ -61,9 +61,7 @@ jobs:
           COMMIT_MSG: ${{ github.event.head_commit.message }}
           INPUT_MSG: ${{ inputs.message }}
           INPUT_CHANNEL: ${{ inputs.channel }}
-          EXPO_PUBLIC_SUPABASE_URL: "https://bcndgmymnismbxvdeetc.supabase.co"
-          EXPO_PUBLIC_SUPABASE_ANON_KEY: "sb_publishable_mwAM5lvgulv3sCtrHm-OkA_4wMCpNZJ"
-          EXPO_PUBLIC_API_BASE_URL: "https://video-editing-with-drone.vercel.app"
+          EXPO_PUBLIC_API_BASE_URL: "https://sportreel.d2ryf.com"
         run: |
           # Manual runs pass message/channel as inputs; push runs use the
           # commit message first line (full body contains special chars that
