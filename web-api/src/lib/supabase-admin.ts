@@ -1,7 +1,8 @@
 /**
  * Cloud SQL PostgreSQL (pg) data layer replacing the removed @supabase/supabase-js client.
  * Reads DATABASE_URL (or CLOUD_SQL_DATABASE_URL), supporting Cloud SQL Unix sockets (/cloudsql/...).
- * Auth (.auth.*) and legacy Supabase Storage (.storage.*) remain explicitly stubbed (AUTH_DECISION / STORAGE_DECISION).
+ * Auth is handled by Firebase Identity Platform (`src/lib/firebase-auth.ts`).
+ * Media storage is handled by Cloudflare R2 (`src/lib/r2-storage.ts`).
  */
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -49,13 +50,6 @@ export interface DbQueryBuilder<T = any[]> extends PromiseLike<DbResult<T>> {
 export interface SupabaseClient {
   from: (relation: string) => DbQueryBuilder<any[]>;
   rpc: (fn: string, params?: Record<string, any>) => DbQueryBuilder<any>;
-  auth: {
-    getUser: (...args: any[]) => Promise<{ data: { user: any }; error: DbError | null }>;
-    admin: Record<string, (...args: any[]) => Promise<DbResult<any>>>;
-  };
-  storage: {
-    from: (bucket: string) => Record<string, (...args: any[]) => Promise<DbResult<any>>>;
-  };
 }
 
 const IDENT_RE = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
@@ -525,31 +519,7 @@ class PgRpcQueryBuilder<T = any> implements DbQueryBuilder<T> {
   }
 }
 
-function authNotMigrated(method: string): never {
-  throw new Error(`NOT_MIGRATED: web-api supabaseAdmin.auth.${method} requires AUTH_DECISION.`);
-}
-
-function storageNotMigrated(method: string): never {
-  throw new Error(`NOT_MIGRATED: web-api supabaseAdmin.storage.${method} requires STORAGE_DECISION.`);
-}
-
 export const supabaseAdmin: SupabaseClient = {
   from: (relation: string) => new PgTableQueryBuilder(relation),
   rpc: (fn: string, params?: Record<string, any>) => new PgRpcQueryBuilder(fn, params ?? {}),
-  auth: {
-    getUser: async () => authNotMigrated('getUser'),
-    admin: new Proxy({} as Record<string, (...args: any[]) => Promise<DbResult<any>>>, {
-      get(_target, prop) {
-        return async () => authNotMigrated(`admin.${String(prop)}`);
-      },
-    }),
-  },
-  storage: {
-    from: (bucket: string) =>
-      new Proxy({} as Record<string, (...args: any[]) => Promise<DbResult<any>>>, {
-        get(_target, prop) {
-          return async () => storageNotMigrated(`${bucket}.${String(prop)}`);
-        },
-      }),
-  },
 };

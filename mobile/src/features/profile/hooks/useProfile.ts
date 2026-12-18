@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { authedFetch } from '@/shared/lib/authedFetch';
 import { supabase } from '@/shared/lib/supabase';
 
 interface Profile {
@@ -21,12 +22,12 @@ export function useProfile() {
         setLoading(false);
         return;
       }
-      const { data } = await supabase
-        .from('athlete_profiles')
-        .select('id, name, email, push_token')
-        .eq('user_id', user.id)
-        .single();
-      setProfile(data);
+      try {
+        const res = await authedFetch<{ data: Profile | null }>('/api/me/profile');
+        setProfile(res.data ?? null);
+      } catch {
+        setProfile(null);
+      }
       setLoading(false);
     };
     load();
@@ -37,11 +38,19 @@ export function useProfile() {
       data: { user },
     } = await supabase.auth.getUser();
     if (!user) return;
-    await supabase
-      .from('athlete_profiles')
-      .update({ name })
-      .eq('user_id', user.id);
-    setProfile((prev) => (prev ? { ...prev, name } : prev));
+    try {
+      const res = await authedFetch<{ data: Profile | null }>('/api/me/profile', {
+        method: 'PUT',
+        body: JSON.stringify({ name: name.trim() }),
+      });
+      if (res.data) {
+        setProfile(res.data);
+      } else {
+        setProfile((prev) => (prev ? { ...prev, name } : prev));
+      }
+    } catch {
+      // Keep existing state when the update fails.
+    }
   };
 
   return { profile, loading, updateName };

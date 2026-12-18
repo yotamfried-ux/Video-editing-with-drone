@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createR2SignedGetUrl } from '@/lib/r2-storage';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { enforceRateLimit } from '@/lib/ratelimit';
 
@@ -56,18 +57,17 @@ export async function GET(
     });
   }
 
-  const { data: signed } = await supabaseAdmin.storage
-    .from('reels')
-    .createSignedUrl(reel.storage_path, 900);
-
-  if (!signed?.signedUrl) {
+  let streamUrl: string;
+  try {
+    streamUrl = createR2SignedGetUrl(reel.storage_path, 900);
+  } catch {
     return NextResponse.json({ error: 'Could not generate preview URL' }, { status: 500 });
   }
 
   const watermarkSuffix = (reel.token as string).slice(-4).toUpperCase();
 
   return NextResponse.json({
-    streamUrl: signed.signedUrl,
+    streamUrl,
     expiresAt: reel.expires_at,
     watermarkSuffix,
     isPreview: true,

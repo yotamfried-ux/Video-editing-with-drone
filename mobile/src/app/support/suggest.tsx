@@ -13,28 +13,31 @@ import { Text } from '@/shared/components/Text';
 import { Button } from '@/shared/components/Button';
 import { Spacer } from '@/shared/components/Spacer';
 import { FormField } from '@/shared/components/FormField';
-import { useAuth } from '@/shared/hooks/useAuth';
-import { supabase } from '@/shared/lib/supabase';
+import { authedFetch } from '@/shared/lib/authedFetch';
 import { Colors, Spacing } from '@/shared/constants/theme';
 
 export default function SuggestScreen() {
   const router = useRouter();
-  const { user } = useAuth();
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
 
   const submit = async () => {
     if (!message.trim()) return;
     setSending(true);
-    const { error } = await supabase.from('suggestions').insert({
-      user_id: user?.id,
-      message: message.trim(),
-    });
-    setSending(false);
-    if (error) {
-      showAlert('Could not send', error.message);
+    try {
+      await authedFetch<{ data: { id: string; user_id: string; message: string } | null }>(
+        '/api/support/suggestions',
+        {
+          method: 'POST',
+          body: JSON.stringify({ message: message.trim() }),
+        }
+      );
+    } catch (err) {
+      setSending(false);
+      showAlert('Could not send', err instanceof Error ? err.message : 'Please try again.');
       return;
     }
+    setSending(false);
     await hapticSuccess();
     showAlert('Thank you!', 'Your suggestion helps us make better clips.', [
       { text: 'OK', onPress: () => router.back() },

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { authedFetch } from '@/shared/lib/authedFetch';
 import { supabase } from '@/shared/lib/supabase';
 
 type Step = 'credentials' | 'profile' | 'done';
@@ -37,12 +38,12 @@ export function useRegistration(initialStep: Step = 'credentials') {
       setLoading(false);
       return;
     }
-    if (!data.session) {
+    if (!data?.session) {
       setError('Check your email and click the confirmation link, then open the app again.');
       setLoading(false);
       return;
     }
-    setUserId(data.user?.id ?? null);
+    setUserId(data?.user?.id ?? null);
     setLoading(false);
     setStep('profile');
   };
@@ -55,12 +56,13 @@ export function useRegistration(initialStep: Step = 'credentials') {
     }
     setLoading(true);
     setError(null);
-    const { error: profileError } = await supabase
-      .from('athlete_profiles')
-      .update({ name: name.trim() })
-      .eq('user_id', userId);
-    if (profileError) {
-      setError(profileError.message);
+    try {
+      await authedFetch<{ data: { name: string | null } | null }>('/api/me/profile', {
+        method: 'PUT',
+        body: JSON.stringify({ name: name.trim() }),
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save profile');
       setLoading(false);
       return;
     }

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { DEFAULT_PROVIDER_ID, findProvider } from '@/lib/payments/registry';
+import { createR2SignedGetUrl } from '@/lib/r2-storage';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { enforceRateLimit } from '@/lib/ratelimit';
 
@@ -52,11 +53,10 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ status: purchase.status, paid: true, delivery_ready: false });
   }
 
-  const { data: signed } = await supabaseAdmin.storage
-    .from('reels')
-    .createSignedUrl(reel.full_storage_path, 900);
-
-  if (!signed?.signedUrl) {
+  let signedUrl: string;
+  try {
+    signedUrl = createR2SignedGetUrl(reel.full_storage_path, 900);
+  } catch {
     return NextResponse.json({ error: 'Could not generate download URL' }, { status: 500 });
   }
 
@@ -64,7 +64,7 @@ export async function GET(req: NextRequest) {
     status: 'paid',
     paid: true,
     delivery_ready: true,
-    download_url: signed.signedUrl,
+    download_url: signedUrl,
     expires_in: 900,
   });
 }

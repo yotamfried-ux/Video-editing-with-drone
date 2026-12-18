@@ -1,10 +1,9 @@
 import { apiFetch, type ApiFetchOptions } from './api';
-import { supabase } from './supabase';
+import { getCurrentIdToken } from './firebase';
 
-/** The signed-in user's access token, or null when signed out. */
+/** The signed-in user's Firebase ID token, or null when signed out. */
 export async function accessToken(): Promise<string | null> {
-  const { data } = await supabase.auth.getSession();
-  return data.session?.access_token ?? null;
+  return getCurrentIdToken();
 }
 
 /** apiFetch with the user's own token. Throws when nobody is signed in. */

@@ -3,15 +3,16 @@ import { Platform } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as Notifications from 'expo-notifications';
 import { registerPushToken } from './notifications';
-import { supabase } from './supabase';
+import { authedFetch } from './authedFetch';
 
 export async function syncPushToken(userId: string): Promise<void> {
+  void userId;
   const token = await registerPushToken();
   if (!token) return;
-  await supabase.from('push_tokens').upsert(
-    { user_id: userId, token, platform: Platform.OS, updated_at: new Date().toISOString() },
-    { onConflict: 'user_id,platform' }
-  );
+  await authedFetch<{ data: unknown }>('/api/push-token', {
+    method: 'POST',
+    body: JSON.stringify({ token, platform: Platform.OS }),
+  });
 }
 
 export function NotificationLinks() {
