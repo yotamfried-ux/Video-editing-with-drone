@@ -336,6 +336,11 @@ def _default_specs(path: str) -> dict[str, Any]:
         return {}
 
 
+def _render_decodes(path: str) -> bool:
+    from integrations.ffmpeg import video_decodes
+    return video_decodes(path)
+
+
 def _one_reel_per_athlete() -> bool:
     return os.getenv("SPORTREEL_ONE_REEL_PER_ATHLETE", "1").strip().lower() not in {"0", "false", "no", "off"}
 
@@ -760,6 +765,8 @@ def record_athlete_outcome(
         if _one_reel_per_athlete() and len(final_reels or []) == 1 and len(events) > 1:
             specs["single_reel_per_athlete"] = True
         issues = social_ready_issues(specs)
+        if specs_getter is None and not _render_decodes(path):
+            issues = [*issues, "video_does_not_decode"]
         # Every published shot must name the event it came from (event_identity); none may be claimed twice.
         issues = [*issues, *_lineage_issues(events)]
         # Output qualification (pipeline.output_qualification): typed action eligibility, actor-safe windows,
@@ -1115,6 +1122,13 @@ def mark_upload_result(
                 _recompute_summary(payload)
                 _atomic_write(_manifest_path(), payload)
         return True
+
+    if authority_record.get("publishable") is True:
+        try:
+            from integrations.supabase_uploader import supersede_unsent_qa_tasks
+            supersede_unsent_qa_tasks(draft_name)
+        except Exception as exc:  # the draft stays blocked, which is the safe side; the operator can still re-edit it
+            logger.warning("Earlier QA task of %s was not withdrawn: %s", draft_name, exc)
 
     with _MANIFEST_LOCK:
         payload = _read_manifest()

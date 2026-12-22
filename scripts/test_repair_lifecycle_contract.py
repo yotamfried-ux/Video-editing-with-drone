@@ -31,7 +31,7 @@ def main() -> int:
         except lc.IllegalTransition:
             pass
     for old, new in (("pending", "queued"), ("queued", "done"), ("queued", "reprocessed_unverified"),
-                     ("queued", "pending"), ("queued", "failed_max_attempts")):
+                     ("queued", "pending"), ("queued", "failed_max_attempts"), ("qa_blocked", "cancelled")):
         lc.check_transition(old, new)
     check(all(lc.is_terminal(s) for s in lc.TERMINAL) and not lc.is_terminal("queued"), "terminal states")
     rows = [{"status": "qa_blocked", "attempt_count": 0}] * 3 + [{"status": "qa_blocked", "attempt_count": 1},

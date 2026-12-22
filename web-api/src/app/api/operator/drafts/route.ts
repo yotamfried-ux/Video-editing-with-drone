@@ -68,6 +68,7 @@ function withReviewPolicy(
   );
   const policy = evaluateDraftReviewPolicy({
     name: draft.name,
+    file_passed_final_qa: authoritativeReady,
     review_required: Boolean(task) || !authoritativeReady,
     qa_review_required: !authoritativeReady,
     qa_gate: authority ? {

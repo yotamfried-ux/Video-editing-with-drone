@@ -47,7 +47,8 @@ function draftIsApprovalBlocked(draft: DraftRow): boolean {
     draft.approval_blocked
       || draft.review_required
       || draft.reedit_task
-      || draft.name.toUpperCase().includes('QA-FLAGGED'),
+      // The server decides; the name keeps the label of the first render even after a later one passed.
+      || (draft.approval_blocked == null && draft.name.toUpperCase().includes('QA-FLAGGED')),
   );
 }
 
@@ -59,7 +60,7 @@ function approvalReasons(draft: DraftRow): string[] {
     ? draft.approval_blocked_reasons.filter(Boolean)
     : [];
   if (taskReasons.length) return taskReasons;
-  if (!reasons.length && draft.name.toUpperCase().includes('QA-FLAGGED')) {
+  if (!reasons.length && draft.approval_blocked == null && draft.name.toUpperCase().includes('QA-FLAGGED')) {
     return ['Final QA did not pass. Re-edit or manual review is required before approval.'];
   }
   return reasons;

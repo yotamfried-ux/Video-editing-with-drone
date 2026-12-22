@@ -30,6 +30,7 @@ ALLOWED = {
     ("qa_blocked", "qa_blocked"),           # refresh of an unsent task (compare-and-swap)
     ("qa_blocked", "pending"),              # operator: send to re-edit (web-api)
     ("qa_blocked", "failed_max_attempts"),  # operator API: attempts exhausted
+    ("qa_blocked", "cancelled"),            # a newer render of the same draft passed final QA
     ("pending", "queued"),                  # claim by exactly one run
     ("pending", "source_not_found"),        # sources gone
     ("queued", "done"),                     # verified repair (owner run only)

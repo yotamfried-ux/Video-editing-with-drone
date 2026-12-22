@@ -21,6 +21,8 @@ Scenarios (3 reels per run, names = legacy DRAFT_<description>_<date>):
                                                                 new plan: one pending review revision, approved
                                                                 bytes and approval untouched
  D10 two concurrent runs                                     -> one object per reel, ledgers consistent
+ D11 a skipped upload still records the reel as this run's output (else the run counts as having produced nothing)
+ D12 same plan, other bytes (renderer fix)                   -> new revision under the same name
  S   safety: no delete, nothing written outside review/ and metadata/, raw/ untouched, every revision recoverable
 """
 from __future__ import annotations
@@ -143,13 +145,13 @@ def clusters(desc_suffix=""):
 
 
 def run_once(store, orch, tmp, *, day="20261118", desc="", plan_shift=0.0, flagged=False, crash_after=None,
-             crash_before_commit=False, parallel=False, run_id="run-1", barrier=None):
+             crash_before_commit=False, parallel=False, run_id="run-1", barrier=None, renderer="v1"):
     """One pipeline run of the naming + upload stages. Returns (names, outcomes-or-errors)."""
     orch.crash_after, orch.crash_before_commit = crash_after, crash_before_commit
     jobs = []
     for i, cl in enumerate(clusters(desc)):
         reel = tmp / f"{run_id}_{i}_{day}_{plan_shift}.mp4"
-        reel.write_text(f"render {cl['description']} {plan_shift}")
+        reel.write_text(f"render {Path(cl['appearances'][0]['path']).name} {plan_shift} {renderer}")
         events = [{"source_path": cl["appearances"][0]["path"], "start": 1.0 + plan_shift, "end": 9.0, "track_id": "7"}]
         proposed = f"DRAFT_{cl['description'].replace(' ', '_')}{'_QA-FLAGGED' if flagged else ''}_{day}.mp4"
         os.environ["SPORTREEL_QUALIFICATION_RUN_ID"] = run_id
@@ -262,6 +264,23 @@ def main() -> int:
     nf, _ = run_once(store, orch, tmp, flagged=True)
     npass, err = run_once(store, orch, tmp, flagged=False)
     check(not err and npass == nf and len(store.review()) == 3, f"D7 QA FAIL then PASS (same plan): one object per reel ({store.review()[0]})")
+
+    from pipeline import publishable_reel_policy as prp
+    recorded, original_mark = [], prp.mark_upload_result
+    prp.mark_upload_result = lambda path, name, error=None, *, storage_object_id=None: recorded.append(storage_object_id)
+    try:
+        store, orch, tmp = fresh(True)
+        run_once(store, orch, tmp)
+        check(recorded == [], "D11 a real upload is recorded by the upload wrapper only, not twice")
+        run_once(store, orch, tmp)
+        check(sorted(recorded) == store.review(), f"D11 a reel that needed no upload is still recorded as this run's output ({recorded})")
+        up = orch.uploads
+        nr, err = run_once(store, orch, tmp, renderer="v2")
+        check(not err and orch.uploads == up + 3 and all("v2" in store.objects[k]["body"] for k in store.review())
+              and len(ledger(store, nr[0][:20])["revisions"]) == 2,
+              "D12 same plan rendered to other bytes: the file QA just judged replaces the stored one as a new revision")
+    finally:
+        prp.mark_upload_result = original_mark
 
     store, orch, tmp = fresh(True)
     n1, _ = run_once(store, orch, tmp)

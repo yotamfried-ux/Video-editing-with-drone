@@ -1,5 +1,8 @@
 export type DraftReviewPolicyInput = {
   name?: string | null;
+  /** The pipeline recorded a pass for exactly this file. A draft keeps its first name, so a QA label in the name may
+   *  describe an earlier render and only counts when there is no such record. */
+  file_passed_final_qa?: boolean;
   review_required?: boolean | null;
   qa_review_required?: boolean | null;
   qa_gate?: Record<string, unknown> | null;
@@ -39,7 +42,7 @@ export function evaluateDraftReviewPolicy(input: DraftReviewPolicyInput): DraftR
   const artifact = asRecord(input.diagnostic_artifact);
   const artifactQa = asRecord(artifact?.qa);
 
-  if (upperName.includes('QA-FLAGGED') || upperName.includes('QA-BLOCKED')) {
+  if (!input.file_passed_final_qa && (upperName.includes('QA-FLAGGED') || upperName.includes('QA-BLOCKED'))) {
     reasons.push('Draft is marked by QA and must be sent to re-edit or manually reviewed before approval.');
   }
   if (input.review_required === true || input.qa_review_required === true) {

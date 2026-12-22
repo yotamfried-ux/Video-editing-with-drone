@@ -77,6 +77,7 @@ export async function approveDraftPost(req: NextRequest) {
   const taskReasons = Array.isArray(reeditTask?.approval_blocked_reasons) ? reeditTask.approval_blocked_reasons : [];
   const policy = evaluateDraftReviewPolicy({
     name: fileName,
+    file_passed_final_qa: true, // requireAuthoritativeDraftPublishability refused anything else above
     review_required: Boolean(reeditTask),
     qa_review_required: Boolean(reeditTask),
     qa_gate: {

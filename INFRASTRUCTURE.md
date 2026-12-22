@@ -40,6 +40,7 @@
 - `PIPELINE_MODE`: `run` (needs `TRACKED_RUN_ID`; optional `RESET`, `FULL_CLEAN`), `deliver` (needs `DELIVERY_RUN_ID`, `DELIVERY_APPROVED_FILE_ID`, `DELIVERY_APPROVED_FILE_NAME`), `qualify`, `smoke`.
 - Configure the job with one task and `--max-retries=0`: a retried attempt is refused, because the run is already finalized. The task timeout must cover a whole batch.
 - Published reels: R2 `reels/<date>/`. Run diagnostics: R2 `metadata/diagnostics/<run_id>/`.
+- Browser uploads go straight to R2, so the web app's origin must be in the bucket's CORS rules. The Cloud Run staging origin `https://video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app` was added to bucket `sportreel` on 2026-12-22 (GET, PUT, HEAD; exposes ETag). A new domain needs its own rule before cutover.
 - These settings come from the code; the live job configuration has not been verified against them.
 
 ---

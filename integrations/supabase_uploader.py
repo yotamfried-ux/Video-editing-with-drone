@@ -363,6 +363,22 @@ def upsert_qa_reedit_task(draft_name: str, qa_gate: dict, *, max_attempts: int =
              .eq("id", existing["id"]).eq("status", "qa_blocked").execute())
 
 
+def supersede_unsent_qa_tasks(draft_name: str) -> None:
+    """Withdraw the QA task of an earlier render once a new render of the same draft passed.
+
+    The task describes bytes that no longer exist, yet it would keep the passing reel blocked. Only a task the gate
+    opened and nobody sent to re-edit is withdrawn; an operator's own request always stays.
+    """
+    from pipeline.repair_lifecycle import check_transition
+    if not str(draft_name or "").strip():
+        return
+    check_transition("qa_blocked", "cancelled")
+    from datetime import datetime, timezone
+    (_supabase().table("reprocess_requests")
+     .update({"status": "cancelled", "processed_at": datetime.now(timezone.utc).isoformat()})
+     .eq("draft_name", draft_name).eq("status", "qa_blocked").eq("origin", "qa_gate").execute())
+
+
 def fetch_recent_draft_feedback(limit: int = 500) -> list[dict]:
     """Structured operator feedback rows (draft_feedback table), most recent first.
 

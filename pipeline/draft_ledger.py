@@ -14,7 +14,9 @@ claimed in ``metadata/draft_ledger/names/<H(name)>.json`` so two different reels
 
 Upload protocol (``publish``):
   1. read the ledger (with its ETag);
-  2. same plan already committed and its object still exists in review/ or approved/ -> SKIP (idempotent retry);
+  2. same plan already committed and its object is approved, or is in review/ with the very bytes just rendered
+     -> SKIP (idempotent retry). Other bytes for the same plan (a renderer fix) are a new revision: this run's QA
+     describes them, not the stored file;
   3. same plan pending (a crash after upload, before commit) and the review object carries this cid + plan in its
      metadata -> commit without re-upload;
   4. otherwise write the revision intent with a conditional PUT (If-Match / If-None-Match), copy any existing review
@@ -283,9 +285,12 @@ def publish(store: Store, *, cid: str, draft_name: str, plan: str, render_path: 
         revisions = list(entry.get("revisions") or [])
         found = _object_for(store, name)
         committed = [r for r in revisions if r.get("committed")]
-        if committed and committed[-1].get("plan") == plan and found is not None:
+        render_sha = file_sha256(render_path)
+        if (committed and committed[-1].get("plan") == plan and found is not None
+                and (found[0].startswith(APPROVED_PREFIX) or committed[-1].get("render_sha256") == render_sha)):
             return Outcome("SKIPPED_SAME_PLAN", name, int(committed[-1]["rev"]), found[0])
-        pending = [r for r in revisions if not r.get("committed") and r.get("plan") == plan]
+        pending = [r for r in revisions if not r.get("committed") and r.get("plan") == plan
+                   and r.get("render_sha256") == render_sha]
         if pending and found is not None and found[0].startswith(REVIEW_PREFIX):
             meta = found[1].get("metadata") or {}
             if meta.get(META_CID) == cid and meta.get(META_PLAN) == plan and meta.get(META_REV) == str(pending[-1]["rev"]):
@@ -303,7 +308,6 @@ def publish(store: Store, *, cid: str, draft_name: str, plan: str, render_path: 
                 r["abandoned_at"] = _now()
                 r["abandoned_by"] = run_id
         rev = 1 + max([int(r.get("rev") or 0) for r in revisions] or [0])
-        render_sha = file_sha256(render_path)
         intent = {"rev": rev, "plan": plan, "render_sha256": render_sha, "run_id": run_id, "qa_verdict": qa_verdict,
                   "committed": False, "started_at": _now(),
                   "requires_new_approval": bool(committed) and committed[-1].get("plan") != plan}

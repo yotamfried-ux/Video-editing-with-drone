@@ -546,6 +546,11 @@ def _ledger_upload(orchestrator, reel_path: str, name: str) -> None:
                                    run_id=ctx["run_id"], qa_verdict=ctx["qa_verdict"], members=ctx["members"])
     _LEDGER_CTX.pop(reel_path, None)
     print(f"  📒 {outcome.action}: {outcome.draft_name} revision {outcome.revision}")
+    if outcome.action != "UPLOADED":
+        # No upload ran, so the upload wrapper did not record this reel. Without the record the run counts as having
+        # produced nothing and fails, and the file keeps the approval state of the earlier run.
+        from pipeline.publishable_reel_policy import mark_upload_result
+        mark_upload_result(reel_path, outcome.draft_name, storage_object_id=outcome.key)
 
 def install() -> None:
     module = sys.modules.get("pipeline.orchestrator")

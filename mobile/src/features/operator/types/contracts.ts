@@ -49,7 +49,7 @@ export type PipelineDispatchResponse = {
   ok: true;
   pipeline_run_id: string;
   batch_id?: string | null;
-  github_actions_url?: string;
+  github_actions_url?: string | null;
 };
 
 export type PipelineResetResponse = PipelineDispatchResponse & {
@@ -97,7 +97,7 @@ export type ReprocessSubmitResponse = {
   ok: true;
   request_id: string;
   pipeline_run_id: string;
-  github_actions_url?: string;
+  github_actions_url?: string | null;
 };
 
 export type DraftPublishabilityAuthority = {
@@ -141,7 +141,7 @@ export type ApproveDraftResponse = {
   storage_move_completed?: boolean;
   delivery_started: boolean;
   delivery_run_id: string;
-  github_actions_url?: string;
+  github_actions_url?: string | null;
 };
 
 export type DeliveryRunStatus = 'queued' | 'running' | 'discover_published' | 'succeeded' | 'failed' | 'dispatch_failed' | string;

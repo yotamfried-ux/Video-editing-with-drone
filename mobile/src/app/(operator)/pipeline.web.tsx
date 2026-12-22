@@ -503,7 +503,7 @@ export default function PipelineScreen() {
     // Simple RAW-folder mode: the server dispatches a batch-less workflow.
     setTriggering(true);
     try {
-      const result = await operatorFetch<{ ok: boolean; pipeline_run_id: string; github_actions_url: string }>('/api/operator/pipeline/start-raw', {
+      const result = await operatorFetch<{ ok: boolean; pipeline_run_id: string; github_actions_url: string | null }>('/api/operator/pipeline/start-raw', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({}),

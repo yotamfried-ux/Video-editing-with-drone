@@ -7,6 +7,7 @@ on:
     paths:
       - 'web-api/src/lib/pipeline-dispatch*.ts'
       - 'web-api/src/lib/github-dispatch-error.ts'
+      - 'web-api/src/lib/draft-review-policy.ts'
       - 'web-api/src/app/api/operator/pipeline/**'
       - 'web-api/tests/**'
       - 'web-api/package.json'
@@ -37,7 +38,7 @@ jobs:
         with:
           node-version: '22'
       - name: Shared dispatch service behaviour (concurrency, duplicates, failures)
-        run: node --test web-api/tests/pipeline-dispatch.test.mjs
+        run: node --test web-api/tests/pipeline-dispatch.test.mjs web-api/tests/draft-review-policy.test.mjs
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'

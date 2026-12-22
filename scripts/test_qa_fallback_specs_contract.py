@@ -39,6 +39,26 @@ def main() -> int:
         types = {d.get("type") for d in tier1.get("defects", [])}
         if "TECHNICAL_FRAME_RATE_NOT_30FPS" in types:
             raise SystemExit("a real 30 fps 4K reel was rejected as not 30 fps (run 42857524999)")
+        # A render overwritten midway keeps valid header specs; only decoding it shows the damage.
+        from integrations.ffmpeg import video_decodes
+        import pipeline.publishable_reel_policy as policy
+        damaged = os.path.join(tmp, "MULTI_damaged.mp4")
+        data = bytearray(Path(reel).read_bytes())
+        middle = data.index(b"mdat") + (len(data) - data.index(b"mdat")) // 2
+        data[middle:middle + 40000] = bytes(40000)
+        Path(damaged).write_bytes(data)
+        if get_reel_specs(damaged) != get_reel_specs(reel):
+            raise SystemExit("the damaged fixture must keep the specs of the good file")
+        if not video_decodes(reel) or video_decodes(damaged):
+            raise SystemExit("video_decodes must accept the good render and refuse the damaged one")
+        os.environ["PUBLISHABLE_REEL_MANIFEST_FILE"] = os.path.join(tmp, "manifest.json")
+        found = {}
+        for path in (reel, damaged):
+            row = policy.record_athlete_outcome(sport="surfing", athlete_label=path, final_reels=[path],
+                                                events_by_reel={path: []}, flagged_paths=set())
+            found[path] = "video_does_not_decode" in row["parts"][0]["technical_issues"]
+        if found != {reel: False, damaged: True}:
+            raise SystemExit(f"a damaged render must be withheld and a good one must not: {found}")
         slow = os.path.join(tmp, "MULTI_25fps.mp4")
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
                         f"testsrc2=size={q.OUTPUT_WIDTH}x{q.OUTPUT_HEIGHT}:rate=25:duration=1",
