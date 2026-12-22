@@ -11,8 +11,8 @@
 | 3. At least 18 of 23 rides found | PASS: 19 found, 11 of them in full |
 
 **Criterion 1.** Clip 0235 is 3.8 s long in total. Its ride was left out as too short for a reel and the reason was
-recorded, but the final gate did not read that reason and reported a lost athlete. Fixed after this run; the fix has
-not been measured on a paid run yet.
+recorded, but the final gate did not read that reason and reported a lost athlete. Fixed in `07f81d16`: a paid run of
+0235 with 0223 and 0237 ($0.04) ended with exit code 0, two published reels and the reason recorded for 0235.
 
 **Reels.** 15 were made: 3 published, 7 correct ones withheld, 4 with two athletes and 1 with a window without a ride.
 The five wrong ones were all withheld.
