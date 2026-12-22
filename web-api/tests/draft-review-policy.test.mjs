@@ -47,3 +47,18 @@ test('the operator answer never covers another finding', () => {
     assert.equal(change({ approval_blocked_reasons: [...oneAthleteQuestion.approval_blocked_reasons, reason] }), false);
   }
 });
+
+test('two rides in one video that the tracker could not connect are the same question', () => {
+  const issue = 'qualification:identity_several_people_in_one_source_reel';
+  const oneVideo = {
+    ...oneAthleteQuestion,
+    technical_issues: [issue],
+    approval_blocked_reasons: [`${issue}:MULTI_a.mp4`],
+  };
+  assert.equal(needsOnlyAthleteConfirmation(oneVideo), true);
+  // The mixed reel a real run withheld: QA saw another surfer, so an answer must not release it.
+  assert.equal(needsOnlyAthleteConfirmation({ ...oneVideo, qa_verdict: 'FAIL', technical_issues: [issue, 'final_qa_failed'] }), false);
+  assert.equal(needsOnlyAthleteConfirmation({
+    ...oneVideo, approval_blocked_reasons: [...oneVideo.approval_blocked_reasons, 'qa_gate:IDENTITY_MISMATCH: x'],
+  }), false);
+});

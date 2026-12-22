@@ -298,7 +298,7 @@ export default function OperatorReviewScreen() {
                   <Text variant="title">{blocked ? 'QA failed · re-edit required' : askAthlete ? 'QA passed · check the athlete' : 'QA passed · ready to review'}</Text>
                   {askAthlete && (
                     <Text variant="caption" color={Colors.textSecondary}>
-                      This reel joins clips from several videos. Watch it and confirm that they all show the same athlete.
+                      This reel joins several clips. Watch it and confirm that they all show the same athlete.
                     </Text>
                   )}
                   {attemptLabel && (
