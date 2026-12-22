@@ -22,7 +22,7 @@ export function isVerifiedClean(run: StorageCleanRun): boolean {
     && run.after !== null
     && run.after.total_removable === 0
     && run.after.r2_video_objects === 0
-    && run.after.supabase_reels_videos === 0
+    && run.after.stored_reels_videos === 0
     && run.after.r2_incomplete_multipart === 0
   );
 }

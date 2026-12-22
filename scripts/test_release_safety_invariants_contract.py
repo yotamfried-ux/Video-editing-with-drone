@@ -37,7 +37,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-sys.modules.setdefault("supabase", types.SimpleNamespace(create_client=lambda *a, **k: None, Client=object))
 
 
 def app(source: str, person: str, track: str | None, description: str = "surfer in a black wetsuit on a white board") -> dict:
@@ -236,7 +235,7 @@ def lineage() -> None:
 
 
 def reprocess() -> None:
-    from integrations import supabase_uploader as up
+    from integrations import reel_store as up
     from pipeline import orchestrator
 
     table: dict[str, dict] = {"r1": {"status": "pending"}, "r2": {"status": "queued", "last_pipeline_run_id": "other-run"}}
@@ -256,7 +255,7 @@ def reprocess() -> None:
             return types.SimpleNamespace(data=[dict(row, id=rid)])
 
     fake = types.SimpleNamespace(table=lambda _n: types.SimpleNamespace(update=lambda p: Q(p)))
-    up._supabase = lambda: fake
+    up._db = lambda: fake
 
     check(up.claim_reprocess("r1", "run-A") is True, "R1: first claim must succeed")
     check(up.claim_reprocess("r1", "run-B") is False, "R1: a second worker claimed the same request")

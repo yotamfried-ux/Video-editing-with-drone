@@ -91,7 +91,7 @@ The Expo Modules API maps Kotlin `ByteArray` to JavaScript `Uint8Array` on SDK 5
 
 ### Phase A — durable R2 multipart server foundation
 
-- [ ] Add tracked Supabase schema for multipart upload metadata, idempotent start, exactly-once batch membership, and exact part ETags.
+- [ ] Add tracked database schema for multipart upload metadata, idempotent start, exactly-once batch membership, and exact part ETags.
 - [ ] Create multipart, part-URL, part-record, complete, reconcile, abort, and cleanup-confirmation endpoints.
 - [ ] Enforce part size/count limits and short-lived part URLs.
 - [ ] On completion, compare durable source size with R2 `HEAD Content-Length` before `verified`.
@@ -125,7 +125,7 @@ The Expo Modules API maps Kotlin `ByteArray` to JavaScript `Uint8Array` on SDK 5
 
 ### Phase E — real evidence gate
 
-- [ ] Apply migrations in dependency order and verify the live Supabase schema/RPCs.
+- [ ] Apply migrations in dependency order and verify the live database schema/RPCs.
 - [ ] Verify the production R2 bucket exposes the exact part `ETag` to the installed Android build.
 - [ ] Install the exact EAS/native build on the target Android device.
 - [ ] Upload a representative 4K drone video from SD/USB.

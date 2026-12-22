@@ -11,8 +11,8 @@ from urllib.parse import parse_qs, urlparse
 LOCK = Lock()
 STATE = {"scenario": "failed-then-unverified-then-ok", "posts": 0, "confirmed_starts": 0}
 INV = {"r2_video_objects": 0, "r2_video_bytes": 0, "r2_video_by_prefix": {}, "r2_non_video_objects": 2,
-       "r2_unscoped_video_objects": 0, "r2_incomplete_multipart": 0, "supabase_reels_videos": 0,
-       "supabase_reels_non_video": 0, "protected_bucket_counts": {}, "total_removable": 0}
+       "r2_unscoped_video_objects": 0, "r2_incomplete_multipart": 0, "stored_reels_videos": 0,
+       "stored_reels_non_video": 0, "protected_bucket_counts": {}, "total_removable": 0}
 ACTIVE = {"source_uploads_active": 0, "upload_batches_active": 0, "reprocess_requests_active": 0, "reels_active": 0,
           "live_pipeline_runs": 0, "live_running_batches": 0, "paid_reels": 0}
 

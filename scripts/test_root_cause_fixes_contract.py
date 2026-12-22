@@ -176,10 +176,9 @@ def main() -> int:
                                                 **self.payload}])
 
     fake = types.SimpleNamespace(table=lambda _n: types.SimpleNamespace(update=lambda payload: Query(payload)))
-    sys.modules.setdefault("supabase", types.SimpleNamespace(create_client=lambda *_a, **_k: fake, Client=object))
-    from integrations import supabase_uploader as up
+    from integrations import reel_store as up
 
-    up._supabase = lambda: fake
+    up._db = lambda: fake
     written = up.close_reprocess_requests(outcomes, "run-1")
     if written != {"req-pass": "done", "req-fail": "reprocessed_unverified"}:
         raise SystemExit(f"a re-edit that did not pass is not 'done': {written}")

@@ -1,7 +1,7 @@
 name: Video Storage Clean E2E
 
 # Real end-to-end qualification of the Operator "Clean Video Storage" action.
-# Backend proofs use an independent harness (boto3 + Supabase REST); the UI is driven with Maestro on an
+# Backend proofs use an independent harness (boto3 + the database endpoint); the UI is driven with Maestro on an
 # Android emulator. NOTE: the "clean" scenarios really clean production video storage (that is the feature),
 # so this workflow is workflow_dispatch-only: it never runs on push or pull_request.
 on:
@@ -10,11 +10,12 @@ on:
       api_base:
         description: 'Deployed web-api base URL'
         required: false
-        default: 'https://video-editing-with-drone.vercel.app'
+        default: 'https://video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app'
         type: string
 
 permissions:
   contents: read
+  id-token: write  # Workload Identity sign-in to Google Cloud
 
 concurrency:
   group: video-storage-clean-e2e
@@ -22,11 +23,10 @@ concurrency:
 
 env:
   APP_ID: com.sportreel.app
-  API_BASE: ${{ inputs.api_base || 'https://video-editing-with-drone.vercel.app' }}
+  API_BASE: ${{ inputs.api_base || 'https://video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app' }}
   MAESTRO_VERSION: '2.10.0'
   CI: '1'
   EXPO_NO_TELEMETRY: '1'
-  SUPABASE_URL: https://bcndgmymnismbxvdeetc.supabase.co
 
 jobs:
   wait-for-deployment:
@@ -93,9 +93,11 @@ jobs:
         working-directory: mobile
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
-          EXPO_PUBLIC_SUPABASE_URL: https://bcndgmymnismbxvdeetc.supabase.co
-          EXPO_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_mwAM5lvgulv3sCtrHm-OkA_4wMCpNZJ
-          EXPO_PUBLIC_API_BASE_URL: https://video-editing-with-drone.vercel.app
+          EXPO_PUBLIC_FIREBASE_API_KEY: ${{ vars.EXPO_PUBLIC_FIREBASE_API_KEY }}
+          EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+          EXPO_PUBLIC_FIREBASE_PROJECT_ID: ${{ vars.EXPO_PUBLIC_FIREBASE_PROJECT_ID }}
+          EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL: ${{ vars.EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL }}
+          EXPO_PUBLIC_API_BASE_URL: https://video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app
           EXPO_PUBLIC_UPL01_OPERATOR_BYPASS: '1'
         run: |
           npx expo prebuild --platform android --no-install
@@ -129,10 +131,13 @@ jobs:
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || secrets.SECRET_KEY_ID }}
       R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
       R2_BUCKET: ${{ secrets.R2_BUCKET || 'sportreel' }}
-      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
       OPERATOR_SECRET: ${{ secrets.PRODUCTION_OPERATOR_SECRET || secrets.OPERATOR_SECRET }}
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/gcp-database
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOYER_SA }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -141,7 +146,7 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: web-api/package-lock.json
-      - run: python -m pip install --disable-pip-version-check boto3 supabase
+      - run: python -m pip install --disable-pip-version-check boto3
       - run: npm ci
         working-directory: web-api
       - name: Seed test state, then fault + retry through the shared service
@@ -190,12 +195,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: python -m pip install --disable-pip-version-check boto3 supabase
+      - uses: ./.github/actions/gcp-database
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOYER_SA }}
+      - run: python -m pip install --disable-pip-version-check boto3
       - name: Start Metro
         working-directory: mobile
         env:
-          EXPO_PUBLIC_SUPABASE_URL: https://bcndgmymnismbxvdeetc.supabase.co
-          EXPO_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_mwAM5lvgulv3sCtrHm-OkA_4wMCpNZJ
+          EXPO_PUBLIC_FIREBASE_API_KEY: ${{ vars.EXPO_PUBLIC_FIREBASE_API_KEY }}
+          EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+          EXPO_PUBLIC_FIREBASE_PROJECT_ID: ${{ vars.EXPO_PUBLIC_FIREBASE_PROJECT_ID }}
+          EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL: ${{ vars.EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL }}
           EXPO_PUBLIC_API_BASE_URL: ${{ env.API_BASE }}
           EXPO_PUBLIC_UPL01_OPERATOR_BYPASS: '1'
         run: |
@@ -235,7 +246,6 @@ jobs:
           MAESTRO_CLI_NO_ANALYTICS: '1'
           OPERATOR_SECRET: ${{ secrets.PRODUCTION_OPERATOR_SECRET || secrets.OPERATOR_SECRET }}
           MAESTRO_OPERATOR_SECRET: ${{ secrets.PRODUCTION_OPERATOR_SECRET || secrets.OPERATOR_SECRET }}
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID || secrets.ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || secrets.SECRET_KEY_ID }}
@@ -286,7 +296,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: python -m pip install --disable-pip-version-check boto3 supabase
+      - uses: ./.github/actions/gcp-database
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOYER_SA }}
+      - run: python -m pip install --disable-pip-version-check boto3
       - name: Start controlled stub API
         run: |
           nohup python3 scripts/clean_storage_stub_server.py --port 8788 > "$RUNNER_TEMP/stub.log" 2>&1 &
@@ -295,8 +309,10 @@ jobs:
       - name: Start Metro
         working-directory: mobile
         env:
-          EXPO_PUBLIC_SUPABASE_URL: https://bcndgmymnismbxvdeetc.supabase.co
-          EXPO_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_mwAM5lvgulv3sCtrHm-OkA_4wMCpNZJ
+          EXPO_PUBLIC_FIREBASE_API_KEY: ${{ vars.EXPO_PUBLIC_FIREBASE_API_KEY }}
+          EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+          EXPO_PUBLIC_FIREBASE_PROJECT_ID: ${{ vars.EXPO_PUBLIC_FIREBASE_PROJECT_ID }}
+          EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL: ${{ vars.EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL }}
           EXPO_PUBLIC_API_BASE_URL: http://127.0.0.1:8788
           EXPO_PUBLIC_UPL01_OPERATOR_BYPASS: '1'
         run: |
@@ -369,14 +385,17 @@ jobs:
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || secrets.SECRET_KEY_ID }}
       R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
       R2_BUCKET: ${{ secrets.R2_BUCKET || 'sportreel' }}
-      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
       OPERATOR_SECRET: ${{ secrets.PRODUCTION_OPERATOR_SECRET || secrets.OPERATOR_SECRET }}
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/gcp-database
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOYER_SA }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: python -m pip install --disable-pip-version-check boto3 supabase
+      - run: python -m pip install --disable-pip-version-check boto3
       - name: Clean via the real API once more (removes Scenario C test batch) and snapshot final state
         run: |
           set -euo pipefail

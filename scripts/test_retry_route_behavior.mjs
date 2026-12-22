@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Behavioural test of POST /api/operator/pipeline/retry against an in-memory
-// Supabase fake and a mocked GitHub dispatch. Never touches production: the real
+// Database fake and a mocked GitHub dispatch. Never touches production: the real
 // route source is bundled with its `@/lib/*` imports aliased to fakes.
 //
 //   node scripts/test_retry_route_behavior.mjs   (needs `esbuild` resolvable)
@@ -18,7 +18,7 @@ const esbuild = require(process.env.ESBUILD_PATH || 'esbuild');
 const RUN = '61d0014a-daab-4a03-9319-69a0be691ef1';
 const BATCH = 'batch_2026-10-03T12-19-52_ttgvat95';
 
-// ---- in-memory supabase fake -------------------------------------------------
+// ---- in-memory database fake -------------------------------------------------
 globalThis.__db = null;
 globalThis.__updates = [];
 class Q {
@@ -48,7 +48,7 @@ globalThis.__sb = { from: (t) => new Q(t) };
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'retry-route-'));
 const shim = {
   'next/server': `export const NextResponse={json:(b,i)=>({status:i?.status??200,body:b})};export class NextRequest{}`,
-  '@/lib/supabase-admin': `export const supabaseAdmin=globalThis.__sb;`,
+  '@/lib/database': `export const dbClient=globalThis.__sb;`,
   '@/lib/ratelimit': `export async function enforceRateLimit(){return globalThis.__limited??null;}`,
   '@/lib/operator-auth': `export const requireOperator=()=>globalThis.__authed!==false;`,
 };
@@ -59,7 +59,7 @@ await esbuild.build({
   plugins: [{
     name: 'alias',
     setup(b) {
-      b.onResolve({ filter: /^(next\/server|@\/lib\/(supabase-admin|ratelimit|operator-auth))$/ }, (a) => ({ path: a.path, namespace: 'shim' }));
+      b.onResolve({ filter: /^(next\/server|@\/lib\/(database|ratelimit|operator-auth))$/ }, (a) => ({ path: a.path, namespace: 'shim' }));
       b.onLoad({ filter: /.*/, namespace: 'shim' }, (a) => ({ contents: shim[a.path], loader: 'js' }));
       b.onResolve({ filter: /^@\// }, (a) => {
         const base = path.join(root, 'web-api/src', a.path.slice(2));

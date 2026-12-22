@@ -9,7 +9,7 @@ Enabled only by SPORTREEL_QUALIFICATION_RUN_ID (a slug, e.g. "q9-20261117-a"). T
   ``review/``, ``approved/``, ``metadata/`` are therefore never written, moved or deleted. Inputs are seeded into
   the namespace beforehand by a verified server-side copy (``scripts/qualification_run.py seed``): same bytes,
   same SHA-256.
-* Supabase: the client factories return ``GuardedSupabase``: reads pass through; insert / upsert / update /
+* Database: the client factories return ``GuardedDatabase``: reads pass through; insert / upsert / update /
   delete / rpc are NOT sent - they are appended to the qualification ledger and answered with the payload, so no
   draft row, publishability record, QA task, pipeline status or Discover publication can be created or changed.
 * Notifications and athlete follow-ups are skipped.
@@ -158,7 +158,7 @@ class NamespacedS3:
         raise QualificationIsolationError(f"paginator {op!r} is not allowed in a qualification run")
 
 
-# ------------------------------------------------------------------------------------------------ Supabase
+# ------------------------------------------------------------------------------------------------ the database
 class _FakeResult:
     def __init__(self, data: Any):
         self.data = data if isinstance(data, list) else ([data] if data is not None else [])
@@ -174,7 +174,7 @@ class _BlockedWrite:
     def __getattr__(self, name: str):
         def chain(*args: Any, **kwargs: Any):
             if name == "execute":
-                record("supabase_write_blocked", table=self._table, op=self._op, filters=self._filters,
+                record("database_write_blocked", table=self._table, op=self._op, filters=self._filters,
                        payload=self._payload)
                 if self._op == "rpc":
                     return _FakeResult(None)       # an RPC answer is never invented: no rows
@@ -196,8 +196,8 @@ class _GuardedTable:
         return getattr(self._inner, attr)
 
 
-class GuardedSupabase:
-    """Read-through, write-blocking Supabase client for qualification runs."""
+class GuardedDatabase:
+    """Read-through, write-blocking database client for qualification runs."""
 
     def __init__(self, inner: Any):
         self._inner = inner
@@ -212,12 +212,12 @@ class GuardedSupabase:
 
     def __getattr__(self, attr: str):
         if attr in ("storage", "auth", "functions", "realtime", "postgrest"):
-            raise QualificationIsolationError(f"Supabase {attr!r} is not available in a qualification run")
+            raise QualificationIsolationError(f"database {attr!r} is not available in a qualification run")
         return getattr(self._inner, attr)
 
 
-def guard_supabase(client: Any) -> Any:
-    return GuardedSupabase(client) if active() else client
+def guard_database(client: Any) -> Any:
+    return GuardedDatabase(client) if active() else client
 
 
 # ------------------------------------------------------------------------------------------------ LLM budget

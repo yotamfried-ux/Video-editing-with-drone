@@ -1,15 +1,15 @@
 -- Cycle 14b (MEM, BLK-14-002): a least-privilege database role for the INFERENCE process.
 -- NOT APPLIED by any workflow. Applying it, and issuing the inference key below, is an owner action.
 --
--- Why: inference today uses SUPABASE_SERVICE_KEY (service_role bypasses RLS) and can read
+-- Why: inference today uses DB_REST_KEY (service_role bypasses RLS) and can read
 -- public.draft_feedback and public.reprocess_requests - earlier-run judgements about the same videos. Strict mode
 -- closes those reads in code (pipeline/inference_memory_policy.py); this role closes them in the database, so a
 -- code path that forgets the policy is refused by Postgres. GT (schema ground_truth) is already unreadable by
 -- service_role (measured 2026-11-19) and is not granted here either.
 --
 -- Use: PostgREST switches to this role from the JWT `role` claim. The owner signs a key with
--- {"role": "sportreel_inference"} using the project's JWT secret and stores it as the SUPABASE_INFERENCE_KEY
--- secret; strict inference runs use it instead of SUPABASE_SERVICE_KEY (config.SUPABASE_INFERENCE_KEY).
+-- {"role": "sportreel_inference"} using the project's JWT secret and stores it as the DB_INFERENCE_KEY
+-- secret; strict inference runs use it instead of DB_REST_KEY (config.DB_INFERENCE_KEY).
 -- Reprocess requests must then be resolved OUTSIDE inference (a separate pre-step with the service key that turns
 -- pending requests into a plain list of source keys to re-run; notes never reach inference) and closed after it.
 -- Idempotent. Rollback at the bottom.

@@ -5,7 +5,7 @@
                                     qualification/<ID>/<same key>
                                     (production read-only; same bytes, ETag and size checked; never overwrites)
   snapshot  --out FILE              read-only fingerprint of production state: R2 review/, approved/,
-                                    pending_payment/, previews/, metadata/source_state/, raw/ and the Supabase tables
+                                    pending_payment/, previews/, metadata/source_state/, raw/ and the database tables
                                     the Review screen and Discover read (drafts, draft_publishability, reels,
                                     reprocess_requests, pipeline_status)
   compare   A B                     fail (exit 1) when two snapshots differ anywhere
@@ -60,8 +60,8 @@ def _ns(run_id: str) -> str:
 
 def batch_source_keys(batch: str) -> list[str]:
     """The batch's admitted inputs, as production recorded them: verified, not removed/superseded source_uploads."""
-    base = os.environ["SUPABASE_URL"].rstrip("/")
-    key = os.environ.get("SUPABASE_SERVICE_KEY") or os.environ["SUPABASE_SERVICE_ROLE_KEY"]
+    base = os.environ["DB_REST_URL"].rstrip("/")
+    key = os.environ["DB_REST_KEY"]
     q = urllib.parse.urlencode({"batch_id": f"eq.{batch}", "status": "eq.verified", "removed_at": "is.null",
                                 "superseded_at": "is.null", "select": "storage_key,content_sha256"})
     req = urllib.request.Request(f"{base}/rest/v1/source_uploads?{q}", headers={"apikey": key, "Authorization": f"Bearer {key}"})
@@ -117,9 +117,9 @@ def seed_check(run_id: str, batch: str) -> int:
     return 1 if bad or extra or not n else 0
 
 
-def _supabase_rows(table: str) -> tuple[int, str]:
-    base = os.environ["SUPABASE_URL"].rstrip("/")
-    key = os.environ.get("SUPABASE_SERVICE_KEY") or os.environ["SUPABASE_SERVICE_ROLE_KEY"]
+def _db_rows(table: str) -> tuple[int, str]:
+    base = os.environ["DB_REST_URL"].rstrip("/")
+    key = os.environ["DB_REST_KEY"]
     rows, offset = [], 0
     while True:
         req = urllib.request.Request(f"{base}/rest/v1/{table}?select=*", headers={
@@ -135,16 +135,16 @@ def _supabase_rows(table: str) -> tuple[int, str]:
 
 def snapshot(out: Path) -> int:
     client, bucket = _raw_client()
-    snap = {"r2": {}, "supabase": {}}
+    snap = {"r2": {}, "database": {}}
     for prefix in PROD_PREFIXES:
         objs = sorted((o["Key"], o["Size"], o.get("ETag")) for o in _list(client, bucket, prefix))
         snap["r2"][prefix] = {"objects": len(objs), "sha256": hashlib.sha256(json.dumps(objs).encode()).hexdigest()}
     for table in REVIEW_TABLES:
         try:
-            n, digest = _supabase_rows(table)
-            snap["supabase"][table] = {"rows": n, "sha256": digest}
+            n, digest = _db_rows(table)
+            snap["database"][table] = {"rows": n, "sha256": digest}
         except Exception as exc:          # a table that cannot be read is reported, never assumed unchanged
-            snap["supabase"][table] = {"error": f"{type(exc).__name__}: {str(exc)[:120]}"}
+            snap["database"][table] = {"error": f"{type(exc).__name__}: {str(exc)[:120]}"}
     out.write_text(json.dumps(snap, indent=1, sort_keys=True))
     print(json.dumps(snap, sort_keys=True))
     return 0
@@ -153,7 +153,7 @@ def snapshot(out: Path) -> int:
 def compare(a: Path, b: Path) -> int:
     sa, sb = json.loads(a.read_text()), json.loads(b.read_text())
     diffs = []
-    for area in ("r2", "supabase"):
+    for area in ("r2", "database"):
         for k in sorted(set(sa[area]) | set(sb[area])):
             if sa[area].get(k) != sb[area].get(k) or "error" in (sa[area].get(k) or {}):
                 diffs.append({"area": area, "item": k, "before": sa[area].get(k), "after": sb[area].get(k)})

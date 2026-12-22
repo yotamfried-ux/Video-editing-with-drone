@@ -118,7 +118,7 @@ def release_inputs() -> dict[str, str]:
     return {
         "confirm_release": "RELEASE",
         "confirm_biometric_removal": "REMOVE_BIOMETRICS",
-        "production_domain": "video-editing-with-drone.vercel.app",
+        "production_domain": "video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app",
         "browser_upload_origin": "",
     }
 

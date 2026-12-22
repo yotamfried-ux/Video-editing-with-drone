@@ -6,7 +6,7 @@ can detect a leak - and STRICT (SPORTREEL_STRICT_COLD_INFERENCE=1) must NOT see 
 
 M1  operator notes for an earlier draft            -> analysis prompt block
 M2  approval / edit history (labels_feedback.json) -> analysis prompt block
-M3  structured draft_feedback rows (Supabase)      -> analysis prompt block
+M3  structured draft_feedback rows (database)      -> analysis prompt block
 M4  QA calibration history                         -> QA prompt hint (strict: closed and recorded)
 M5  manual identity decision file (non-qualification-only) -> identity decisions
 M6  planted cross-run model answer in the LLM cache for the same key
@@ -48,15 +48,10 @@ config.QA_RESULTS_FILE = str(work / "qa_results.jsonl")
 from pipeline import inference_memory_policy as memory
 memory.install_guard()
 out = {}
-try:
-    from supabase import create_client  # noqa: F401
-except Exception:   # CI jobs without the client: the probe monkeypatches the only reader it needs
-    stub = types.ModuleType("supabase"); stub.create_client = lambda *a, **k: None; stub.Client = object
-    sys.modules["supabase"] = stub
 from pipeline.stages import feedback
 out["notes"] = feedback.get_operator_notes()
 out["labels"] = feedback.get_all_label_injections()
-import integrations.supabase_uploader as su
+import integrations.reel_store as su
 su.fetch_recent_draft_feedback = lambda limit=500: [{"feedback_event": e, "created_at": "2026-11-18T00:00:00+00:00"}
     for e in list(feedback._PROBLEM_EVENTS)[:1] * 40]
 out["draft_feedback"] = feedback.get_negative_feedback_hint()

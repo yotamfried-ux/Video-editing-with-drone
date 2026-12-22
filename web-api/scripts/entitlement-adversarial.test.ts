@@ -151,7 +151,7 @@ before(async () => {
   webhook = await import('../src/app/api/payments/webhook/route');
 });
 after(async () => {
-  const { getPgPool } = await import('../src/lib/supabase-admin');
+  const { getPgPool } = await import('../src/lib/database');
   await getPgPool().end();
   await pool.end();
   await new Promise<void>((resolve) => server.close(() => resolve()));

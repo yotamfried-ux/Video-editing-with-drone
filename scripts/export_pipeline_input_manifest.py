@@ -13,14 +13,14 @@ import urllib.request
 def main() -> int:
     if len(sys.argv) != 2 or not sys.argv[1].strip():
         raise SystemExit("pipeline run id is required")
-    url = os.environ["SUPABASE_URL"].rstrip("/") + "/rest/v1/pipeline_runs?" + urllib.parse.urlencode({
+    url = os.environ["DB_REST_URL"].rstrip("/") + "/rest/v1/pipeline_runs?" + urllib.parse.urlencode({
         "id": f"eq.{sys.argv[1].strip()}",
         "select": "input_files",
         "limit": "1",
     })
     request = urllib.request.Request(url, headers={
-        "apikey": os.environ["SUPABASE_SERVICE_KEY"],
-        "Authorization": "Bearer " + os.environ["SUPABASE_SERVICE_KEY"],
+        "apikey": os.environ["DB_REST_KEY"],
+        "Authorization": "Bearer " + os.environ["DB_REST_KEY"],
     })
     with urllib.request.urlopen(request, timeout=30) as response:
         rows = json.loads(response.read().decode("utf-8"))

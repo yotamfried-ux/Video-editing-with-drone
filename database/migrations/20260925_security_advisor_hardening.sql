@@ -1,5 +1,5 @@
 -- Harden database helper functions and move the unused vector extension out of public.
--- Generated from Supabase security-advisor findings on 2026-09-25.
+-- Generated from database security-advisor findings on 2026-09-25.
 
 create schema if not exists extensions;
 

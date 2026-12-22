@@ -41,7 +41,7 @@ jobs:
           const parsed = stripe.webhooks.constructEvent(payload, header, secret);
           if (parsed.type !== 'checkout.session.completed' || parsed.data.object.payment_status !== 'paid') process.exit(1);
           const plugin = fs.readFileSync('web-api/src/lib/payments/providers/stripe.ts','utf8');
-          const store = fs.readFileSync('web-api/src/lib/payments/supabase-purchase-store.ts','utf8');
+          const store = fs.readFileSync('web-api/src/lib/payments/sql-purchase-store.ts','utf8');
           const fulfillment = fs.readFileSync('web-api/src/lib/payments/fulfillment.ts','utf8');
           const result = fs.readFileSync('web-api/src/app/api/checkout/session/route.ts','utf8');
           for (const [text, needle] of [

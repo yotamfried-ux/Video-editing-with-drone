@@ -5,7 +5,7 @@ Layers: (1) the operator app never adopts a restored ready batch as an upload ta
 (2) the database seals ready/failed/running/completed/cancelled batches against new
 source rows and reservations, (3) UPL-01 evidence refuses a row that landed in a batch
 that existed before the run. The Postgres behavioural proof lives in
-supabase/tests/upload_batch_removed_sources.sql (run by the upload-batch DB workflow).
+database/tests/upload_batch_removed_sources.sql (run by the upload-batch DB workflow).
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def test_app_never_adopts_restored_ready_batch_as_upload_target() -> None:
 
 
 def test_database_seals_non_collecting_batches() -> None:
-    sql = read("supabase/migrations/20261006_seal_ready_upload_batches.sql")
+    sql = read("database/migrations/20261006_seal_ready_upload_batches.sql")
     for token in (
         "before insert on public.source_uploads",
         "v_state not in ('collecting', 'uploading')",

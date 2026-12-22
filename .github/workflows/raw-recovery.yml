@@ -27,6 +27,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write  # Workload Identity sign-in to Google Cloud
   actions: read
 
 concurrency:
@@ -42,6 +43,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - uses: ./.github/actions/gcp-database
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOYER_SA }}
       - run: pip install --disable-pip-version-check boto3 python-dotenv requests
       - name: Refuse apply without the exact confirmation
         if: ${{ inputs.mode == 'apply' && (inputs.confirm != 'RESTORE_RAW_COPIES' || inputs.plan_run_id == '') }}
@@ -56,8 +61,6 @@ jobs:
         run: gh run download "$PLAN_RUN_ID" -n raw-recovery-report -D plan-input
       - name: Run
         env:
-          SUPABASE_URL: https://bcndgmymnismbxvdeetc.supabase.co
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY || secrets.SUPABASE_SERVICE_KEY }}
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID || secrets.ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || secrets.SECRET_KEY_ID }}

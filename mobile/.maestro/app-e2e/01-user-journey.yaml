@@ -19,7 +19,7 @@ tags: [app-full, user]
     visible: "Welcome Back"
     timeout: 15000
 
-# Real Supabase password login.
+# Real database password login.
 - tapOn:
     id: "login-email"
 - inputText: ${E2E_EMAIL}

@@ -16,8 +16,8 @@ def require(token: str, text: str, label: str) -> None:
 
 
 def main() -> int:
-    migration = read("supabase/migrations/20260708_qa_reedit_tasks.sql")
-    uploader = read("integrations/supabase_uploader.py")
+    migration = read("database/migrations/20260708_qa_reedit_tasks.sql")
+    uploader = read("integrations/reel_store.py")
     qa_policy = read("pipeline/qa_gate_policy.py")
     performance_policy = read("pipeline/performance_reel_policy.py")
     reprocess_route = read("web-api/src/app/api/operator/reprocess/route.ts")

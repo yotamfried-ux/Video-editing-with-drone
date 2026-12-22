@@ -25,8 +25,8 @@ on:
       - 'scripts/test_perception_cold_start_contract.py'
       - 'scripts/test_upload_batch_isolation_contract.py'
       - 'scripts/test_batch_scope_contract.py'
-      - 'supabase/migrations/20261006_*.sql'
-      - 'supabase/tests/**'
+      - 'database/migrations/20261006_*.sql'
+      - 'database/tests/**'
       - 'mobile/src/app/(operator)/pipeline.tsx'
 
 concurrency:
@@ -92,4 +92,4 @@ jobs:
       - name: Removed sources, rerun and sealed-batch regression against real migrations
         env:
           PGPASSWORD: postgres
-        run: psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f supabase/tests/upload_batch_removed_sources.sql
+        run: psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f database/tests/upload_batch_removed_sources.sql

@@ -7,9 +7,9 @@ import boto3
 import requests
 from integrations.pg_client import Client, create_pg_client as create_client
 
-API_BASE = os.environ.get("API_BASE", "https://video-editing-with-drone.vercel.app").rstrip("/")
-SUPABASE_URL = os.environ["SUPABASE_URL"]
-SUPABASE_KEY = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
+API_BASE = os.environ.get("API_BASE", "https://video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app").rstrip("/")
+DB_REST_URL = os.environ["DB_REST_URL"]
+DB_REST_KEY = os.environ["DB_REST_KEY"]
 R2_BUCKET = os.environ.get("R2_BUCKET", "sportreel")
 STATE = Path(os.environ["E2E_REVIEW_STATE_PATH"])
 EVIDENCE = Path(os.environ["E2E_REVIEW_EVIDENCE_PATH"])
@@ -18,7 +18,7 @@ FIXTURE = Path(os.environ["E2E_REVIEW_FIXTURE_MP4"])
 REPO = os.environ["GITHUB_REPOSITORY"]
 GH_TOKEN = os.environ.get("GITHUB_TOKEN", "")
 
-sb = create_client(SUPABASE_URL, SUPABASE_KEY)
+sb = create_client(DB_REST_URL, DB_REST_KEY)
 
 def r2():
     endpoint = os.environ.get("R2_ENDPOINT_URL", "").strip()

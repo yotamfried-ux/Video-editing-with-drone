@@ -39,9 +39,9 @@ from pipeline.r2_batch_restore import (  # noqa: E402
 )
 
 
-def _supabase(method: str, path: str, body: dict | None = None):
-    base = os.environ["SUPABASE_URL"].rstrip("/")
-    key = os.environ.get("SUPABASE_SERVICE_KEY") or os.environ["SUPABASE_SERVICE_ROLE_KEY"]
+def _db(method: str, path: str, body: dict | None = None):
+    base = os.environ["DB_REST_URL"].rstrip("/")
+    key = os.environ["DB_REST_KEY"]
     request = urllib.request.Request(
         f"{base}/rest/v1/{path}",
         data=None if body is None else json.dumps(body).encode(),
@@ -53,7 +53,7 @@ def _supabase(method: str, path: str, body: dict | None = None):
 
 
 def _batch_row(batch: str) -> dict:
-    rows = _supabase(
+    rows = _db(
         "GET",
         "upload_batches?" + urllib.parse.urlencode({"batch_id": f"eq.{batch}", "select": "*", "limit": "1"}),
     )
@@ -66,7 +66,7 @@ def _db_hashes(manifest: list[dict]) -> dict[str, str]:
     ids = [str(m["upload_id"]) for m in manifest if m.get("upload_id")]
     if len(ids) != len(manifest):
         raise FrozenInputError("manifest entries lack upload ids; cannot resolve content identities")
-    rows = _supabase(
+    rows = _db(
         "GET",
         "source_uploads?" + urllib.parse.urlencode(
             {"id": f"in.({','.join(ids)})", "select": "id,storage_key,content_sha256,status,removed_at"}
@@ -136,7 +136,7 @@ def main() -> int:
 
     try:
         if args.phase == "predispatch":
-            manifest = _supabase_rpc_assert_ready(batch)["input_manifest"]
+            manifest = _db_rpc_assert_ready(batch)["input_manifest"]
             row = _batch_row(batch)
         else:
             if not run_id:
@@ -164,9 +164,9 @@ def main() -> int:
     return 0
 
 
-def _supabase_rpc_assert_ready(batch: str) -> dict:
-    base = os.environ["SUPABASE_URL"].rstrip("/")
-    key = os.environ.get("SUPABASE_SERVICE_KEY") or os.environ["SUPABASE_SERVICE_ROLE_KEY"]
+def _db_rpc_assert_ready(batch: str) -> dict:
+    base = os.environ["DB_REST_URL"].rstrip("/")
+    key = os.environ["DB_REST_KEY"]
     request = urllib.request.Request(
         f"{base}/rest/v1/rpc/assert_upload_batch_ready",
         data=json.dumps({"p_batch_id": batch}).encode(),

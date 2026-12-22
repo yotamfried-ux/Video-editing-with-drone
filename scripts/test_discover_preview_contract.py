@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Discover shows a preview, never the product; the product is a separate file; athletes are followable.
 
-Checked on the code path delivery uses, with real ffmpeg and a fake Supabase:
+Checked on the code path delivery uses, with real ffmpeg and a fake database:
 
 1. The preview is a short excerpt (40 %, capped), smaller than the reel, silent, and visibly different from
    the source frame (burned watermark). It is never the whole reel.
@@ -63,14 +63,7 @@ def _probe(path: str, entries: str) -> list[str]:
 
 
 def main() -> int:
-    # The repository's own `supabase/` directory (migrations) shadows the client package when it is not
-    # installed; the contract never talks to Supabase, so a stub is enough either way.
-    import types
-    stub = types.ModuleType("supabase")
-    stub.create_client = lambda *_a, **_k: None
-    stub.Client = object
-    sys.modules["supabase"] = stub
-    from integrations import r2_storage, supabase_uploader
+    from integrations import r2_storage, reel_store
     from integrations.athlete_follow import notify_athlete_followers
     from pipeline.draft_identity_metadata import athlete_key_of
     from pipeline.stages import editor
@@ -107,13 +100,13 @@ def main() -> int:
             fail(f"the preview frame must carry a visible watermark (PSNR against the clean frame {average:.1f} dB)")
 
         db = _Db()
-        supabase_uploader._supabase = lambda: db
+        reel_store._db = lambda: db
         # Published files are stored in R2 under the exact key the row records.
         r2_storage.upload_object = lambda path, key, content_type=None: db.objects.__setitem__(key, Path(path).stat().st_size)
         meta = {"sport": "surfing", "description": "Surfer in a red rash guard"}
 
         def publish(name: str, key: str | None) -> dict:
-            reel_id = supabase_uploader.publish_reel_approved(
+            reel_id = reel_store.publish_reel_approved(
                 preview_path=preview, draft_name=name, drive_file_id=f"approved/{name}", reel_meta=meta,
                 full_path=reel, preview_duration=round(duration, 2), full_duration=25.0, athlete_key=key)
             return next(r for r in db.tables["reels"] if r["id"] == reel_id)

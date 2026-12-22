@@ -10,7 +10,7 @@ That is fragile because quote characters produced by variable expansion are not 
 
 The workflow also did not fail early when the `OPERATOR_SECRET` repository secret was missing.
 
-Validation also exposed a Vercel quota issue: docs and workflow changes were still triggering Vercel builds even when `web-api` was unchanged.
+Validation also exposed a web host quota issue: docs and workflow changes were still triggering web host builds even when `web-api` was unchanged.
 
 ## Repair
 
@@ -20,7 +20,7 @@ Validation also exposed a Vercel quota issue: docs and workflow changes were sti
 - Added `scripts/validate_operator_smoke_workflow.py`.
 - Added `.github/workflows/operator-smoke-check.yml` so future PRs touching the smoke workflow validate the wiring.
 - Added a validation step inside `Operator Smoke` before the actual smoke run.
-- Added `ignoreCommand` to `web-api/vercel.json` so Vercel skips builds when the `web-api` project root is unchanged.
+- Added `ignoreCommand` to `the previous web host configuration` so web host skips builds when the `web-api` project root is unchanged.
 
 ## Result
 
@@ -33,6 +33,6 @@ without argument splitting or literal quote bugs.
 
 The workflow also fails with a clear message when `OPERATOR_SECRET` is not configured.
 
-Vercel documents that `ignoreCommand` exits with 0 to ignore a build and 1 to continue it. This PR uses that rule so future PRs that do not change the deployed `web-api` app should not spend build quota.
+web host documents that `ignoreCommand` exits with 0 to ignore a build and 1 to continue it. This PR uses that rule so future PRs that do not change the deployed `web-api` app should not spend build quota.
 
-This PR changes `web-api/vercel.json`, so its own Vercel run can still be blocked until the quota resets.
+This PR changes `the previous web host configuration`, so its own web host run can still be blocked until the quota resets.

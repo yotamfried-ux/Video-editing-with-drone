@@ -26,10 +26,10 @@ class E2EStateSecurityTest(unittest.TestCase):
             )
             with (
                 patch.object(evidence, "STATE", state),
-                patch.object(evidence, "require_service"),
-                patch.object(evidence, "create_user", side_effect=["primary-id", "secondary-id"]),
-                patch.object(evidence, "wait_for_profile"),
-                patch.object(evidence, "service_patch"),
+                patch.object(evidence, "create_user", side_effect=["primary-uid", "secondary-uid"]),
+                patch.object(evidence, "sign_in", return_value="ID-TOKEN-SECRET"),
+                patch.object(evidence, "app_user_id", side_effect=["primary-id", "secondary-id"]),
+                patch.object(evidence, "request", return_value=(200, {})),
             ):
                 evidence.seed(args)
 
@@ -39,6 +39,7 @@ class E2EStateSecurityTest(unittest.TestCase):
             self.assertNotIn("other_password", data)
             self.assertNotIn(args.password, raw)
             self.assertNotIn(args.other_password, raw)
+            self.assertNotIn("ID-TOKEN-SECRET", raw)
             self.assertEqual(data["primary_id"], "primary-id")
             self.assertEqual(data["secondary_id"], "secondary-id")
 

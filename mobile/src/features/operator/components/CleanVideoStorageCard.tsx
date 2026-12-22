@@ -85,7 +85,7 @@ export function CleanVideoStorageCard() {
                   <Text variant="body" color={Colors.danger}>• This action is irreversible.</Text>
                   {inv && (
                     <Text testID="clean-video-storage-preview" variant="caption" color={Colors.textSecondary}>
-                      {`Will remove: ${inv.r2_video_objects} video file(s), ${inv.r2_incomplete_multipart} incomplete upload(s), ${inv.supabase_reels_videos} reel file(s).`}
+                      {`Will remove: ${inv.r2_video_objects} video file(s), ${inv.r2_incomplete_multipart} incomplete upload(s), ${inv.stored_reels_videos} reel file(s).`}
                     </Text>
                   )}
                   {phase.previewError && (
@@ -153,7 +153,7 @@ export function CleanVideoStorageCard() {
                   ))}
                   {phase.run.after && (
                     <Text variant="caption" color={Colors.textSecondary}>
-                      {`Remaining: ${phase.run.after.r2_video_objects} video file(s), ${phase.run.after.r2_incomplete_multipart} incomplete upload(s), ${phase.run.after.supabase_reels_videos} reel file(s).`}
+                      {`Remaining: ${phase.run.after.r2_video_objects} video file(s), ${phase.run.after.r2_incomplete_multipart} incomplete upload(s), ${phase.run.after.stored_reels_videos} reel file(s).`}
                     </Text>
                   )}
                   <Button testID="clean-video-storage-retry" label="Retry cleanup" variant="danger" onPress={() => start()} />

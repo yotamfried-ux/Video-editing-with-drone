@@ -116,7 +116,7 @@ class _NotMigratedBucket:
         def _fail(*_args: Any, **_kwargs: Any) -> Any:
             raise RuntimeError(
                 f"NOT_MIGRATED: storage.from_({self._bucket!r}).{name} requires STORAGE_DECISION "
-                "(SportReel uses Cloudflare R2; legacy Supabase Storage bucket APIs are removed)."
+                "(SportReel uses Cloudflare R2; legacy storage bucket APIs are removed)."
             )
 
         return _fail

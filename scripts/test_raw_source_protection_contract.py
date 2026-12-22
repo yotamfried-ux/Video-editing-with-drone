@@ -69,9 +69,6 @@ ALLOWED: dict[str, tuple[str, list[str]]] = {
     ".github/workflows/upload-foundation-release.yml": (
         "release gate deletes only its own synthetic signer-evidence object",
         ["R2_WEB_API_EVIDENCE_PATH"]),
-    ".github/workflows/purge-upl01-test-uploads.yml": (
-        "one-off purge of exactly eight listed UPL-01 test objects (explicit keys and sizes, asserted before deleting)",
-        ["assert len(by)==8"]),
     # moto-only (in-memory S3) test harnesses: never production storage
     "scripts/test_raw_permanence_e2e.py": ("moto S3 server on 127.0.0.1; fixture manipulation only", ["127.0.0.1"]),
 }

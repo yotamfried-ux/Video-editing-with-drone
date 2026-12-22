@@ -1,6 +1,6 @@
 # Isolated qualification run (cycle 9): the PRODUCTION pipeline code on the same R2 sources, confined to
 # qualification/<run_id>/ (integrations/qualification.py). Never resets, never moves/deletes production objects,
-# never writes Supabase (writes are recorded in qualification_ledger.jsonl), never publishes to Discover, never
+# never writes the database (writes are recorded in qualification_ledger.jsonl), never publishes to Discover, never
 # sends notifications, never saves caches. Production state is fingerprinted before and after; any difference fails.
 # Triggers: label `qualrun-dry` (LLM budget 0; will fail closed if fresh inference needs funds) or `qualrun-paid` (budget from
 # evaluation/qualification/run_config.json, hard-capped by SPORTREEL_LLM_BUDGET_USD). A push alone never runs it.
@@ -14,6 +14,7 @@ name: Pipeline Qualification Run (isolated namespace)
     - labeled
 permissions:
   contents: read
+  id-token: write  # Workload Identity sign-in to Google Cloud
 concurrency:
   group: pipeline-qualification-run
   cancel-in-progress: false
@@ -53,6 +54,10 @@ jobs:
       uses: actions/setup-python@v5
       with:
         python-version: '3.11'
+    - uses: ./.github/actions/gcp-database
+      with:
+        workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+        service_account: ${{ secrets.GCP_DEPLOYER_SA }}
     - name: Restore Python environment
       id: venv-cache
       uses: actions/cache/restore@v4
@@ -119,8 +124,6 @@ jobs:
         R2_BUCKET: ${{ secrets.R2_BUCKET || 'sportreel' }}
         R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
         R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
-        SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-        SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
       run: mkdir -p /tmp/dtor/pipeline-debug && python scripts/qualification_run.py snapshot --out /tmp/dtor/pipeline-debug/production_snapshot_before.json
     - name: Seed qualification namespace (verified server-side copy, production read-only)
       env:
@@ -130,8 +133,6 @@ jobs:
         R2_BUCKET: ${{ secrets.R2_BUCKET || 'sportreel' }}
         R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
         R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
-        SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-        SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
       run: 'python scripts/qualification_run.py seed --run-id "${{ steps.cfg.outputs.run_id }}" --batch "${{ steps.cfg.outputs.batch }}"
 
         python scripts/qualification_run.py seed-check --run-id "${{ steps.cfg.outputs.run_id }}" --batch "${{ steps.cfg.outputs.batch }}"'
@@ -160,7 +161,7 @@ jobs:
         LLM_CACHE: '0'
         SPORTREEL_IDENTITY_REVIEW_DECISIONS: ''
       run: python scripts/assert_cold_inference.py --prepare
-    - name: Run pipeline (qualification namespace, Supabase writes blocked, LLM capped)
+    - name: Run pipeline (qualification namespace, database writes blocked, LLM capped)
       timeout-minutes: 240
       env:
         LLM_CACHE_DIR: /tmp/llm-cache
@@ -175,8 +176,6 @@ jobs:
         R2_BUCKET: ${{ secrets.R2_BUCKET || 'sportreel' }}
         R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
         R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
-        SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-        SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
         SPORTREEL_PERCEPTION_COMMAND: ${{ secrets.SPORTREEL_PERCEPTION_COMMAND || vars.SPORTREEL_PERCEPTION_COMMAND || '' }}
         SPORTREEL_REQUIRE_PERCEPTION: '1'
         SPORTREEL_REQUIRE_EXPLICIT_SCOPE: '1'
@@ -236,8 +235,6 @@ jobs:
         R2_BUCKET: ${{ secrets.R2_BUCKET || 'sportreel' }}
         R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
         R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
-        SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-        SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
       run: 'python scripts/qualification_run.py snapshot --out /tmp/dtor/pipeline-debug/production_snapshot_after.json
 
         python scripts/qualification_run.py compare /tmp/dtor/pipeline-debug/production_snapshot_before.json /tmp/dtor/pipeline-debug/production_snapshot_after.json | tee /tmp/dtor/pipeline-debug/production_snapshot_compare.json'

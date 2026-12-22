@@ -2,7 +2,7 @@ name: A/B Action Selection
 
 # Read-only experiment: downloads a sample of sources from R2 processed/, runs the real Gemini
 # analysis with the baseline and each cost-saving variant, and compares which actions get selected.
-# Writes nothing to storage or Supabase. It spends Gemini quota (see llm cost lines in the log).
+# Writes nothing to storage or the database. It spends Gemini quota (see llm cost lines in the log).
 on:
   workflow_dispatch:
     inputs:

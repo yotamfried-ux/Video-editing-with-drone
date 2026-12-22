@@ -5,8 +5,8 @@
 | Item | Value |
 |---|---|
 | Revision under test | `main@4846d5f` |
-| Production API | Vercel `dpl_8X8PCTkozC4WNyiXc2bgibiC6e7Z`, which is `main@4846d5f` (the same revision) |
-| Database | Supabase project `sportreel`. All queries were read-only. |
+| Production API | web host `dpl_8X8PCTkozC4WNyiXc2bgibiC6e7Z`, which is `main@4846d5f` (the same revision) |
+| Database | database project `sportreel`. All queries were read-only. |
 | Fix branch / PR | `claude/sweet-hypatia-ov5utx` / #222 (draft) |
 | Out of scope | Payments: checkout completion, Stripe, payment webhooks |
 
@@ -14,9 +14,9 @@
 
 - **Static**: `tsc` (mobile, web-api), `next build`, and 95 Python contract tests.
 - **HTTP-local**: the built web-api (`next start`) against a recording stub of the
-  Supabase REST and R2 surfaces. This proves status codes *and* the exact backend
-  calls each request causes. It does not prove the behaviour of real Supabase or R2.
-- **HTTP-prod**: GET requests to the production API through the Vercel connector.
+  database REST and R2 surfaces. This proves status codes *and* the exact backend
+  calls each request causes. It does not prove the behaviour of real database or R2.
+- **HTTP-prod**: GET requests to the production API through the web host connector.
   This host's network policy blocks direct access, and the connector sends GET only,
   with no custom headers.
 - **DB-prod**: read-only SQL on production tables, used for cross-layer consistency.
@@ -50,7 +50,7 @@ Run [35967252145](https://github.com/yotamfried-ux/Video-editing-with-drone/acti
 | Scenario | Result | Evidence |
 |---|---|---|
 | APK preparation | PASS | Checkpoint cache **missed** on `main`, so the Gradle build ran in full (11m17s) |
-| `gallery-upload` (positive) | PASS (attempt 1) | Supabase: exactly one row since 06:59Z, `gallery_1790234184012_0_d5oz94xs9b`, `verified`, `single_put`, 66989 = 66989 bytes, key `raw/batch_2026-09-24T07-16-24_nmjugriv/…_1000000016.mp4`; the harness HEAD-verified the R2 object through the production verify API |
+| `gallery-upload` (positive) | PASS (attempt 1) | the database: exactly one row since 06:59Z, `gallery_1790234184012_0_d5oz94xs9b`, `verified`, `single_put`, 66989 = 66989 bytes, key `raw/batch_2026-09-24T07-16-24_nmjugriv/…_1000000016.mp4`; the harness HEAD-verified the R2 object through the production verify API |
 | `picker-cancelled` (negative) | PASS (attempt 1) | No new row |
 | `no-operator-secret` (negative) | **FLAKY → PASS** | Attempt 1: emulator `device offline` / `DeviceServerDiedException` during `launchApp`; the final screen was the Android launcher, so no test step ran. One rerun, as policy allows for an infrastructure failure before any test body. Attempt 2 PASS. Still exactly one row after both attempts. |
 
@@ -73,7 +73,7 @@ operator route missing auth.
 
 The finaliser's UPDATE was validated against the real production schema with
 `EXPLAIN` (no execution) for both tables. Its query string is byte-identical to
-the one `supabase-js` generates for `.not('status','in',…)`. Real PostgREST over
+the one `the database client` generates for `.not('status','in',…)`. Real PostgREST over
 HTTP is blocked from the agent host, so the request itself was not sent.
 
 
@@ -89,7 +89,7 @@ on the current `main`.
 | Finaliser reach on historical failures | All 5 stale `pipeline_runs` rows map to failed runs created 1-2 s later; the failing steps in the runs inspected (28715887965, delivery 35535335881) come after checkout, so the new step would have run | Actions + DB-prod | PASS (inference from step lists) | No real early-failing run has executed the new step. Deliver/Run Pipeline dispatch only from `main`. |
 | Superseded pending run | `concurrency: pipeline-run` can cancel a pending run before any step runs, and there is no active-run guard in `pipeline/start` | Static | Gap, not in PR scope | Needs a server-side staleness sweep (FRICTION-007) |
 | Timeout → `cancelled()` step runs | Workflow wiring asserted by test | Static | NOT TESTED at runtime | — |
-| Support PATCH auth ordering, Discover clamping | Probe on the PR build PASS (108 × 401, 0 backend calls). With `main`'s two handlers restored and rebuilt, the probe FAILS with 9 issues (4 rate-limit RPCs before auth, 5 NaN/negative ranges) | HTTP-local | PASS; negative control proven | Not deployed. Vercel previews are ignored (FRICTION-009) |
+| Support PATCH auth ordering, Discover clamping | Probe on the PR build PASS (108 × 401, 0 backend calls). With `main`'s two handlers restored and rebuilt, the probe FAILS with 9 issues (4 rate-limit RPCs before auth, 5 NaN/negative ranges) | HTTP-local | PASS; negative control proven | Not deployed. web host previews are ignored (FRICTION-009) |
 | Mobile operator calls vs protected set | Every `operatorFetch` target is under `/api/operator/**` or calls `requireOperator` | Static | PASS | `usePricing` POSTs `/api/pricing` via `apiFetch`, not `operatorFetch` (pre-existing, not in this PR) |
 | Contract drift guard | `main`'s mirror → 4 errors (reproduced). Found that `UploadVerifyResponse` was uncovered; fixed and mutation-tested | Static | FAIL → fixed | New server types need a manual assertion |
 | Bootstrap | Fresh host: READY in 33 s, exit 0, 10/10. `main`'s verifier fails on the same host | Real host | PASS | — |

@@ -3,13 +3,14 @@ name: Identity Pair Experiment (read-only, manual, capped)
 # Evaluation only. Reads compressed proxies from R2 (read-only), cuts crops in memory, asks Gemini with inline bytes,
 # compares with the frozen GT. The result artifact is JSON verdicts/counts ONLY: this repository is public, so no
 # image, crop or video is ever written to disk outside the job temp dir or uploaded. Never dispatches the pipeline,
-# never writes R2/Supabase. Manual trigger only (each run spends model budget).
+# never writes R2/database. Manual trigger only (each run spends model budget).
 # Triggers: workflow_dispatch (once this file is on the default branch) or the label `idexp-dev` / `idexp-holdout`
 # added to a pull request (works from a branch; a push alone never spends anything).
 on:
   workflow_dispatch:
 permissions:
   contents: read
+  id-token: write  # Workload Identity sign-in to Google Cloud
   actions: read
 
 jobs:
@@ -22,6 +23,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - uses: ./.github/actions/gcp-database
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOYER_SA }}
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - run: pip install --disable-pip-version-check google-genai boto3 pillow numpy python-dotenv
       - name: Download run diagnostics (tracks only)
@@ -37,8 +42,6 @@ jobs:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_BUCKET: ${{ secrets.R2_BUCKET || 'sportreel' }}
           R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           BATCH_ID: batch_2026-10-03T12-19-52_ttgvat95
           PHASE: ${{ inputs.phase || fromJSON('{"idexp-dev":"dev","idexp-holdout":"holdout","idexp-clusters":"clusters","idexp-bound-dev":"bound-dev","idexp-bound-holdout":"bound-holdout","idexp-clusters-prod":"clusters-prod","idexp-crops4-dev":"crops4-dev","idexp-crops4-holdout":"crops4-holdout","idexp-ridevalid":"ridevalid"}')[github.event.label.name] }}
           BUDGET: ${{ inputs.budget_usd || (startsWith(github.event.label.name, 'idexp-ridevalid') && '0.8' || startsWith(github.event.label.name, 'idexp-bound') && '0.3' || startsWith(github.event.label.name, 'idexp-crops4') && '0.4' || startsWith(github.event.label.name, 'idexp-clusters-prod') && '0.25' || '0.9') }}

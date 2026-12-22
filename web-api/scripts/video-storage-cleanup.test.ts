@@ -31,8 +31,8 @@ function fake(opts: { failDeleteOn?: string; failReels?: boolean; leakKey?: stri
       if (key !== opts.leakKey) r2.delete(key);
     },
     abortR2Multipart: async () => { multipart.length = 0; },
-    listSupabaseFiles: async (bucket) => [...(bucket === 'reels' ? reels : photos)].map((path) => ({ path, size: 1 })),
-    removeSupabaseFiles: async (_b, paths) => {
+    listStoredFiles: async (bucket) => [...(bucket === 'reels' ? reels : photos)].map((path) => ({ path, size: 1 })),
+    removeStoredFiles: async (_b, paths) => {
       if (opts.failReels) throw new Error('reels down');
       paths.forEach((p) => reels.delete(p));
     },
@@ -102,7 +102,7 @@ test('storage failure throws and is never reported as clean; retry succeeds', as
   assert.equal((await runCleanupStep({ storage: ok.storage, db: ok.db, runId: 'r', before: b2 })).phase, 'succeeded');
 });
 
-test('supabase reels failure is a failure', async () => {
+test('database reels failure is a failure', async () => {
   const f = fake({ failReels: true });
   const before = summarize(await takeInventory(f.storage));
   await assert.rejects(runCleanupStep({ storage: f.storage, db: f.db, runId: 'r', before }), /reels down/);

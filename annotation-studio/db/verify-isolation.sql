@@ -1,11 +1,11 @@
--- READ-ONLY isolation assertions for the Ground Truth schema. Safe to run in the Supabase SQL editor (catalog SELECTs only,
+-- READ-ONLY isolation assertions for the Ground Truth schema. Safe to run with psql against the live database (catalog SELECTs only,
 -- no DDL, no data read). Raises an exception naming every violation; prints a notice when clean.
 -- Run: after any migration, and periodically. Edit the schema name below if you deployed under another name.
 do $$
 declare
   s constant text := 'ground_truth';
   sid oid;
-  pipeline_roles constant text[] := array['anon','authenticated','service_role','authenticator','supabase_auth_admin','supabase_storage_admin'];
+  pipeline_roles constant text[] := array['anon','authenticated','service_role','authenticator','auth_admin','storage_admin'];
   problems text[] := '{}';
   r record;
 begin
@@ -49,8 +49,8 @@ begin
     problems := problems || format('%s is a member of %s', r.member, r.gt);
   end loop;
 
-  -- 6. the schema must not be listed in any PostgREST role-level configuration (on Supabase the exposed-schema list lives in
-  --    the API settings, not here: verify it separately with scripts/infra-audit/supabase_exposure_check.sh)
+  -- 6. the schema must not be listed in any PostgREST role-level configuration (a hosted REST API keeps its exposed-schema list in
+  --    its own settings, not here)
   for r in select setrole::regrole::text as who, c from pg_db_role_setting, unnest(setconfig) c
            where c ~ '^pgrst\.db_schemas=' and c ~ ('(^|[=, ])' || s || '([, ]|$)') loop
     problems := problems || format('PostgREST role config for %s exposes %s: %s', r.who, s, r.c);

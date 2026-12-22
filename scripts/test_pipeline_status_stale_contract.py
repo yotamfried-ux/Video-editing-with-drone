@@ -39,7 +39,7 @@ class FakeQuery:
         )
 
 
-class FakeSupabase:
+class FakeDatabase:
     def __init__(self, updates: list[dict[str, Any]]):
         self.updates = updates
 
@@ -51,21 +51,21 @@ def validate_terminal_run_mirrors_global_status() -> None:
     updates: list[dict[str, Any]] = []
     global_writes: list[dict[str, Any]] = []
 
-    def fake_supabase() -> FakeSupabase:
-        return FakeSupabase(updates)
+    def fake_database() -> FakeDatabase:
+        return FakeDatabase(updates)
 
     def fake_write_pipeline_status(stage: str, progress: float, **meta: Any) -> None:
         global_writes.append({"stage": stage, "progress": progress, "meta": meta})
 
     fake_module = types.SimpleNamespace(
-        _supabase=fake_supabase,
+        _db=fake_database,
         write_pipeline_status=fake_write_pipeline_status,
     )
 
     previous_env = os.environ.get("PIPELINE_RUN_ID")
-    previous_module = sys.modules.get("integrations.supabase_uploader")
+    previous_module = sys.modules.get("integrations.reel_store")
     os.environ["PIPELINE_RUN_ID"] = "run_abc123"
-    sys.modules["integrations.supabase_uploader"] = fake_module
+    sys.modules["integrations.reel_store"] = fake_module
 
     try:
         run_status.mark_terminal_run(status="succeeded", stage="finished", progress=1.0)
@@ -83,9 +83,9 @@ def validate_terminal_run_mirrors_global_status() -> None:
         else:
             os.environ["PIPELINE_RUN_ID"] = previous_env
         if previous_module is None:
-            sys.modules.pop("integrations.supabase_uploader", None)
+            sys.modules.pop("integrations.reel_store", None)
         else:
-            sys.modules["integrations.supabase_uploader"] = previous_module
+            sys.modules["integrations.reel_store"] = previous_module
 
     if global_writes[0]["stage"] != "done" or global_writes[0]["progress"] != 1.0:
         raise SystemExit("succeeded terminal run did not write done/100 to pipeline_status")

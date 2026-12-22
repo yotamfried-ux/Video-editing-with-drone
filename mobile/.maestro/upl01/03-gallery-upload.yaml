@@ -1,6 +1,6 @@
 # Positive: the real operator journey uploads the seeded MP4 through the
 # system Photo Picker. UI success here is only the operator-visible half; the
-# workflow then verifies Supabase + the exact R2 object independently.
+# workflow then verifies the database + the exact R2 object independently.
 appId: com.sportreel.app
 name: UPL-01 positive - gallery upload
 tags: [upl01, positive]

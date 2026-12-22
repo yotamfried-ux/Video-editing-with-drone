@@ -12,7 +12,7 @@
 
 - Uploads must survive app backgrounding, screen off, activity destruction, process death/swipe-away where Android permits scheduled work, transient network loss, worker restart, and app relaunch.
 - Android Settings force-stop remains an OS boundary; on next launch SportReel reconciles and resumes unfinished eligible jobs.
-- No R2 or Supabase service credentials may be stored on-device.
+- No R2 or database service credentials may be stored on-device.
 - Reuse the existing multipart API and verified-batch pipeline gate; background support may not weaken either.
 - `batch_id` remains stable for a complete user selection.
 - Multipart completion and resume must be idempotent and must not create duplicate `source_uploads` or R2 objects.

@@ -1,11 +1,11 @@
 import * as SecureStore from 'expo-secure-store';
 
 /**
- * SecureStore-backed storage adapter for the Supabase auth client.
+ * SecureStore-backed storage adapter for the auth client.
  *
  * On Android, AsyncStorage is unencrypted — a rooted/compromised device can
  * read the persisted session and refresh token. SecureStore uses the OS
- * keychain/keystore. SecureStore values are capped at ~2KB, but Supabase
+ * keychain/keystore. SecureStore values are capped at ~2KB, but auth
  * sessions exceed that, so values are transparently chunked:
  *   - `<key>`        → number of chunks (a manifest)
  *   - `<key>.0..N-1` → the chunk slices

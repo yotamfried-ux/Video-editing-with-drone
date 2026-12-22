@@ -14,7 +14,7 @@ on:
       production_domain:
         description: 'Production domain without path'
         required: true
-        default: 'video-editing-with-drone.vercel.app'
+        default: 'video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app'
         type: string
       browser_upload_origin:
         description: 'Optional exact browser origin that requires R2 PUT + exposed ETag; leave empty for native Android only'
@@ -24,13 +24,17 @@ on:
 
 permissions:
   contents: read
+  id-token: write  # Workload Identity sign-in to Google Cloud
 
 concurrency:
   group: upload-foundation-production-release
   cancel-in-progress: false
 
 env:
-  VERCEL_REQUIRED_ENV_NAMES: SUPABASE_URL,SUPABASE_SERVICE_KEY,OPERATOR_SECRET,GITHUB_REPO,GITHUB_DISPATCH_TOKEN,STORAGE_BACKEND,R2_ACCOUNT_ID,R2_ACCESS_KEY_ID,R2_SECRET_ACCESS_KEY,R2_BUCKET
+  GCP_PROJECT: ${{ vars.GCP_PROJECT || 'sportreel-test-lab' }}
+  GCP_REGION: ${{ vars.GCP_REGION || 'us-central1' }}
+  CLOUD_RUN_SERVICE: ${{ vars.CLOUD_RUN_SERVICE || 'video-editing-with-drone-staging' }}
+  REQUIRED_ENV_NAMES: DATABASE_URL,OPERATOR_SECRET,CLOUD_RUN_PIPELINE_JOB,FIREBASE_PROJECT_ID,FIREBASE_TENANT_ID_SPORTREEL,STORAGE_BACKEND,R2_ACCOUNT_ID,R2_ACCESS_KEY_ID,R2_SECRET_ACCESS_KEY,R2_BUCKET
 
 jobs:
   preflight:
@@ -39,16 +43,12 @@ jobs:
     timeout-minutes: 10
     environment: production
     env:
-      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      GCP_WIF_PROVIDER: ${{ secrets.GCP_WIF_PROVIDER }}
+      GCP_DEPLOYER_SA: ${{ secrets.GCP_DEPLOYER_SA }}
       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID || secrets.ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || secrets.SECRET_KEY_ID }}
       R2_BUCKET: ${{ secrets.R2_BUCKET || 'sportreel' }}
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID || 'video-editing-with-drone' }}
-      VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
       PRODUCTION_OPERATOR_SECRET: ${{ secrets.PRODUCTION_OPERATOR_SECRET || secrets.OPERATOR_SECRET }}
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -70,15 +70,12 @@ jobs:
           [[ "$(git rev-parse HEAD)" == "${GITHUB_SHA}" ]] || errors+=('Checked-out commit does not match GITHUB_SHA.')
 
           required=(
-            SUPABASE_DB_URL
-            SUPABASE_URL
-            SUPABASE_SERVICE_KEY
+            GCP_WIF_PROVIDER
+            GCP_DEPLOYER_SA
             R2_ACCOUNT_ID
             R2_ACCESS_KEY_ID
             R2_SECRET_ACCESS_KEY
             R2_BUCKET
-            VERCEL_TOKEN
-            VERCEL_PROJECT_ID
             PRODUCTION_OPERATOR_SECRET
             EXPO_TOKEN
           )
@@ -103,10 +100,9 @@ jobs:
           errors = [item for item in os.environ.get('PREFLIGHT_ERRORS', '').split('|') if item]
           missing = [item for item in os.environ.get('PREFLIGHT_MISSING_NAMES', '').split(',') if item]
           required = [
-              'SUPABASE_DB_URL', 'SUPABASE_URL', 'SUPABASE_SERVICE_KEY',
+              'GCP_WIF_PROVIDER', 'GCP_DEPLOYER_SA',
               'R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID',
-              'R2_SECRET_ACCESS_KEY', 'R2_BUCKET', 'VERCEL_TOKEN',
-              'VERCEL_PROJECT_ID', 'PRODUCTION_OPERATOR_SECRET', 'EXPO_TOKEN',
+              'R2_SECRET_ACCESS_KEY', 'R2_BUCKET', 'PRODUCTION_OPERATOR_SECRET', 'EXPO_TOKEN',
           ]
           if os.environ.get('R2_BROWSER_UPLOAD_ORIGIN'):
               required.append('CLOUDFLARE_API_TOKEN')
@@ -122,11 +118,8 @@ jobs:
                   'R2_ACCESS_KEY_ID': ['R2_ACCESS_KEY_ID', 'ACCESS_KEY_ID'],
                   'R2_SECRET_ACCESS_KEY': ['R2_SECRET_ACCESS_KEY', 'SECRET_KEY_ID'],
                   'R2_BUCKET': ['R2_BUCKET', 'default:sportreel'],
-                  'VERCEL_PROJECT_ID': ['VERCEL_PROJECT_ID', 'default:video-editing-with-drone'],
                   'PRODUCTION_OPERATOR_SECRET': ['PRODUCTION_OPERATOR_SECRET', 'OPERATOR_SECRET'],
-                  'SUPABASE_DB_URL': ['SUPABASE_DB_URL'],
-                  'SUPABASE_URL': ['SUPABASE_URL'],
-                  'SUPABASE_SERVICE_KEY': ['SUPABASE_SERVICE_KEY'],
+                  'DATABASE_URL': ['secret-manager:sportreel-database-url'],
               },
               'secret_values_recorded': False,
               'browser_upload_origin_configured': bool(os.environ.get('R2_BROWSER_UPLOAD_ORIGIN')),
@@ -157,7 +150,7 @@ jobs:
           retention-days: 30
 
   verify-production-deployment:
-    name: Verify Vercel production commit, alias, and environment names
+    name: Verify Cloud Run production commit, domain, and environment names
     needs: preflight
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -170,35 +163,33 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Verify production deployment and alias
+      - uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOYER_SA }}
+      - uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2
+      - name: Verify serving revision, commit and domain
         env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID || 'video-editing-with-drone' }}
-          VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
-          VERCEL_PRODUCTION_DOMAIN: ${{ inputs.production_domain }}
+          PRODUCTION_DOMAIN: ${{ inputs.production_domain }}
           EXPECTED_MINIMUM_COMMIT: ${{ github.sha }}
-          VERCEL_REQUIRED_ENV_NAMES: ${{ env.VERCEL_REQUIRED_ENV_NAMES }}
-          VERCEL_EVIDENCE_PATH: ${{ runner.temp }}/vercel-production-evidence.json
+          DEPLOYMENT_EVIDENCE_PATH: ${{ runner.temp }}/production-deployment-evidence.json
         run: python scripts/verify_production_deployment.py
-      - name: Publish Vercel evidence
+      - name: Publish deployment evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: vercel-production-evidence-${{ github.run_id }}
-          path: ${{ runner.temp }}/vercel-production-evidence.json
+          name: production-deployment-evidence-${{ github.run_id }}
+          path: ${{ runner.temp }}/production-deployment-evidence.json
           if-no-files-found: error
           retention-days: 30
 
   migrate-and-verify:
-    name: Apply tracked migrations and verify live Supabase schema
+    name: Apply tracked migrations and verify live database schema
     needs: verify-production-deployment
     runs-on: ubuntu-latest
     timeout-minutes: 25
     environment: production
     env:
-      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
       CONFIRM_BIOMETRIC_REMOVAL: ${{ inputs.confirm_biometric_removal }}
     steps:
       - uses: actions/checkout@v4
@@ -212,11 +203,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends postgresql-client
-          python -m pip install --disable-pip-version-check 'supabase>=2.0.0'
-      - name: Remove legacy biometric Storage bucket through supported API
-        env:
-          BIOMETRIC_STORAGE_EVIDENCE_PATH: ${{ runner.temp }}/biometric-storage-evidence.json
-        run: python scripts/remove_biometric_storage.py
+      - uses: ./.github/actions/gcp-database
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOYER_SA }}
       - name: Apply release migrations in dependency order
         env:
           MIGRATION_EVIDENCE_PATH: ${{ runner.temp }}/migration-apply-evidence.json
@@ -229,14 +219,14 @@ jobs:
       - name: Verify tables, columns, data types, constraints, indexes, foreign keys, RLS, policies, grants, RPCs, and biometric removal
         run: |
           set -euo pipefail
-          psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f scripts/verify_upload_release_schema.sql \
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/verify_upload_release_schema.sql \
             | tee "$RUNNER_TEMP/upload-release-schema-evidence.txt"
           test -s "$RUNNER_TEMP/upload-release-schema-evidence.txt"
           if grep -q '=false$' "$RUNNER_TEMP/upload-release-schema-evidence.txt"; then
             echo 'Upload release schema verifier returned false.' >&2
             exit 1
           fi
-          psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -At -F= -f supabase/verify_schema.sql \
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -At -F= -f database/verify_schema.sql \
             | tee "$RUNNER_TEMP/core-schema-evidence.txt"
           test -s "$RUNNER_TEMP/core-schema-evidence.txt"
           if grep -q '=f$' "$RUNNER_TEMP/core-schema-evidence.txt"; then
@@ -247,13 +237,12 @@ jobs:
         env:
           NO_BIOMETRIC_EVIDENCE_PATH: ${{ runner.temp }}/no-biometric-runtime-evidence.json
         run: python scripts/verify_no_biometric_runtime_dependencies.py
-      - name: Publish Supabase migration and schema evidence
+      - name: Publish database migration and schema evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: supabase-release-evidence-${{ github.run_id }}
+          name: database-release-evidence-${{ github.run_id }}
           path: |
-            ${{ runner.temp }}/biometric-storage-evidence.json
             ${{ runner.temp }}/migration-apply-evidence.json
             ${{ runner.temp }}/migration-idempotency-evidence.json
             ${{ runner.temp }}/upload-release-schema-evidence.txt
@@ -404,11 +393,14 @@ jobs:
           python-version: '3.11'
       - name: Install production smoke dependencies
         run: python -m pip install --disable-pip-version-check requests 'psycopg[binary]'
+      - uses: ./.github/actions/gcp-database
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOYER_SA }}
       - name: Run authenticated, negative, correlation, abort, DB, and cleanup smoke
         env:
           PRODUCTION_API_BASE_URL: https://${{ inputs.production_domain }}
           PRODUCTION_OPERATOR_SECRET: ${{ secrets.PRODUCTION_OPERATOR_SECRET || secrets.OPERATOR_SECRET }}
-          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           PRODUCTION_SMOKE_EVIDENCE_PATH: ${{ runner.temp }}/production-upload-smoke.json
         run: python scripts/test_production_upload_api_smoke.py
       - name: Publish production API smoke evidence

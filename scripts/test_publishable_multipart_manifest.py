@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from pipeline import publishable_reel_policy as policy
 
+policy._render_decodes = lambda path: True  # the fixture paths name no real file
+
 SPECS = {"duration": 20, "width": 1080, "height": 1920,
          "aspect": 9 / 16, "has_audio": True}
 

@@ -67,9 +67,11 @@ jobs:
         working-directory: mobile
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
-          EXPO_PUBLIC_SUPABASE_URL: https://bcndgmymnismbxvdeetc.supabase.co
-          EXPO_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_mwAM5lvgulv3sCtrHm-OkA_4wMCpNZJ
-          EXPO_PUBLIC_API_BASE_URL: https://video-editing-with-drone.vercel.app
+          EXPO_PUBLIC_FIREBASE_API_KEY: ${{ vars.EXPO_PUBLIC_FIREBASE_API_KEY }}
+          EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+          EXPO_PUBLIC_FIREBASE_PROJECT_ID: ${{ vars.EXPO_PUBLIC_FIREBASE_PROJECT_ID }}
+          EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL: ${{ vars.EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL }}
+          EXPO_PUBLIC_API_BASE_URL: https://video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app
         run: |
           npx expo prebuild --platform android --no-install
           cd android
@@ -131,8 +133,10 @@ jobs:
       - name: Start validation Metro against the stub API
         working-directory: mobile
         env:
-          EXPO_PUBLIC_SUPABASE_URL: https://bcndgmymnismbxvdeetc.supabase.co
-          EXPO_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_mwAM5lvgulv3sCtrHm-OkA_4wMCpNZJ
+          EXPO_PUBLIC_FIREBASE_API_KEY: ${{ vars.EXPO_PUBLIC_FIREBASE_API_KEY }}
+          EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+          EXPO_PUBLIC_FIREBASE_PROJECT_ID: ${{ vars.EXPO_PUBLIC_FIREBASE_PROJECT_ID }}
+          EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL: ${{ vars.EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL }}
           EXPO_PUBLIC_API_BASE_URL: http://127.0.0.1:8787
           EXPO_PUBLIC_UPL01_OPERATOR_BYPASS: '1'
         run: |

@@ -1,7 +1,7 @@
 # Cycle 10 Gate A (free): the PRODUCTION entry point (scripts/run_tracked.py) inside qualification namespaces with
 # LLM budget 0: a retry into a completed namespace, three deliberate hard crashes (SPORTREEL_QUALIFICATION_FAULT,
 # honoured only in qualification runs), a recovery run and a second retry. Production is fingerprinted before/after.
-# Trigger: label `qualgate-a` only. Never resets, never writes Supabase, never publishes, never saves caches.
+# Trigger: label `qualgate-a` only. Never resets, never writes the database, never publishes, never saves caches.
 name: Pipeline Qualification Gate A (retry + fault injection, free)
 'on':
   pull_request:
@@ -9,6 +9,7 @@ name: Pipeline Qualification Gate A (retry + fault injection, free)
     - labeled
 permissions:
   contents: read
+  id-token: write  # Workload Identity sign-in to Google Cloud
 concurrency:
   group: pipeline-qualification-run
   cancel-in-progress: false
@@ -48,6 +49,10 @@ jobs:
       uses: actions/setup-python@v5
       with:
         python-version: '3.11'
+    - uses: ./.github/actions/gcp-database
+      with:
+        workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+        service_account: ${{ secrets.GCP_DEPLOYER_SA }}
     - name: Restore Python environment
       id: venv-cache
       uses: actions/cache/restore@v4
@@ -106,8 +111,6 @@ jobs:
         R2_BUCKET: ${{ secrets.R2_BUCKET || 'sportreel' }}
         R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
         R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
-        SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-        SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
       run: mkdir -p /tmp/dtor/pipeline-debug && python scripts/qualification_run.py snapshot --out /tmp/dtor/pipeline-debug/production_snapshot_before.json
     - name: Seed qualification namespace (verified server-side copy, production read-only)
       env:
@@ -117,8 +120,6 @@ jobs:
         R2_BUCKET: ${{ secrets.R2_BUCKET || 'sportreel' }}
         R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
         R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
-        SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-        SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
       run: 'python scripts/qualification_run.py seed --run-id "${{ steps.cfg.outputs.run_id }}" --batch "${{ steps.cfg.outputs.batch }}"
 
         python scripts/qualification_run.py seed-check --run-id "${{ steps.cfg.outputs.run_id }}" --batch "${{ steps.cfg.outputs.batch }}"'
@@ -161,8 +162,6 @@ jobs:
         R2_BUCKET: ${{ secrets.R2_BUCKET || 'sportreel' }}
         R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
         R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
-        SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-        SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
         SPORTREEL_PERCEPTION_COMMAND: ${{ secrets.SPORTREEL_PERCEPTION_COMMAND || vars.SPORTREEL_PERCEPTION_COMMAND || '' }}
         SPORTREEL_REQUIRE_PERCEPTION: '1'
         SPORTREEL_REQUIRE_EXPLICIT_SCOPE: '1'
@@ -186,8 +185,6 @@ jobs:
         R2_BUCKET: ${{ secrets.R2_BUCKET || 'sportreel' }}
         R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
         R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
-        SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-        SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
       run: 'python scripts/qualification_run.py snapshot --out /tmp/dtor/pipeline-debug/production_snapshot_after.json
 
         python scripts/qualification_run.py compare /tmp/dtor/pipeline-debug/production_snapshot_before.json /tmp/dtor/pipeline-debug/production_snapshot_after.json | tee /tmp/dtor/pipeline-debug/production_snapshot_compare.json

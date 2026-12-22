@@ -144,7 +144,7 @@ function makeDisabledQueryBuilder(relation: string): DbQueryBuilder<any> {
   return builder;
 }
 
-export const supabase: MobileDbClient = {
+export const sessionClient: MobileDbClient = {
   from: (relation: string) => makeDisabledQueryBuilder(relation),
   rpc: async (fn: string) => ({ data: null, error: apiOnlyError(`rpc(${fn})`) }),
   channel: () => ({ on: () => ({ subscribe: () => ({}) }), subscribe: () => ({}) }),

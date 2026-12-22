@@ -1,4 +1,4 @@
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
 
 export type DraftPublishabilityAuthority = {
   storage_object_id: string;
@@ -76,7 +76,7 @@ export async function loadAuthoritativeDraftPublishability(
   const objectIds = [...new Set(drafts.map((draft) => draft.id).filter(Boolean))];
   if (!objectIds.length) return result;
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from('draft_publishability')
     .select(AUTHORITY_COLUMNS)
     .in('storage_object_id', objectIds);

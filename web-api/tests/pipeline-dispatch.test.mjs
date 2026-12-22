@@ -111,7 +111,7 @@ test('network exception during dispatch persists dispatch_failed', async () => {
   assert.match(store.rows[0].error, /network down/);
 });
 
-test('Supabase insert failure returns 500 and never calls GitHub', async () => {
+test('database insert failure returns 500 and never calls GitHub', async () => {
   const store = makeStore({ failInsert: true }); const { deps, calls } = makeDeps(store);
   const res = await dispatchPipelineRun({ mode: 'process' }, deps);
   assert.equal(res.status, 500); assert.equal(calls.length, 0);

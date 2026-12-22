@@ -65,7 +65,7 @@ Run under a fresh **isolated STUDIO_HOME and disposable GT copy**, while R2 acce
 4. Operator usability: the user must be able to discover how to assign a video, inspect own videos, mark events, verify correct BOX, see reviewed-vs-unreviewed, understand partial/unusable/uncertain, recover from a 409, save safely and resume. Check visual fidelity and keyboard/accessibility at both resolutions. Record time/click friction and operator-visible failure messages.
 5. Fault injection: R2 temporary outage, low disk space, DB interrupted save, stale browser draft, source change, corrupted backup, wrong key, colliding surfer assignments and stale box evidence. Prove no silent loss or false approval.
 6. Final-source comparison: run three-way source/proxy/actual reel where safe; otherwise clearly `NOT_TESTED`. Don't launch production pipeline to manufacture evidence without permission.
-7. GitHub Actions: studio workflow currently triggers for **PR changes**, not necessarily on merge `push`; open implementation PR, run full matched CI at PR HEAD, preserve screenshots/logs, check no cancellation/skip of mandatory jobs and all security checks. Vercel green by itself is not proof.
+7. GitHub Actions: studio workflow currently triggers for **PR changes**, not necessarily on merge `push`; open implementation PR, run full matched CI at PR HEAD, preserve screenshots/logs, check no cancellation/skip of mandatory jobs and all security checks. web host green by itself is not proof.
 8. Independent review agent / read-only verification: inspect actual code and artifacts, catch untested claims, and rerun representative acceptance tests independently.
 
 ## E. Two gate outputs; finish full spec while permitting a safe pilot only if warranted

@@ -60,12 +60,7 @@ def require_r2_draft_identity_contract() -> None:
 
     import sys
     import types
-    if "supabase" not in sys.modules:       # the uploader imports the client library at import time
-        stub = types.ModuleType("supabase")
-        stub.create_client = lambda *a, **k: None
-        stub.Client = object
-        sys.modules["supabase"] = stub
-    import integrations.supabase_uploader as uploader
+    import integrations.reel_store as uploader
 
     calls: list[tuple[str, str, str | None]] = []
     revoked: list[str] = []

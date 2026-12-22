@@ -11,7 +11,7 @@ GT was used only after each run, for scoring; the pipeline never read it. GT-v1 
 The mechanism is `SPORTREEL_QUALIFICATION_RUN_ID`:
 - **R2:** every object key is mapped into `qualification/<id>/` at the boto3 boundary
   (`integrations/qualification.py::NamespacedS3`, wired in `integrations/r2_storage._client`).
-- **Supabase:** writes and RPCs are blocked and recorded (`GuardedSupabase`).
+- **Database:** writes and RPCs are blocked and recorded (`GuardedDatabase`).
 - **Dedup:** decisions are resolved read-only from the recorded `canonical_upload_id`.
 - **Skipped in qualification mode:** the reprocess stage, notifications and Cloudflare Stream.
 - **Model spend:** checked before every model call (`check_llm_budget`).
@@ -19,9 +19,9 @@ The mechanism is `SPORTREEL_QUALIFICATION_RUN_ID`:
   checked).
 - **Production fingerprint:**
   - R2 prefixes: `raw/`, `review/`, `approved/`, `pending_payment/`, `previews/` and `metadata/source_state/`;
-  - Supabase tables: `drafts`, `draft_publishability`, `reels`, `reprocess_requests` and `pipeline_status`.
+  - database tables: `drafts`, `draft_publishability`, `reels`, `reprocess_requests` and `pipeline_status`.
 
-| Run | Commit | Namespace | Production before = after | R2 writes (all namespaced) | Supabase writes blocked | Model spend |
+| Run | Commit | Namespace | Production before = after | R2 writes (all namespaced) | database writes blocked | Model spend |
 |---|---|---|---|---|---|---|
 | 44078257676 | 2d2595a0 | q9-dry-02 | identical | 52 | 204 | $0 (52 calls refused) |
 | 44085419164 | cdb77b9c | q9-paid-01 | identical | 39 (+2 deletes of its own preflight file) | 115 | $0.225 |

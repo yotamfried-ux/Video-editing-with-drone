@@ -73,10 +73,10 @@ def test_maestro_flow_and_workflow_wiring() -> None:
                    "Recent pipeline runs", "Succeeded", "Open GitHub run", "Reset & rerun"):
         assert needle in flow, needle
     runner = (ROOT / "mobile/.maestro/pipeline-dispatch/run-pipeline-dispatch.sh").read_text()
-    assert "127.0.0.1:8787" in runner and "vercel" not in runner and "supabase.co" not in runner
+    assert "127.0.0.1:8787" in runner and "run.app" not in runner
     workflow = (ROOT / ".github/workflows/android-pipeline-dispatch-e2e.yml").read_text()
     assert "EXPO_PUBLIC_API_BASE_URL: http://127.0.0.1:8787" in workflow
-    assert "pipeline_dispatch_stub_server.py" in workflow and "vercel.app" not in workflow.split("jobs:", 1)[1].split("pipeline-dispatch-e2e:")[1]
+    assert "pipeline_dispatch_stub_server.py" in workflow and "run.app" not in workflow.split("jobs:", 1)[1].split("pipeline-dispatch-e2e:")[1]
     screen = (ROOT / "mobile/src/app/(operator)/pipeline.tsx").read_text()
     assert 'testID="pipeline-reset"' in screen and 'testID="pipeline-run"' in screen
 

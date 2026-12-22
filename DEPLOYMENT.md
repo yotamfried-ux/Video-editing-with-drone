@@ -6,10 +6,10 @@ This guide covers taking SportReel from source to an operational app, API, pipel
 
 ```text
 Operator mobile app
-  -> Next.js web-api on Vercel
-  -> GitHub Actions workflows
+  -> Next.js web-api on Cloud Run
+  -> Cloud Run pipeline job (or GitHub Actions)
   -> Python + Gemini + mandatory Ultralytics/BoT-SORT + FFmpeg
-  -> R2 or Drive storage + Supabase tracking tables
+  -> R2 or Drive storage + Cloud SQL tracking tables
   -> Review, re-edit, delivery, Discover, checkout, and app status screens
 ```
 
@@ -23,34 +23,36 @@ SportReel does **not** collect face photos, create face embeddings, or match a R
 
 | Piece | Purpose |
 |---|---|
-| Supabase | Auth, application state, pipeline/delivery tracking, purchases, diagnostics, and migrations. |
+| Cloud SQL (PostgreSQL) | Application state, pipeline/delivery tracking, purchases, diagnostics, and migrations. |
+| Firebase Identity Platform | Sign-in, e-mail verification and password reset (one tenant for SportReel). |
 | Cloudflare R2 or Google Drive | RAW, PROCESSED, REVIEW, APPROVED, preview, and payment/delivery object state. |
-| Vercel | Hosts `web-api/`. |
+| Cloud Run | Hosts `web-api/` with the app's web build, and runs the pipeline job. |
 | Expo / EAS | Builds and publishes `mobile/`. |
-| GitHub Actions | Runs pipeline, delivery, checks, and tracked migrations. |
+| GitHub Actions | Runs checks and releases to Google Cloud; can also run the pipeline and delivery. |
 | Gemini | Semantic video understanding and model-assisted QA. |
 | Ultralytics YOLO + BoT-SORT | Mandatory detector/tracker evidence for athlete localization and continuity. |
 | FFmpeg | Silent 2160x3840, 30 fps rendering and media validation. |
 | Stripe | Discover checkout and payment completion. |
 
-The Supabase service-role key belongs only in trusted server and pipeline environments. Never place it in mobile code.
+The database connection string belongs only in Secret Manager and the services that use it. Never place it in mobile code.
 
 ---
 
-## 2. Vercel web-api
+## 2. Web service on Cloud Run
 
-Set the Vercel project root to `web-api`.
+Released by `.github/workflows/deploy.yml`; setup and rollback are in `docs/infrastructure/DEPLOY.md`.
 
 Required environment variables depend on the enabled features, but the production baseline is:
 
 ```bash
-SUPABASE_URL=https://<project-ref>.supabase.co
-SUPABASE_SERVICE_KEY=<service-role-secret>
+CLOUD_SQL_DATABASE_URL=<secret: sportreel-database-url>
+FIREBASE_PROJECT_ID=<...>
+FIREBASE_TENANT_ID_SPORTREEL=<...>
+CLOUD_RUN_PIPELINE_JOB=projects/<project>/locations/<region>/jobs/sportreel-pipeline-runner
 
 OPERATOR_SECRET=<operator-shared-secret>
-UPSTASH_REDIS_REST_URL=<optional>
-UPSTASH_REDIS_REST_TOKEN=<optional>
 
+# Only when CLOUD_RUN_PIPELINE_JOB is not set:
 GITHUB_REPO=yotamfried-ux/Video-editing-with-drone
 GITHUB_DISPATCH_TOKEN=<fine-grained-repository-token>
 
@@ -86,36 +88,26 @@ The legacy webhook uses explicit Stripe receipt/customer data. It must not query
 
 ### Local run
 
-The committed defaults in `mobile/src/shared/lib/publicEnv.ts` point at the
-production Supabase project and the deployed web-api, so a fresh clone runs
-with no setup:
+The committed default in `mobile/src/shared/lib/publicEnv.ts` points at the deployed web service. Sign-in needs the
+Firebase values, which have no default:
 
 ```bash
 cd mobile
 npm install
+cp .env.example .env   # then fill it in
 npx expo start
 ```
 
-To point a local run somewhere else (a staging ref, a local `supabase start`
-stack), copy the template and edit it:
-
 ```bash
-cp mobile/.env.example mobile/.env
+EXPO_PUBLIC_FIREBASE_API_KEY=<web-api-key>
+EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=<project>.firebaseapp.com
+EXPO_PUBLIC_FIREBASE_PROJECT_ID=<project>
+EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL=<tenant-id>
+EXPO_PUBLIC_API_BASE_URL=https://<cloud-run-host>   # optional
 ```
 
-`mobile/.env` is gitignored and is read only by local runs. It overrides the
-committed defaults per variable; a blank value is treated as unset and keeps
-the default.
-
-```bash
-EXPO_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
-EXPO_PUBLIC_SUPABASE_ANON_KEY=<publishable-or-anon-key>
-EXPO_PUBLIC_API_BASE_URL=https://<vercel-deployment>
-EXPO_PUBLIC_APP_DOMAIN=sportreel.app
-```
-
-Only public client values belong in `mobile/.env` — it is bundled into the
-app. The Supabase service-role key and `OPERATOR_SECRET` never go here.
+`mobile/.env` is gitignored and is read only by local runs. Only public client values belong there, because it is
+bundled into the app. The database connection string and `OPERATOR_SECRET` never go here.
 
 EAS builds ignore `mobile/.env` and read the `env` block of the matching
 profile in `mobile/eas.json`. `publicEnv.test.ts` fails if the committed
@@ -156,7 +148,7 @@ Add required secrets and variables under **Settings -> Secrets and variables -> 
 | Secret / variable | Purpose |
 |---|---|
 | `GEMINI_API_KEY` | Semantic analysis and QA. |
-| `SUPABASE_URL` / `SUPABASE_SERVICE_KEY` | Durable run, QA, delivery, and manifest state. |
+| `GCP_WIF_PROVIDER` / `GCP_DEPLOYER_SA` | Google Cloud sign-in; the database connection is read from Secret Manager. |
 | `OWNER_EMAIL` / `NOTIFY_EMAIL` | Optional notifications. |
 | `SENTRY_DSN` | Optional observability. |
 | Storage credentials | R2 or Drive access according to `STORAGE_BACKEND`. |
@@ -200,10 +192,10 @@ Production-style runs should be triggered through the operator API or configured
 Operator selects/uploads footage
   -> upload verification and batch record
   -> POST /api/operator/pipeline/start
-  -> .github/workflows/pipeline-run.yml
+  -> Cloud Run job sportreel-pipeline-runner (or .github/workflows/pipeline-run.yml)
   -> scripts/run_tracked.py
   -> mandatory perception + Gemini + edit + QA + business gate
-  -> REVIEW objects + Supabase status and diagnostics
+  -> REVIEW objects + database status and diagnostics
 ```
 
 Supported actions and tracking rows are defined in `docs/operator-pipeline-contract.md`.
@@ -226,9 +218,9 @@ Storage prefix/folder membership is operational state:
 
 ---
 
-## 7. Supabase migrations
+## 7. Database migrations
 
-New migrations live in `supabase/migrations/`.
+New migrations live in `database/migrations/`. The release workflow applies the ones listed in `scripts/apply_upload_release_migrations.py`.
 
 For existing environments, `20260721_remove_face_recognition.sql` is destructive by design. It removes historical face photos, embeddings, inferred athlete ownership, and matching functions.
 
@@ -238,7 +230,7 @@ Required sequence:
 2. Back up only if a legally and operationally valid retention reason exists.
 3. Run the tracked migration workflow with `DRY_RUN`.
 4. Apply only after explicit approval.
-5. Run `supabase/verify_schema.sql` and confirm every result is `ok = true`.
+5. Run `database/verify_schema.sql` and confirm every result is `ok = true`.
 6. Confirm the `athlete-photos` bucket and objects no longer exist.
 7. Confirm registration, profile, Discover, checkout, payment confirmation, delivery, and support no longer reference removed fields.
 
@@ -248,7 +240,7 @@ New environments use the cleaned core schema and should never create the biometr
 
 ## 8. Verification checklist
 
-### API and Vercel
+### API and web service
 
 - [ ] Current `main` is deployed, not merely present in GitHub.
 - [ ] `GET /api/operator/pipeline/status` rejects missing or invalid operator authorization.
@@ -278,6 +270,6 @@ New environments use the cleaned core schema and should never create the biometr
 - [ ] Use the same comparison footage identified in the audit.
 - [ ] Inspect all generated videos at native resolution.
 - [ ] Account for every eligible athlete and usable action exactly once or with an explicit rejection.
-- [ ] Verify manifest, coverage, QA trace, framing decisions, GitHub conclusion, Supabase run row, and operator status agree.
+- [ ] Verify manifest, coverage, QA trace, framing decisions, GitHub conclusion, database run row, and operator status agree.
 
 Do not close the audit from green CI alone.

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { authedFetch } from '@/shared/lib/authedFetch';
 import { authErrorMessage } from '@/shared/lib/authErrors';
 import { refreshEmailVerified, sendVerificationEmail } from '@/shared/lib/firebase';
-import { supabase } from '@/shared/lib/supabase';
+import { sessionClient } from '@/shared/lib/session';
 
 /** The API accepts only verified emails, so verification comes before anything that is saved on the server. */
 export type RegistrationStep = 'credentials' | 'verify' | 'profile' | 'done';
@@ -19,7 +19,7 @@ export function useRegistration(initialStep: 'credentials' | 'profile' = 'creden
   // Resuming (from sign-in, or after a page reload): continue at the first step that is still missing.
   useEffect(() => {
     if (initialStep === 'credentials') return;
-    supabase.auth.getUser().then(({ data: { user } }) => {
+    sessionClient.auth.getUser().then(({ data: { user } }) => {
       if (!user) return;
       setEmail(user.email ?? '');
       setStep(user.email_verified ? 'profile' : 'verify');
@@ -37,7 +37,7 @@ export function useRegistration(initialStep: 'credentials' | 'profile' = 'creden
     }
     setLoading(true);
     setError(null);
-    const { data, error: signUpError } = await supabase.auth.signUp({ email: email.trim(), password });
+    const { data, error: signUpError } = await sessionClient.auth.signUp({ email: email.trim(), password });
     setLoading(false);
     if (signUpError) {
       setError(signUpError.message);
@@ -86,7 +86,7 @@ export function useRegistration(initialStep: 'credentials' | 'profile' = 'creden
   };
 
   const useAnotherEmail = async () => {
-    await supabase.auth.signOut();
+    await sessionClient.auth.signOut();
     setPassword('');
     setError(null);
     setNotice(null);

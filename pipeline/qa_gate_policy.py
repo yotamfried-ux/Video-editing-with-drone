@@ -300,7 +300,7 @@ def _persist_qa_reedit_task(draft_name: str, qa_gate: dict[str, Any]) -> None:
     if not qa_gate.get("qa_review_required"):
         return
     try:
-        from integrations.supabase_uploader import upsert_qa_reedit_task
+        from integrations.reel_store import upsert_qa_reedit_task
         upsert_qa_reedit_task(draft_name, qa_gate, binding=_reedit_binding(draft_name, qa_gate))
     except Exception as exc:
         print(f"  ⚠️  QA re-edit task persistence skipped for {draft_name}: {exc}")

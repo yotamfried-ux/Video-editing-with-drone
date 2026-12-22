@@ -298,7 +298,7 @@ _PROBLEM_EVENT_HINTS = {
 
 def _fetch_structured_feedback() -> list[dict]:
     try:
-        from integrations.supabase_uploader import fetch_recent_draft_feedback
+        from integrations.reel_store import fetch_recent_draft_feedback
         return fetch_recent_draft_feedback()
     except Exception:
         logger.warning("Could not fetch structured draft feedback; skipping prompt injection", exc_info=True)
@@ -309,7 +309,7 @@ def get_negative_feedback_hint() -> str:
     """Recency-weighted summary of recent structured operator complaints.
 
     Returns "" until there is enough signal (_STRUCTURED_MIN_FEEDBACK rows) or
-    if Supabase is unreachable — never blocks or fails the analysis prompt.
+    if the database is unreachable — never blocks or fails the analysis prompt.
     """
     from pipeline import inference_memory_policy as _memory
     if _memory.closed("draft_feedback"):

@@ -2,8 +2,8 @@
 -- This complements pipeline_runs: it tracks what happens after an operator approves
 -- a draft and the Deliver Preview workflow starts.
 --
--- Apply after adding GitHub secret SUPABASE_DB_URL, using the existing
--- Run Supabase Migration workflow.
+-- Apply after adding GitHub secret DATABASE_URL, using the existing
+-- migration workflow.
 
 create table if not exists public.delivery_runs (
   id                  uuid primary key default gen_random_uuid(),

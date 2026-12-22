@@ -3,7 +3,7 @@
 operator feedback (draft_feedback table, submitted via
 POST /api/operator/drafts/feedback) into the existing recency-weighted prompt-injection
 loop, without ever writing feedback itself and without blocking the analysis prompt
-when Supabase is unreachable.
+when the database is unreachable.
 """
 from __future__ import annotations
 
@@ -39,9 +39,9 @@ def main() -> int:
     if feedback.get_negative_feedback_hint() != "":
         raise SystemExit("hint must be empty below the minimum feedback threshold")
 
-    # Enough rows, but Supabase unreachable -> must not raise, must return "".
+    # Enough rows, but database unreachable -> must not raise, must return "".
     def _raise():
-        raise RuntimeError("supabase unreachable")
+        raise RuntimeError("database unreachable")
     feedback._fetch_structured_feedback = lambda: []  # simulates the caught-exception path returning []
     if feedback.get_negative_feedback_hint() != "":
         raise SystemExit("hint must be empty when the feedback source is unavailable")

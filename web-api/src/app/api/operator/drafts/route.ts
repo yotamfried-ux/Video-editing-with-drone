@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireOperator } from '@/lib/operator-auth';
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
 import { listFolder } from '@/lib/google-drive';
 import { createR2SignedGetUrl, listR2Prefix, shouldUseR2Storage } from '@/lib/r2-storage';
 import { evaluateDraftReviewPolicy } from '@/lib/draft-review-policy';
@@ -24,7 +24,7 @@ type StorageDraft = {
 
 async function activeReeditTasks(draftNames: string[]) {
   if (!draftNames.length) return new Map<string, ReprocessRow>();
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from('reprocess_requests')
     .select('id, draft_name, notes, status, origin, qa_defects, approval_blocked_reasons, attempt_count, max_attempts, last_pipeline_run_id, created_at, processed_at')
     .in('draft_name', draftNames)

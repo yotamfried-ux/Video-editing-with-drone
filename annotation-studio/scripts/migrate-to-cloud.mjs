@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// One-time move of THIS computer's Studio catalog into the hosted Studio (Supabase via Vercel).
+// One-time move of THIS computer's Studio catalog into the hosted Studio (Cloud SQL via Cloud Run).
 //   node --env-file=.studio-cloud.env scripts/migrate-to-cloud.mjs --url https://studio.example.com --code <access code>
 // Reads the local catalog (STUDIO_HOME) read-only, exports every table, and uploads it once (gzip). The hosted side
 // imports only into an EMPTY database and verifies every table after the import, so existing cloud data is never

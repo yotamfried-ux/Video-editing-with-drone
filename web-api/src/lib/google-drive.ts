@@ -117,7 +117,7 @@ export async function moveFile(fileId: string, fromFolderId: string, toFolderId:
 
 // Creates a resumable upload session in the given Drive folder and returns the
 // upload URL. The caller (mobile app) uploads the file bytes directly to that
-// URL — the file never passes through Vercel, so there's no body-size limit.
+// URL — the file never passes through the web server, so there's no body-size limit.
 export async function createUploadSession(
   filename: string,
   folderId: string,

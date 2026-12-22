@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { deleteSportReelAuthUser, verifySportReelRequest } from '@/lib/firebase-auth';
-import { pgQuery } from '@/lib/supabase-admin';
+import { pgQuery } from '@/lib/database';
 import { enforceRateLimit } from '@/lib/ratelimit';
 
 /**

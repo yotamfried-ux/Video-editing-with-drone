@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireOperator } from '@/lib/operator-auth';
 import { enforceRateLimit } from '@/lib/ratelimit';
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
 import { dispatchRef, isRunnerConfigured, pipelineJob, RUNNER_NOT_CONFIGURED, runnerUrl, startJob } from '@/lib/job-dispatch';
 import { activeRunConflict } from '@/lib/pipeline-dispatch';
 import { safeBatchId } from '@/lib/r2-storage';
@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
 
 
   // The client selects a durable run, never a stale local upload batch.
-  const { data: sourceRun, error: sourceError } = await supabaseAdmin
+  const { data: sourceRun, error: sourceError } = await dbClient
     .from('pipeline_runs')
     .select('id,status,meta,input_files')
     .eq('id', sourceRunId)
@@ -62,7 +62,7 @@ export async function POST(req: NextRequest) {
     expected_file_count: null,
     input_manifest_frozen: true,
   };
-  const { data: run, error: insertError } = await supabaseAdmin
+  const { data: run, error: insertError } = await dbClient
     .from('pipeline_runs')
     .insert({
       source: 'reset',
@@ -85,21 +85,21 @@ export async function POST(req: NextRequest) {
   try {
     rerunBatch = await prepareUploadBatchRerun(batchId, run.id);
   } catch (error) {
-    await supabaseAdmin.from('pipeline_runs').update({ status: 'dispatch_failed', stage: 'batch_rerun_rejected', error: error instanceof Error ? error.message : 'Batch rerun rejected', finished_at: new Date().toISOString() }).eq('id', run.id);
+    await dbClient.from('pipeline_runs').update({ status: 'dispatch_failed', stage: 'batch_rerun_rejected', error: error instanceof Error ? error.message : 'Batch rerun rejected', finished_at: new Date().toISOString() }).eq('id', run.id);
     const status = error instanceof SourceUploadManifestError ? error.status : 503;
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Upload batch rerun check failed', batch_id: batchId }, { status });
   }
-  const { error: freezeError } = await supabaseAdmin.from('pipeline_runs').update({ input_files: rerunBatch.inputManifest, meta: { ...meta, expected_file_count: rerunBatch.expectedFileCount } }).eq('id', run.id);
+  const { error: freezeError } = await dbClient.from('pipeline_runs').update({ input_files: rerunBatch.inputManifest, meta: { ...meta, expected_file_count: rerunBatch.expectedFileCount } }).eq('id', run.id);
   if (freezeError) {
     await releaseUploadBatchAfterDispatchFailure(batchId, run.id);
-    await supabaseAdmin.from('pipeline_runs').update({ status: 'dispatch_failed', stage: 'manifest_freeze_failed', error: freezeError.message, finished_at: new Date().toISOString() }).eq('id', run.id);
+    await dbClient.from('pipeline_runs').update({ status: 'dispatch_failed', stage: 'manifest_freeze_failed', error: freezeError.message, finished_at: new Date().toISOString() }).eq('id', run.id);
     return NextResponse.json({ error: `Could not freeze reset input manifest: ${freezeError.message}`, pipeline_run_id: run.id }, { status: 500 });
   }
 
   const dispatched = await startJob(pipelineJob({ runId: run.id, batchId, reset: true, fullClean, ref: dispatchRef() }));
   if (!dispatched.ok) {
     const message = dispatched.error;
-    await supabaseAdmin
+    await dbClient
       .from('pipeline_runs')
       .update({ status: 'dispatch_failed', stage: 'dispatch_failed', error: message, finished_at: new Date().toISOString() })
       .eq('id', run.id);

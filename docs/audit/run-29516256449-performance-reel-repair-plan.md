@@ -91,7 +91,7 @@ The last code-changing head reviewed in this repair pass was `5692368664bfdcea1c
 - Operator Smoke Check run `29695393614` passed all 57 validation steps.
 - Mobile Check run `29695393547` passed.
 - All 20 triggered GitHub Actions workflows passed.
-- Vercel and CodeRabbit commit statuses passed.
+- Web host and CodeRabbit commit statuses passed.
 - Fallback self-review found and fixed two still-valid cross-layer gaps after the earlier green head:
   1. process-global/label-derived QA state survived through a later runtime-integrity monkeypatch;
   2. R2 stored a signed URL while the operator API listed the canonical object key, forcing unsafe filename fallback.
@@ -110,8 +110,8 @@ The last code-changing head reviewed in this repair pass was `5692368664bfdcea1c
       [`29698171717`](https://github.com/yotamfried-ux/Video-editing-with-drone/actions/runs/29698171717)
       on `main`@`a9c5edd326ba4ac1bea932b0c2861edcf31e32c9` printed the exact tracked SQL with the
       `Require database URL`/`Apply migration` steps skipped; APPLY executed via the authenticated
-      Supabase MCP connection to project `bcndgmymnismbxvdeetc` (the tracked workflow's APPLY path
-      remains blocked by a missing `SUPABASE_DB_URL` secret, unchanged since run `29697147885`); live
+      database MCP connection to (the tracked workflow's APPLY path
+      remains blocked by a missing `DATABASE_URL` secret, unchanged since run `29697147885`); live
       `list_tables`/`pg_indexes` confirm `public.draft_publishability` with PK `storage_object_id`,
       both indexes, RLS enabled, and no unique constraint on `draft_name` alone. See
       `docs/audit/personal-publishable-reel-completion-plan-20260717.md` for full evidence.

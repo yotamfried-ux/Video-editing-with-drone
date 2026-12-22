@@ -263,7 +263,7 @@ def test_recorder_annotates_a_partial_run_without_touching_its_status() -> None:
         assert calls == []
 
     def boom(**_fields: Any) -> None:
-        raise RuntimeError("supabase down")
+        raise RuntimeError("database down")
 
     assert recorder.record_partial_outcome(result, result_path="r.json", marker=boom) is False  # never fails the run
     # A failing gate is still propagated as a failed run.

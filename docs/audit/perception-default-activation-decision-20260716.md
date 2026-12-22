@@ -56,6 +56,6 @@ Mandatory perception is not considered production-proven until all of the follow
 - [ ] temporary occlusion, distance, spray, and same-wave surfers do not change the featured identity;
 - [ ] detector/tracker wall time and Actions cost are recorded;
 - [ ] every crop decision is visually reviewed and justified by measured evidence;
-- [ ] a missing/invalid perception run fails clearly in GitHub, Supabase, and the operator app.
+- [ ] a missing/invalid perception run fails clearly in GitHub, the database, and the operator app.
 
 Until those items pass, the current state is **mandatory by product contract, contract/CI validated, real-footage validation pending**.

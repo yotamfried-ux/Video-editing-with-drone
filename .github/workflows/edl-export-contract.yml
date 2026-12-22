@@ -1,7 +1,7 @@
 name: EDL and Prediction Export Contract
 
 # Observational Ground Truth evidence exporters. Proves, with the real renderer on synthetic footage, that the exported
-# EDL matches the rendered pixels, and that exporting does not change ffmpeg arguments. No secrets, storage or Supabase.
+# EDL matches the rendered pixels, and that exporting does not change ffmpeg arguments. No secrets, storage or the database.
 on:
   pull_request:
     paths:

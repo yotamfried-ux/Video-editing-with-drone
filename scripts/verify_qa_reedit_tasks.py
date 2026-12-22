@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify QA-blocked drafts created durable Supabase re-edit tasks.
+"""Verify QA-blocked drafts created durable database re-edit tasks.
 
 This runs after the pipeline and before diagnostics are uploaded. It turns the
 GAP-012 persistence invariant into an artifact-backed check: when the draft
@@ -98,17 +98,16 @@ def _qa_blocked_drafts(trace: dict[str, Any]) -> list[dict[str, Any]]:
     return blocked
 
 
-def _supabase_client():
-    url = os.getenv("SUPABASE_URL", "").strip()
-    key = os.getenv("SUPABASE_SERVICE_KEY", "").strip()
+def _db_client():
+    url = os.getenv("DB_REST_URL", "").strip()
+    key = os.getenv("DB_REST_KEY", "").strip()
     if not url or not key:
-        raise RuntimeError("SUPABASE_URL and SUPABASE_SERVICE_KEY are required")
+        raise RuntimeError("DB_REST_URL and DB_REST_KEY are required")
     return create_client(url, key)
 
 
 def _latest_active_task(client: Any, draft_name: str) -> dict[str, Any] | None:
-    # Keep the query compatible with the supabase-py version used by the repo by
-    # avoiding `.in_()`, which has changed names across releases.
+    # One query per status keeps each result small and ordered.
     rows: list[dict[str, Any]] = []
     for status in ACTIVE_REEDIT_STATUSES:
         response = (
@@ -195,7 +194,7 @@ def main() -> int:
             print("QA re-edit task verification ok: no QA-blocked drafts in this run")
             return 0
 
-        client = _supabase_client()
+        client = _db_client()
         failures: list[str] = []
         tasks: list[dict[str, Any]] = []
         for blocked_draft in blocked_drafts:

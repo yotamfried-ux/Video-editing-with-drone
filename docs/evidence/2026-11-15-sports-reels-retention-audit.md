@@ -6,7 +6,7 @@
 
 - Last completed successful **full Run Pipeline** checked: [GitHub Actions run #43710581656](https://github.com/yotamfried-ux/Video-editing-with-drone/actions/runs/43710581656), 2026-11-15 11:47–12:49 UTC, commit `9a03610a73d09784ef02f3a9c1d5c4cf44f7f29e`. Later workflow_dispatch #43712059697 was **cancelled** and is not a new completed full render.
 - Artifact **pipeline-diagnostics-43710581656** (artifact ID `14162886161`): `publishable_reel_manifest.json`, `publishable_reel_gate_result.json`, `run_quality_report.json`, `edl/*.edl.json`, `edl/edl_clips.jsonl`, `framing_decisions.jsonl`, `identity_trace.json`, `candidate_decision_ledger.json`, `predictions.v1.json`.
-- Cross-check: Supabase `public.pipeline_runs` confirms pipeline ID `e05b179e-37b2-4356-8e2d-c806bacd8832`, Github run ID and succeeded **execution**; `public.draft_publishability` confirms which of 14 review drafts are approved for publication.
+- Cross-check: database `public.pipeline_runs` confirms pipeline ID `e05b179e-37b2-4356-8e2d-c806bacd8832`, Github run ID and succeeded **execution**; `public.draft_publishability` confirms which of 14 review drafts are approved for publication.
 - **No MP4 output is bundled in this diagnostics ZIP**, and review assets are under private `review/` R2 paths. No direct authenticated MP4 player/access was available in this assessment. All editing recommendations below requiring visual judgment must be validated against short, access-controlled real video proxies before implementation.
 
 ## Observed results (not platform engagement measurements)

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireOperator } from '@/lib/operator-auth';
 import { enforceRateLimit } from '@/lib/ratelimit';
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
 import { dispatchRef, isRunnerConfigured, pipelineJob, RUNNER_NOT_CONFIGURED, runnerUrl, startJob } from '@/lib/job-dispatch';
 import { activeRunConflict } from '@/lib/pipeline-dispatch';
 import { safeBatchId } from '@/lib/r2-storage';
@@ -18,7 +18,7 @@ async function failDispatch(input: {
   pipelineRunId: string;
   message: string;
 }): Promise<void> {
-  await supabaseAdmin
+  await dbClient
     .from('pipeline_runs')
     .update({
       status: 'dispatch_failed',
@@ -77,7 +77,7 @@ export async function POST(req: NextRequest) {
     expected_file_count: readyBatch.expectedFileCount,
     input_manifest_frozen: true,
   };
-  const { data: run, error: insertError } = await supabaseAdmin
+  const { data: run, error: insertError } = await dbClient
     .from('pipeline_runs')
     .insert({
       source: 'manual',
@@ -100,7 +100,7 @@ export async function POST(req: NextRequest) {
     await markUploadBatchRunning(batchId, run.id);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Could not lock upload batch';
-    await supabaseAdmin
+    await dbClient
       .from('pipeline_runs')
       .update({
         status: 'dispatch_failed',
@@ -120,7 +120,7 @@ export async function POST(req: NextRequest) {
   }
 
   // Only from `dispatching`: the job may already have started and moved the row on.
-  await supabaseAdmin
+  await dbClient
     .from('pipeline_runs')
     .update({ stage: 'workflow_dispatched' })
     .eq('id', run.id)

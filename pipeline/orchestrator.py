@@ -452,10 +452,10 @@ from pipeline.draft_identity_metadata import athlete_key_of  # noqa: E402,F401  
 
 def _record_draft_sources(draft_name: str, sources: list[dict],
                           sport: str, athlete_desc: str, athlete_key: str | None = None) -> None:
-    """Persist draft → raw-source mapping in Supabase (CI runners are ephemeral;
+    """Persist draft → raw-source mapping in the database (CI runners are ephemeral;
     this is what makes operator 'reprocess this reel' possible later)."""
     try:
-        from integrations.supabase_uploader import record_draft
+        from integrations.reel_store import record_draft
         record_draft(draft_name, sources, sport, athlete_desc, athlete_key)
     except Exception as e:
         logger.debug("Draft source recording skipped (non-critical): %s", e)
@@ -502,7 +502,7 @@ def reprocess_outcomes(queued: list[dict], manifest: dict) -> dict[str, bool]:
 
 
 def _handle_reprocess_requests() -> list[str]:
-    """Consume operator reprocess requests from Supabase.
+    """Consume operator reprocess requests from the database.
 
     For each pending request: re-queue the raw source video(s) (PROCESSED → RAW
     in Drive) and inject the operator's notes into this run's analysis prompts.
@@ -516,13 +516,13 @@ def _handle_reprocess_requests() -> list[str]:
         return []
     import config as _config
     from pipeline import inference_memory_policy as _memory
-    if _memory.using_inference_key(getattr(_config, "SUPABASE_INFERENCE_KEY", "")):
+    if _memory.using_inference_key(getattr(_config, "DB_INFERENCE_KEY", "")):
         # The least-privilege inference role cannot read reprocess_requests (it carries operator notes about these
         # videos); requests are resolved by a separate pre-step with the service key, never inside inference.
         _memory.record("reprocess_requests", "stage_skipped_inference_role")
         return []
     try:
-        from integrations.supabase_uploader import (claim_reprocess,
+        from integrations.reel_store import (claim_reprocess,
                                                     fetch_pending_reprocess,
                                                     lookup_draft_sources,
                                                     mark_reprocess,
@@ -614,7 +614,7 @@ def _classify_input(videos: list[dict]) -> str:
 def _write_status(stage: str, progress: float, **meta) -> None:
     """Best-effort pipeline status update (visible live in the operator app)."""
     try:
-        from integrations.supabase_uploader import write_pipeline_status
+        from integrations.reel_store import write_pipeline_status
         write_pipeline_status(stage, progress, **meta)
     except Exception:
         pass
@@ -710,7 +710,7 @@ def _compile_clusters(clusters: list[dict], activity: str,
         if ok:
             _save_reel_metadata(name, activity, events, src_q)
             try:
-                from integrations.supabase_uploader import write_pipeline_status
+                from integrations.reel_store import write_pipeline_status
                 write_pipeline_status(
                     "uploading",
                     0.50 + 0.40 * (idx / total),
@@ -844,7 +844,7 @@ def _analysis_progress_update(
 ) -> None:
     """Persist each source completion so a slow YOLO/Gemini stage is observable."""
     try:
-        from integrations.supabase_uploader import write_pipeline_status
+        from integrations.reel_store import write_pipeline_status
         progress = 0.20 + 0.09 * completed / max(1, total)
         write_pipeline_status(
             "analyzing", progress,
@@ -852,7 +852,7 @@ def _analysis_progress_update(
             source_failed=failed, analysis_elapsed_seconds=round(elapsed_seconds, 1),
         )
     except Exception as exc:
-        # Telemetry is observational; tests may stub logger and Supabase may be
+        # Telemetry is observational; tests may stub logger and the database may be
         # temporarily unavailable. Never fail media processing on this path.
         warning = getattr(logger, "warning", None)
         if callable(warning):
@@ -1001,7 +1001,7 @@ def main() -> None:
         mark_run(status="no_input", stage="no_input", progress=1.0)
         return
 
-    from integrations.supabase_uploader import write_pipeline_status
+    from integrations.reel_store import write_pipeline_status
     write_pipeline_status("downloading", 0.05, video_count=len(new_videos))
 
     mode = _classify_input(new_videos)
@@ -1031,7 +1031,7 @@ def main() -> None:
             clear_operator_note(key)
     if _QUEUED_REPROCESS:
         try:
-            from integrations.supabase_uploader import close_reprocess_requests
+            from integrations.reel_store import close_reprocess_requests
             from pipeline.publishable_reel_policy import _read_manifest
             written = close_reprocess_requests(reprocess_verdicts(_QUEUED_REPROCESS, _read_manifest()),
                                                os.getenv("PIPELINE_RUN_ID") or None)

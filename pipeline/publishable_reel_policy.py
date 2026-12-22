@@ -602,7 +602,7 @@ def _draft_publishability_record(
 
 
 def _persist_draft_publishability(record: dict[str, Any]) -> None:
-    from integrations.supabase_uploader import upsert_draft_publishability
+    from integrations.reel_store import upsert_draft_publishability
 
     upsert_draft_publishability(record)
 
@@ -1125,7 +1125,7 @@ def mark_upload_result(
 
     if authority_record.get("publishable") is True:
         try:
-            from integrations.supabase_uploader import supersede_unsent_qa_tasks
+            from integrations.reel_store import supersede_unsent_qa_tasks
             supersede_unsent_qa_tasks(draft_name)
         except Exception as exc:  # the draft stays blocked, which is the safe side; the operator can still re-edit it
             logger.warning("Earlier QA task of %s was not withdrawn: %s", draft_name, exc)

@@ -15,7 +15,7 @@ Out of scope for MVP: public accounts, payments, automatic face recognition/face
 ## 2. Deployment and operator workflow
 
 - One operator on a personal computer. Preferred delivery: **localhost web UI** (desktop browser, keyboard and mouse) using existing Next.js/TypeScript and Python capabilities where appropriate. Package for local launch later; no public deployment or always-on hosting required for the UI.
-- The UI may use an authenticated backend to access protected R2/Supabase resources; credentials remain server-side, never in the browser. Single-user does not mean unauthenticated public endpoints.
+- The UI may use an authenticated backend to access protected R2/database resources; credentials remain server-side, never in the browser. Single-user does not mean unauthenticated public endpoints.
 - UI optimized for large screens, Hebrew RTL labels with LTR timecodes/filenames and frame-accurate controls; local cache permitted but not sole durable copy.
 - Existing operator mobile application and production pipeline remain independent.
 
@@ -165,7 +165,7 @@ Before any reset: identify exact last run ID, frozen batch, source manifests, cu
 
 ## 13. Claude development handoff
 
-Start with repository discovery and a non-destructive architecture audit. Confirm current upload events, R2 object lifecycle, Supabase schemas, pipeline artifact/EDL provenance, cleanup paths, local dev scripts and existing security boundaries; report evidence and gaps before schema migrations.
+Start with repository discovery and a non-destructive architecture audit. Confirm current upload events, R2 object lifecycle, database schemas, pipeline artifact/EDL provenance, cleanup paths, local dev scripts and existing security boundaries; report evidence and gaps before schema migrations.
 
 Implement in stages with tests and review gates:
 1. Protected source archive and catalog source identity, new-upload reconciliation, safe ingestion states and migrations.
@@ -306,7 +306,7 @@ Include sport registry, sport-event taxonomy, source and segment sport classific
 
 Product requirements above are unchanged. These are technical adaptations discovered during implementation (see `annotation-studio/` and `docs/annotation-studio/STATUS.md`):
 
-- **Delivery form:** zero-dependency Node 22 service (`node:sqlite`) + vanilla ES-module UI under `annotation-studio/`, bound to `127.0.0.1`, per-install token. The R2 archive and separate Supabase project in §3 are expressed as adapters (`ArchiveStore`, `db.mjs`); only local implementations exist. Creating the real resources still requires operator approval.
+- **Delivery form:** zero-dependency Node 22 service (`node:sqlite`) + vanilla ES-module UI under `annotation-studio/`, bound to `127.0.0.1`, per-install token. The R2 archive and separate database project in §3 are expressed as adapters (`ArchiveStore`, `db.mjs`); only local implementations exist. Creating the real resources still requires operator approval.
 - **Revision storage:** an approved revision is one immutable JSON document (`annotation_revisions.content`, schema 1) with a SHA-256 content digest, instead of separate normalized `segments`/`frame_annotations` tables. Segments reference persistent `athlete_id`s; `athlete_appearances` rows are derived per (athlete, source). Normalized projections for training export are produced from frozen revisions (`exportJsonl`).
 - **Drafts vs revisions:** drafts are mutable with optimistic `version`; only approval creates a revision. Idempotent when the digest is unchanged.
 - **Approval gating:** unresolved counts (`uncertain` segments, `include` with unknown athlete) require explicit `acknowledge_unresolved`; approval also requires `ingest_state='ready'` (verified archive).
@@ -320,10 +320,10 @@ Product requirements above are unchanged. These are technical adaptations discov
 
 Status of live infrastructure and real-footage validation: see `docs/annotation-studio/STATUS-PHASE-B.md`. Product requirements are unchanged; technical adaptations:
 
-- **Pluggable backends.** Catalog: SQLite (default) or PostgreSQL (`STUDIO_DB_URL`, role `gt_studio`); archive: local write-once or `R2Archive` (`STUDIO_R2_*`, dedicated bucket). Schema/roles live in `annotation-studio/db/` (never under `supabase/migrations/`) and are applied only by `npm run migrate` with an admin connection.
+- **Pluggable backends.** Catalog: SQLite (default) or PostgreSQL (`STUDIO_DB_URL`, role `gt_studio`); archive: local write-once or `R2Archive` (`STUDIO_R2_*`, dedicated bucket). Schema/roles live in `annotation-studio/db/` (never under `database/migrations/`) and are applied only by `npm run migrate` with an admin connection.
 - **Isolation is privilege-based.** `service_role` bypasses RLS, so Ground Truth is protected by schema ownership and `REVOKE`s (tested against real PostgreSQL roles), with RLS and append-only triggers as additional fences. The evaluator uses role `gt_evaluator` with access to `frozen_*` views, predictions, and its own results only.
 - **Archive deletion protection** cannot be expressed in an R2 token (Object R/W includes delete): use a bucket-lock retention rule on the archive prefix (verified live by a probe before use), a separate Studio token, an independent second copy, and the adapter exposes no delete.
-- **Zero-extra-cost infrastructure decision (2026-10-30):** default is local-first (SQLite + local write-once archive) with independent encrypted backups; the PostgreSQL/Supabase schema and the R2 archive remain tested options. A new Supabase project (from $10/month) and metered R2 usage beyond the free tier are not adopted without explicit approval. See `docs/annotation-studio/phase-b/INFRASTRUCTURE-DECISION.md`.
+- **Zero-extra-cost infrastructure decision (2026-10-30):** default is local-first (SQLite + local write-once archive) with independent encrypted backups; the PostgreSQL/database schema and the R2 archive remain tested options. A new database project (from $10/month) and metered R2 usage beyond the free tier are not adopted without explicit approval. See `docs/annotation-studio/phase-b/INFRASTRUCTURE-DECISION.md`.
 - **`edl/v1` additions:** per-shot `mode`, `source_sha256`/`source`, `keyframes` (piecewise-linear crop in output frames), `subject_track`, and top-level `blends`; reel `mode` may be `mixed`. Cross-dissolve frames are excluded from scoring.
 - **`predictions/v1`:** produced from the existing candidate ledger + EDLs; carries `run_id` and the full code commit; the importer rejects exports without them. Rejected candidates are diagnostics (a missed GT event overlapping a pipeline rejection is reported as `pipeline_rejected`).
 - **Export is opt-in and observational:** `SPORTREEL_EXPORT_EDL=1`; rendering arguments are unchanged (tested). EDL records are built from the exact values passed to ffmpeg and checked against rendered pixels.
@@ -336,7 +336,7 @@ Status of live infrastructure and real-footage validation: see `docs/annotation-
 ### 20.2 Permanent RAW and cloud source catalog (2026-10-31)
 - **RAW is permanent.** Original source videos under `raw/` are never moved, replaced or deleted by any code path. "Processed" is a small marker object under `metadata/source_state/` pinned to the object's size and ETag; Reset/rerun forgets markers; exact-upload dedup excludes a duplicate from a run but never deletes it; web-API cleanup is restricted to derived outputs (`review/ approved/ pending_* previews/`); the shared R2 helper refuses `raw/` and `processed/` videos outright (`ProtectedSourceError`). Legacy sources that exist only under `processed/` are recovered by verified **copy** only (`scripts/raw_recovery.py`, SHA-256 must match the durable record, never overwrites, apply gated by an explicit confirmation). `scripts/test_raw_source_protection_contract.py` inventories every deletion call site in the repository and fails on any new, unreviewed one. **Limit:** this is code-level protection; a holder of the pipeline's read/write R2 key can still delete by hand — enable a Cloudflare bucket lock for hard enforcement.
 - **Cloud catalog.** The Studio can list, view and label SportReel's existing R2 videos in place (`server/cloud.mjs`): read-only client (GET/HEAD only, no write-capable method), credentials stay in the local server, video reaches the browser through the authenticated `/media` route with Range support, a frame-exact proxy is built locally (never in the bucket), identity is `sha256+size` from the durable record and must be re-verified from the bytes before Ground Truth can be approved. Ground Truth stays in the local SQLite database.
-- **Not implemented / not verified:** live R2 listing and a real-footage read-only test (no R2 access from the build environment — **BLOCKED**); metadata auto-sync from Supabase (a JSON/CSV export is used instead, to keep production credentials out of the Studio); automatic copy of cloud originals to a second device (the Studio reads in place; backing up R2 itself is a separate decision).
+- **Not implemented / not verified:** live R2 listing and a real-footage read-only test (no R2 access from the build environment — **BLOCKED**); metadata auto-sync from database (a JSON/CSV export is used instead, to keep production credentials out of the Studio); automatic copy of cloud originals to a second device (the Studio reads in place; backing up R2 itself is a separate decision).
 
 
 > **Implementation note:** The V2 interface, ownership model, BOX QA and OCC are now present in merged source code. **Design approval and code presence are not proof of full qualification.** §21 remains the normative target; consult §22 for what has and has not been verified at the current HEAD.
@@ -473,7 +473,7 @@ A future implementing agent MUST generate the following, on a branch/PR and afte
 1. `docs/annotation-studio/qualification/REQUIREMENTS-MATRIX.md`: requirement ID -> normative section -> code path -> test -> SHA -> actual result (`PASS`/`FAIL`/`BLOCKED`/`NOT_TESTED`) -> reviewer -> timestamp; include every requested V2 feature, not only regressions.
 2. `docs/annotation-studio/qualification/CATALOG-READINESS.md`: direct real-source/local evidence, verified 4K frame transforms, ownership/BOX QA, backup/restore provenance, screenshots redacted/private, operator workflow timing and explicit `CATALOG_GO` or `NO-GO`.
 3. `docs/annotation-studio/qualification/FULL-SPEC-READINESS.md`: remaining normative implementation and evaluated scientific/data semantics, exact gaps, proof, distinct `FULL_SPEC_GO` or `NO-GO`.
-4. `docs/annotation-studio/qualification/CI-AND-SECURITY.md`: full final SHA, real commands/exit codes, CI URLs, checks, threat boundaries and open security findings. A green unrelated Vercel check is not substitute for Studio/PG/Playwright.
+4. `docs/annotation-studio/qualification/CI-AND-SECURITY.md`: full final SHA, real commands/exit codes, CI URLs, checks, threat boundaries and open security findings. A green unrelated web host check is not substitute for Studio/PG/Playwright.
 5. Run a genuine operator-style acceptance with read-only footage and isolated GT, measure actual UI behavior, and document any human verification the agent cannot honestly simulate. Keep credentials, tokens, names and private frames out of public repository.
 
 **Authority:** this section documents current evidence and remediation scope. It does *not* authorize R2 changes, public publication of source/GT samples, writes to existing approved labels, production deployment, cloud-cost changes, destructive cleanup, or merge of implementation PRs without explicit operator approval. Documentation-only status updates may be prepared in a separate reviewable PR.
@@ -519,10 +519,10 @@ The following changes the system's **behaviour** to meet §§21–22 as written.
 
 ### 22.7 Update — hosted on the existing SportReel resources, 2026-11-04 (behaviour changes; requirements unchanged)
 
-- **Database:** the existing Supabase project `sportreel`, separate schema `ground_truth` (migrations 0001–0006 and `roles.sql`). No new database.
-  - Applied outside `supabase/migrations`, so the production migration history is unchanged.
+- **Database:** the existing database project `sportreel`, separate schema `ground_truth` (migrations 0001–0006 and `roles.sql`). No new database.
+  - Applied outside `database/migrations`, so the production migration history is unchanged.
   - Live check: `anon`, `authenticated`, `service_role` and `authenticator` hold no privilege on the schema. A read as `service_role` is refused, `gt_studio` has no delete privilege, and RLS is on every table.
-- **Hosting:** a separate Vercel project (`api/index.js`, `vercel.json`, region `fra1`) running the same request handler in hosted mode:
+- **Hosting:** a separate web host project (`api/index.js`, `the previous web host configuration`, region `fra1`) running the same request handler in hosted mode:
   - jobs complete within the request;
   - originals are served by 1-hour pre-signed read-only R2 links;
   - no local derivatives;
@@ -530,4 +530,4 @@ The following changes the system's **behaviour** to meet §§21–22 as written.
   - only configured hosts accepted;
   - database TLS is `verify-full` with `STUDIO_DB_CA`, otherwise encrypted.
 - **Migration:** the local catalog moves once with `scripts/migrate-to-cloud.mjs`, into an empty database only, verified table by table.
-- **Secrets:** the database password, login code and R2 key are entered by the operator in Supabase and Vercel; they never pass through the repository or chat. Setup steps: `docs/annotation-studio/HOSTED-SETUP.md`.
+- **Secrets:** the database password, login code and R2 key are entered by the operator in database and the web host; they never pass through the repository or chat. Setup steps: `docs/annotation-studio/HOSTED-SETUP.md`.

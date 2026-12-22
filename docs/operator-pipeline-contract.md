@@ -1,12 +1,12 @@
 # Operator app and pipeline contract
 
-This document defines the supported contract between the SportReel operator app, the Next.js API layer, GitHub Actions, Google Drive, and Supabase.
+This document defines the supported contract between the SportReel operator app, the Next.js API layer, GitHub Actions, Google Drive, and the database.
 
 The mobile app is the control surface. It must not run the Python, FFmpeg, or Gemini processing workload locally.
 
 ## Architecture
 
-Operator mobile app -> API operator routes -> GitHub Actions workflows -> Python pipeline and delivery scripts -> Google Drive and Supabase -> operator app status screens.
+Operator mobile app -> API operator routes -> GitHub Actions workflows -> Python pipeline and delivery scripts -> Google Drive and the database -> operator app status screens.
 
 ## Supported operator actions
 
@@ -35,7 +35,7 @@ The app must never allow approval while `approval_blocked` or `reedit_task` is p
 
 ## QA-blocked draft re-edit loop preflight
 
-The persistent repair loop depends on the real Supabase project having `supabase/migrations/20260708_qa_reedit_tasks.sql` and `supabase/migrations/20261116_reprocess_repair_evidence.sql` applied and visible through Supabase REST/PostgREST.
+The persistent repair loop depends on the real database project having `database/migrations/20260708_qa_reedit_tasks.sql` and `database/migrations/20261116_reprocess_repair_evidence.sql` applied and visible through database REST/PostgREST.
 
 `.github/workflows/pipeline-run.yml` must run this before expensive video processing:
 
@@ -53,7 +53,7 @@ The preflight must fail when `reprocess_requests` is missing any required QA re-
 python scripts/verify_qa_reedit_tasks.py
 ```
 
-The verifier reads `draft_decision_trace.json`, finds QA-blocked drafts, queries `reprocess_requests`, and writes `qa_reedit_task_verification.json` into the diagnostics artifact. If any QA-blocked draft lacks an active `status='qa_blocked'`, `status='pending'`, or `status='queued'` task with `origin='qa_gate'`, the workflow must fail instead of relying on manual Supabase SQL inspection.
+The verifier reads `draft_decision_trace.json`, finds QA-blocked drafts, queries `reprocess_requests`, and writes `qa_reedit_task_verification.json` into the diagnostics artifact. If any QA-blocked draft lacks an active `status='qa_blocked'`, `status='pending'`, or `status='queued'` task with `origin='qa_gate'`, the workflow must fail instead of relying on manual database SQL inspection.
 
 Real migration and verifier evidence are tracked in `docs/qa-reedit-migration-smoke.md`.
 
@@ -141,5 +141,5 @@ For each app-pipeline fix:
 3. Confirm the correct tracking row is created.
 4. Confirm the expected GitHub workflow starts or the route returns an actionable error.
 5. Confirm the mobile app displays the result without a raw JSON error.
-6. Check Vercel preview before merge and main deployment after merge.
+6. Check web host preview before merge and main deployment after merge.
 7. Update documentation before merging.

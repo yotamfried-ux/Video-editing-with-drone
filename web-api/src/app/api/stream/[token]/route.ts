@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createR2SignedGetUrl } from '@/lib/r2-storage';
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
 import { enforceRateLimit } from '@/lib/ratelimit';
 import { priceForSport } from '@/lib/pricing';
 
@@ -29,14 +29,14 @@ export async function GET(
 
   // storage_path is the Discover preview: a short, small, watermarked excerpt. The clean full-length reel
   // (full_storage_path) is never returned here; it is signed only after a verified payment.
-  let { data: reel } = await supabaseAdmin
+  let { data: reel } = await dbClient
     .from('reels')
     .select('id, storage_path, sport, status, expires_at, token, preview_duration_sec, full_duration_sec')
     .eq('token', token)
     .maybeSingle<ReelRow>();
   if (!reel) {
     // Before the preview/full migration is applied the duration columns do not exist.
-    ({ data: reel } = await supabaseAdmin
+    ({ data: reel } = await dbClient
       .from('reels')
       .select('id, storage_path, sport, status, expires_at, token')
       .eq('token', token)
@@ -52,8 +52,8 @@ export async function GET(
   }
 
   if (reel.status === 'published') {
-    await supabaseAdmin.from('reels').update({ status: 'viewed' }).eq('id', reel.id);
-    await supabaseAdmin.from('analytics_events').insert({
+    await dbClient.from('reels').update({ status: 'viewed' }).eq('id', reel.id);
+    await dbClient.from('analytics_events').insert({
       event_type: 'reel_viewed',
       reel_id: reel.id,
     });

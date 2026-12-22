@@ -17,7 +17,7 @@ The pipeline completed and produced one uploaded draft, and the quality report s
 - `qa_review_required_draft_count = 1`
 - `qa_blocked_draft_count = 1`
 
-The end-to-end QA re-edit task loop did **not** pass because Supabase rejected the task persistence call:
+The end-to-end QA re-edit task loop did **not** pass because database rejected the task persistence call:
 
 ```text
 PGRST204: Could not find the 'approval_blocked_reasons' column of 'reprocess_requests' in the schema cache
@@ -27,29 +27,29 @@ That means the QA gate blocked the draft correctly, but the required persistent 
 
 ## Migration applied and re-validated (real run 28938769332)
 
-The migration was applied to the real Supabase project (`bcndgmymnismbxvdeetc`) via `mcp__Supabase__apply_migration`. Verification SQL (below) confirmed 6/6 required columns and both indexes exist.
+The migration was applied to the real database project  via `the database connector`. Verification SQL (below) confirmed 6/6 required columns and both indexes exist.
 
 GitHub Actions run `28938769332` then ran on `main` at commit `d0c2459941d995532b91fc95c54edff0ec854ca7` (the PR #162 merge commit, i.e. including the schema preflight):
 
-- `Preflight QA re-edit Supabase schema` step **passed** — first direct proof the PostgREST schema cache reflects the migrated columns, including `approval_blocked_reasons`.
+- `Preflight QA re-edit database schema` step **passed** — first direct proof the PostgREST schema cache reflects the migrated columns, including `approval_blocked_reasons`.
 - `run_quality_report.status = pass`, `qa_gate_bypass_rate = 0.0`, `source_window_overlap_pair_count = 0`, `uploaded_draft_count == draft_metadata_count`, `qa_review_required_draft_count = 1`, `qa_blocked_draft_count = 1`.
 - `run_tracked.log` no longer contains `PGRST204` / `schema cache` / `QA re-edit task persistence skipped` / `Could not find the 'approval_blocked_reasons'`.
-- The diagnostics artifact for this run predates `scripts/verify_qa_reedit_tasks.py` (added afterward — see "QA re-edit task persistence verifier" below), so it did not contain a direct `qa_reedit_task_verification.json` snapshot. Persistence was instead confirmed directly with a manual Supabase SQL query: a real QA-blocked draft (`DRAFT_surfer in black patterned shorts on a dark grey lo_20260708.mp4`) produced a `reprocess_requests` row with `status='qa_blocked'`, `origin='qa_gate'`, non-empty `notes`, non-empty `qa_defects`, `attempt_count`/`max_attempts` populated.
+- The diagnostics artifact for this run predates `scripts/verify_qa_reedit_tasks.py` (added afterward — see "QA re-edit task persistence verifier" below), so it did not contain a direct `qa_reedit_task_verification.json` snapshot. Persistence was instead confirmed directly with a manual database SQL query: a real QA-blocked draft (`DRAFT_surfer in black patterned shorts on a dark grey lo_20260708.mp4`) produced a `reprocess_requests` row with `status='qa_blocked'`, `origin='qa_gate'`, non-empty `notes`, non-empty `qa_defects`, `attempt_count`/`max_attempts` populated.
 
-**Bug found and fixed in this validation pass:** the row's `approval_blocked_reasons` was an empty array despite 4 real blocking `MULTI_PERSON_CLIP` defects. Root cause: `pipeline/multi_person_clip_gate.py::_merge_qa_gate` attaches `defects` to the `qa_gate` dict but never sets `approval_blocked_reasons`/`review_required_reasons` on it (that field is only computed by `pipeline/qa_gate_policy.py`'s general analyzer-based path). `integrations/supabase_uploader.py::upsert_qa_reedit_task` now falls back to deriving reasons directly from `qa_defects` (`_reasons_from_defects`) when neither key is present, so this can't silently persist empty reasons again. Covered by `scripts/test_qa_reedit_reason_fallback_contract.py`. Note this same bug would **not** have been caught by `scripts/verify_qa_reedit_tasks.py`'s `_validate_task` alone (it only checks `qa_defects`, not `approval_blocked_reasons`) — `_validate_task` now also checks `approval_blocked_reasons` for this reason.
+**Bug found and fixed in this validation pass:** the row's `approval_blocked_reasons` was an empty array despite 4 real blocking `MULTI_PERSON_CLIP` defects. Root cause: `pipeline/multi_person_clip_gate.py::_merge_qa_gate` attaches `defects` to the `qa_gate` dict but never sets `approval_blocked_reasons`/`review_required_reasons` on it (that field is only computed by `pipeline/qa_gate_policy.py`'s general analyzer-based path). `integrations/reel_store.py::upsert_qa_reedit_task` now falls back to deriving reasons directly from `qa_defects` (`_reasons_from_defects`) when neither key is present, so this can't silently persist empty reasons again. Covered by `scripts/test_qa_reedit_reason_fallback_contract.py`. Note this same bug would **not** have been caught by `scripts/verify_qa_reedit_tasks.py`'s `_validate_task` alone (it only checks `qa_defects`, not `approval_blocked_reasons`) — `_validate_task` now also checks `approval_blocked_reasons` for this reason.
 
 `GET /api/operator/drafts` → Review screen → `POST /api/operator/reprocess` promotion loop for this task is still pending manual verification in the app.
 
 ## Required migration
 
-Apply this migration in the real Supabase project before validating GAP-012 again:
+Apply this migration in the real database project before validating GAP-012 again:
 
 ```text
-supabase/migrations/20260708_qa_reedit_tasks.sql
-supabase/migrations/20261116_reprocess_repair_evidence.sql
+database/migrations/20260708_qa_reedit_tasks.sql
+database/migrations/20261116_reprocess_repair_evidence.sql
 ```
 
-The real environment must expose these `public.reprocess_requests` columns through Supabase REST/PostgREST:
+The real environment must expose these `public.reprocess_requests` columns through database REST/PostgREST:
 
 - `origin`
 - `qa_defects`
@@ -70,7 +70,7 @@ create unique index if not exists reprocess_requests_active_qa_block_idx
 
 ## Verification SQL
 
-After applying the migration, run this read-only check in the Supabase SQL Editor:
+After applying the migration, run this read-only check in the database SQL Editor:
 
 ```sql
 select column_name, data_type
@@ -104,7 +104,7 @@ Expected result: one row.
 
 ## Schema cache requirement
 
-If the SQL checks pass but the pipeline or API still returns `PGRST204`, Supabase REST/PostgREST is still using a stale schema cache. Reload/restart the Supabase API schema cache from the Supabase dashboard, then rerun the preflight.
+If the SQL checks pass but the pipeline or API still returns `PGRST204`, database REST/PostgREST is still using a stale schema cache. Reload/restart the database API schema cache from the database dashboard, then rerun the preflight.
 
 ## Pipeline preflight
 
@@ -124,7 +124,7 @@ This preflight queries `reprocess_requests` with the QA re-edit columns. A missi
 python scripts/verify_qa_reedit_tasks.py
 ```
 
-The verifier reads `/tmp/dtor/pipeline-debug/draft_decision_trace.json`. If the run contains QA-blocked drafts, it queries Supabase for an active `reprocess_requests` row for each blocked draft and writes `/tmp/dtor/pipeline-debug/qa_reedit_task_verification.json`.
+The verifier reads `/tmp/dtor/pipeline-debug/draft_decision_trace.json`. If the run contains QA-blocked drafts, it queries database for an active `reprocess_requests` row for each blocked draft and writes `/tmp/dtor/pipeline-debug/qa_reedit_task_verification.json`.
 
 For every QA-blocked draft, the verifier requires an active task with:
 

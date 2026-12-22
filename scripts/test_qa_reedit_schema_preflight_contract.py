@@ -24,8 +24,8 @@ def main() -> int:
     pipeline_contract = read("docs/operator-pipeline-contract.md")
 
     for token in [
-        "SUPABASE_URL",
-        "SUPABASE_SERVICE_KEY",
+        "DB_REST_URL",
+        "DB_REST_KEY",
         "reprocess_requests",
         "approval_blocked_reasons",
         "qa_defects",
@@ -49,15 +49,14 @@ def main() -> int:
         require(token, script, "schema preflight script")
 
     for token in [
-        "Preflight QA re-edit Supabase schema",
+        "Preflight QA re-edit database schema",
         "python scripts/check_qa_reedit_schema.py",
-        "SUPABASE_URL: ${{ secrets.SUPABASE_URL }}",
-        "SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}",
+        "uses: ./.github/actions/gcp-database",
     ]:
         require(token, pipeline_workflow, "pipeline workflow")
 
     storage_idx = pipeline_workflow.index("Preflight storage access")
-    schema_idx = pipeline_workflow.index("Preflight QA re-edit Supabase schema")
+    schema_idx = pipeline_workflow.index("Preflight QA re-edit database schema")
     run_idx = pipeline_workflow.index("Run pipeline")
     if not (storage_idx < schema_idx < run_idx):
         raise SystemExit("schema preflight must run after storage preflight and before pipeline execution")
@@ -83,7 +82,7 @@ def main() -> int:
         "one durable blocked request with defects, reasons, source identities",
         "approval blocking, operator notes",
         "Sending notes promotes the same task atomically",
-        "Supabase migration output",
+        "database migration output",
     ]:
         require(token, audit, "app pipeline audit")
 

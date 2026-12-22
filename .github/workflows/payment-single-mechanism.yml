@@ -50,7 +50,7 @@ jobs:
               assert "@/lib/stripe" not in Path(route).read_text(), f"{route} must go through the provider plugin"
           registry=Path("web-api/src/lib/payments/registry.ts").read_text()
           assert "process.env.PAYMENT_PROVIDER" in registry and "requireProvider(id)" in registry
-          store=Path("web-api/src/lib/payments/supabase-purchase-store.ts").read_text()
+          store=Path("web-api/src/lib/payments/sql-purchase-store.ts").read_text()
           assert ".eq('status', 'checkout_created')" in store
           assert ".eq('stripe_checkout_session_id', sessionId)" in store
           assert "duplicate: true" in Path("web-api/src/lib/payments/fulfillment.ts").read_text()

@@ -3,8 +3,8 @@ import { CLEAN_CONFIRMATION, isVerifiedClean, runCleanVideoStorage } from './cle
 import type { StorageCleanRun } from '../types/contracts';
 
 const inv = { r2_video_objects: 0, r2_video_bytes: 0, r2_video_by_prefix: {}, r2_non_video_objects: 3,
-  r2_unscoped_video_objects: 0, r2_incomplete_multipart: 0, supabase_reels_videos: 0,
-  supabase_reels_non_video: 0, protected_bucket_counts: {}, total_removable: 0 };
+  r2_unscoped_video_objects: 0, r2_incomplete_multipart: 0, stored_reels_videos: 0,
+  stored_reels_non_video: 0, protected_bucket_counts: {}, total_removable: 0 };
 const run = (o: Partial<StorageCleanRun>): StorageCleanRun => ({
   run_id: 'r1', status: 'running', phase: 'deleting', progress: { initial_total: 4, deleted: 2, remaining: 2 },
   totals: { r2_deleted: 2, multipart_aborted: 0, reels_removed: 0 }, before: inv, after: null,
@@ -31,7 +31,7 @@ test('server failure is never success', async () => {
 test('succeeded without verification evidence is downgraded to failed', async () => {
   const post = jest.fn().mockResolvedValueOnce(run({ status: 'succeeded', after: null }));
   expect((await runCleanVideoStorage(() => undefined, post)).kind).toBe('failed');
-  expect(isVerifiedClean(run({ status: 'succeeded', after: { ...inv, supabase_reels_videos: 1, total_removable: 1 } }))).toBe(false);
+  expect(isVerifiedClean(run({ status: 'succeeded', after: { ...inv, stored_reels_videos: 1, total_removable: 1 } }))).toBe(false);
 });
 
 test('network error mid-run is interrupted (resumable), not success', async () => {

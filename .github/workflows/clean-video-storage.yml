@@ -20,6 +20,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write  # Workload Identity sign-in to Google Cloud
 
 concurrency:
   group: clean-video-storage
@@ -31,6 +32,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/gcp-database
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOYER_SA }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -51,8 +56,6 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || secrets.SECRET_KEY_ID }}
           R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
           R2_BUCKET: ${{ secrets.R2_BUCKET || 'sportreel' }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           EVIDENCE_PATH: ${{ runner.temp }}/video-storage-evidence.json
         run: npx -y tsx scripts/clean-video-storage.ts
       - name: Upload evidence (object keys and counts only, no secrets)

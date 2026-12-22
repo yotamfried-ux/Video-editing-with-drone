@@ -1,7 +1,7 @@
 # Run 43203677423 against the manual catalog
 
 Run: `Run Pipeline · abf2c288…` on `main@17b5fe4` (#368), 2026-11-12, **success**, 12/13 athletes published,
-3 drafts QA-blocked. Compared with the manual catalog (Supabase `ground_truth`, latest approved revision per
+3 drafts QA-blocked. Compared with the manual catalog (database `ground_truth`, latest approved revision per
 source: 24 sources, 45 segments, 16 athletes) as the source of truth. Pipeline side: the final window per drafted
 person and the compile clusters, from the run's identity trace and draft-window trace.
 

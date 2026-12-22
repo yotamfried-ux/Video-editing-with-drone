@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { enforceRateLimit } from '@/lib/ratelimit';
 import { getFile, moveFile } from '@/lib/google-drive';
 import { moveR2Object, r2Basename, shouldUseR2Storage } from '@/lib/r2-storage';
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
 import { deliveryJob, isRunnerConfigured, RUNNER_NOT_CONFIGURED, runnerUrl, startJob } from '@/lib/job-dispatch';
 import { evaluateDraftReviewPolicy } from '@/lib/draft-review-policy';
 import {
@@ -14,7 +14,7 @@ import type { ApproveDraftResponse } from '@/types/operator-contracts';
 const ACTIVE_REEDIT_STATUSES = ['qa_blocked', 'pending', 'queued'];
 
 async function activeReeditTask(draftName: string) {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from('reprocess_requests')
     .select('id, draft_name, notes, status, origin, approval_blocked_reasons, attempt_count, max_attempts, last_pipeline_run_id')
     .eq('draft_name', draftName)
@@ -113,7 +113,7 @@ export async function approveDraftPost(req: NextRequest) {
     catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : 'Drive move failed' }, { status: 502 }); }
   }
 
-  const { data: deliveryRun, error: runError } = await supabaseAdmin
+  const { data: deliveryRun, error: runError } = await dbClient
     .from('delivery_runs')
     .insert({
       approved_file_id: fileId,
@@ -140,7 +140,7 @@ export async function approveDraftPost(req: NextRequest) {
 
   const runId = deliveryRun.id as string;
   async function updateDeliveryRun(fields: DeliveryRunPatch) {
-    const { error } = await supabaseAdmin.from('delivery_runs').update(fields).eq('id', runId);
+    const { error } = await dbClient.from('delivery_runs').update(fields).eq('id', runId);
     if (error) console.error('delivery run update failed', error.message);
     return error;
   }
@@ -161,7 +161,7 @@ export async function approveDraftPost(req: NextRequest) {
     return failDispatch(dispatched.error);
   }
   // Only while still queued: the delivery job may already be reporting its own progress.
-  const { error: updateError } = await supabaseAdmin.from('delivery_runs')
+  const { error: updateError } = await dbClient.from('delivery_runs')
     .update({ stage: 'delivery_workflow_dispatched' }).eq('id', runId).eq('status', 'queued');
   if (updateError) console.error('delivery run update failed', updateError.message);
   return NextResponse.json<ApproveDraftResponse>({ ok: true, storage_move_completed: true, delivery_started: true, delivery_run_id: runId, github_actions_url: runnerUrl('deliver.yml'), storage_backend: storageBackend });

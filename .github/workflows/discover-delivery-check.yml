@@ -12,5 +12,5 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install -q -r requirements.txt pytest
-      - run: python -m py_compile integrations/supabase_uploader.py services/delivery.py
+      - run: python -m py_compile integrations/reel_store.py services/delivery.py
       - run: PYTHONPATH=. pytest -q tests/test_discover_preview_upload.py

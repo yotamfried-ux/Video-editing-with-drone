@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
 import { clampIntParam } from '@/lib/validate';
 import { createR2SignedGetUrl } from '@/lib/r2-storage';
 
@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
   const sport = searchParams.get('sport');
   const offset = (page - 1) * limit;
 
-  let query = supabaseAdmin
+  let query = dbClient
     .from('reels')
     .select('id, token, sport, recording_date, stream_uid, status, expires_at, created_at, storage_path')
     .in('status', ['published', 'viewed', 'sold'])

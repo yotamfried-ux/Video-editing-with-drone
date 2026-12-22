@@ -59,7 +59,7 @@ export async function POST(req: NextRequest) {
     '(empty)'
   ).slice(0, 250);
 
-  // Exception first so it's visible in the first ~30 chars of Vercel's log table
+  // Exception first so it's visible in the first ~30 chars of the Cloud Run log view
   console.error(`[NATIVE-CRASH] ${excLine}`);
   console.error(`[NATIVE-META] ts=${new Date().toISOString()} lines=${lines.length}`);
 

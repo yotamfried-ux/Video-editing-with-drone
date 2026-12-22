@@ -3,7 +3,7 @@ import sys
 import types
 import uuid
 
-from integrations import supabase_uploader
+from integrations import reel_store
 
 
 class _Result:
@@ -22,7 +22,7 @@ class _Table:
         return _Result()
 
 
-class _Supabase:
+class _Database:
     def __init__(self):
         self.reels = _Table()
 
@@ -34,8 +34,8 @@ class _Supabase:
 def test_approved_preview_upload_uses_video_mp4_mime(monkeypatch, tmp_path):
     preview = tmp_path / "preview.mp4"
     preview.write_bytes(b"valid-video-fixture-placeholder")
-    fake = _Supabase()
-    monkeypatch.setattr(supabase_uploader, "_supabase", lambda: fake)
+    fake = _Database()
+    monkeypatch.setattr(reel_store, "_db", lambda: fake)
     uploads = []
     monkeypatch.setattr(
         "integrations.r2_storage.upload_object",
@@ -47,7 +47,7 @@ def test_approved_preview_upload_uses_video_mp4_mime(monkeypatch, tmp_path):
     stream.upload_to_stream = unexpected_stream_upload
     monkeypatch.setitem(sys.modules, "integrations.cloudflare_stream", stream)
 
-    reel_id = supabase_uploader.publish_reel_approved(
+    reel_id = reel_store.publish_reel_approved(
         preview_path=str(preview),
         draft_name="APP_DLV_01_2026-09-20.mp4",
         drive_file_id="approved/APP_DLV_01_2026-09-20.mp4",

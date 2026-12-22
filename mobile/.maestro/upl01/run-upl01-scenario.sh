@@ -39,7 +39,7 @@ case "$SCENARIO" in
     ;;
 esac
 
-for var in APK EVIDENCE_DIR SUPABASE_SERVICE_ROLE_KEY SUPABASE_URL API_BASE APP_ID; do
+for var in APK EVIDENCE_DIR DB_REST_KEY DB_REST_URL API_BASE APP_ID; do
   test -n "${!var:-}" || { echo "UPL-01 scenario runner: required env $var is empty" >&2; exit 2; }
 done
 if [ "$SCENARIO" != "no-operator-secret" ]; then
@@ -65,7 +65,7 @@ import os, pathlib, sys
 root = pathlib.Path(sys.argv[1])
 secrets = [
     os.environ[k].encode()
-    for k in ("OPERATOR_SECRET", "MAESTRO_OPERATOR_SECRET", "SUPABASE_SERVICE_ROLE_KEY")
+    for k in ("OPERATOR_SECRET", "MAESTRO_OPERATOR_SECRET", "DB_REST_KEY")
     if os.environ.get(k)
 ]
 leaks = []
@@ -208,7 +208,7 @@ if [ "$flow_code" -ne 0 ]; then
       --fixture "$FIXTURE" \
       --since "$WINDOW_START" \
       --api-base "$API_BASE" \
-      --supabase-url "$SUPABASE_URL" \
+      --db-rest-url "$DB_REST_URL" \
       --expect no-upload \
       --evidence "$EVIDENCE_DIR/pre-retry-backend-evidence.json"
     no_upload_code=$?
@@ -243,6 +243,6 @@ python3 "$REPO_ROOT/scripts/upl01_backend_evidence.py" \
   --fixture "$FIXTURE" \
   --since "$WINDOW_START" \
   --api-base "$API_BASE" \
-  --supabase-url "$SUPABASE_URL" \
+  --db-rest-url "$DB_REST_URL" \
   --expect "$EXPECTATION" \
   --evidence "$EVIDENCE_DIR/backend-evidence.json"

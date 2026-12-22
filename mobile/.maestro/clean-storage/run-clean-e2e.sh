@@ -5,7 +5,7 @@ FLOWS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$FLOWS/../../.." && pwd)"
 # shellcheck source=common.sh
 source "$FLOWS/common.sh"
-for v in APK EVIDENCE_DIR API_BASE OPERATOR_SECRET MAESTRO_OPERATOR_SECRET SUPABASE_URL SUPABASE_SERVICE_KEY R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY; do
+for v in APK EVIDENCE_DIR API_BASE OPERATOR_SECRET MAESTRO_OPERATOR_SECRET DB_REST_URL DB_REST_KEY R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY; do
   test -n "${!v:-}" || { echo "clean-e2e: required env $v is empty" >&2; exit 2; }
 done
 mkdir -p "$EVIDENCE_DIR"

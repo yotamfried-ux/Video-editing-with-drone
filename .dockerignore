@@ -10,3 +10,8 @@ docs
 *.md
 tests/fixtures
 .artifacts
+# Workload Identity credentials file that CI writes into the workspace
+gha-creds-*.json
+.env*
+.venv
+.github

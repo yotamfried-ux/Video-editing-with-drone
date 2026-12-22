@@ -491,7 +491,7 @@ def main() -> int:
         ],
     )
     require("pipeline reset route", reset_route, ["batch_id", "safeBatchId", "activeRunConflict()", "pipelineJob({ runId: run.id, batchId, reset: true, fullClean", "prepareUploadBatchRerun", "releaseUploadBatchAfterDispatchFailure", "input_files: []", "rerunBatch.inputManifest"])
-    rerun_migration = read("supabase/migrations/20261004_prepare_upload_batch_rerun.sql")
+    rerun_migration = read("database/migrations/20261004_prepare_upload_batch_rerun.sql")
     require("atomic rerun migration", rerun_migration, ["for update", "previous pipeline run", "still active", "v_actual <> v_batch.expected_file_count", "v_verified <> v_batch.expected_file_count", "jsonb_array_length(v_manifest) <> v_batch.expected_file_count", "pipeline_run_id=p_pipeline_run_id", "input_manifest=v_manifest"])
     require("run-scoped reset authority", reset_route, [
         "sourceRunId", "sourceRun.meta?.batch_id", "sourceRun.input_files",

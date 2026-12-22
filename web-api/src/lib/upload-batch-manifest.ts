@@ -1,4 +1,4 @@
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
 import { SourceUploadManifestError } from '@/lib/source-upload-manifest';
 
 type JsonObject = Record<string, unknown>;
@@ -22,7 +22,7 @@ function statusForRpcError(message: string): number {
  * here, and an upload abandoned earlier must not block new ones, so the most recently active batch wins.
  */
 async function newestOpenBatchId(): Promise<string | null> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from('upload_batches')
     .select('batch_id')
     .in('state', ['collecting', 'uploading'])
@@ -36,7 +36,7 @@ async function newestOpenBatchId(): Promise<string | null> {
 }
 
 async function uniqueBatchIdForStates(states: string[]): Promise<string | null> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from('upload_batches')
     .select('batch_id,state')
     .in('state', states)
@@ -64,7 +64,7 @@ export async function listRestorableReadyUploadBatches(): Promise<Array<{
   source_kind: string;
   updated_at: string | null;
 }>> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from('upload_batches')
     .select('batch_id,state,expected_file_count,actual_file_count,verified_file_count,source_kind,updated_at')
     .eq('state', 'ready')
@@ -111,7 +111,7 @@ export async function resolveReadyUploadBatchId(
 }
 
 export async function refreshUploadBatch(batchId: string): Promise<JsonObject> {
-  const { data, error } = await supabaseAdmin.rpc('refresh_upload_batch_state', {
+  const { data, error } = await dbClient.rpc('refresh_upload_batch_state', {
     p_batch_id: batchId,
   });
   if (error) {
@@ -129,7 +129,7 @@ export async function registerUploadBatch(input: {
   sourceKind: 'operator' | 'android_external' | 'gallery' | 'api';
   groupingKind: 'unassigned' | 'one_athlete' | 'session_multiple_athletes' | 'other';
 }): Promise<JsonObject> {
-  const { data, error } = await supabaseAdmin.rpc('register_upload_batch', {
+  const { data, error } = await dbClient.rpc('register_upload_batch', {
     p_batch_id: input.batchId,
     p_additional_file_count: input.additionalFileCount,
     p_source_kind: input.sourceKind,
@@ -147,7 +147,7 @@ export async function registerUploadBatch(input: {
 
 export async function removeSourceUploadsAfterSetupFailure(uploadIds: string[]): Promise<void> {
   if (!uploadIds.length) return;
-  const { error } = await supabaseAdmin
+  const { error } = await dbClient
     .from('source_uploads')
     .delete()
     .in('id', uploadIds);
@@ -164,7 +164,7 @@ export async function assertUploadBatchReady(batchId: string): Promise<{
   expectedFileCount: number;
   inputManifest: JsonObject[];
 }> {
-  const { data, error } = await supabaseAdmin.rpc('assert_upload_batch_ready', {
+  const { data, error } = await dbClient.rpc('assert_upload_batch_ready', {
     p_batch_id: batchId,
   });
   if (error) {
@@ -188,7 +188,7 @@ export async function markUploadBatchRunning(
   batchId: string,
   pipelineRunId: string,
 ): Promise<void> {
-  const { error } = await supabaseAdmin.rpc('mark_upload_batch_running', {
+  const { error } = await dbClient.rpc('mark_upload_batch_running', {
     p_batch_id: batchId,
     p_pipeline_run_id: pipelineRunId,
   });
@@ -204,7 +204,7 @@ export async function releaseUploadBatchAfterDispatchFailure(
   batchId: string,
   pipelineRunId: string,
 ): Promise<void> {
-  const { error } = await supabaseAdmin
+  const { error } = await dbClient
     .from('upload_batches')
     .update({
       state: 'ready',
@@ -226,7 +226,7 @@ export async function prepareUploadBatchRerun(
   batchId: string,
   pipelineRunId: string,
 ): Promise<{ batchId: string; expectedFileCount: number; inputManifest: JsonObject[] }> {
-  const { data, error } = await supabaseAdmin.rpc('prepare_upload_batch_rerun', {
+  const { data, error } = await dbClient.rpc('prepare_upload_batch_rerun', {
     p_batch_id: batchId,
     p_pipeline_run_id: pipelineRunId,
   });

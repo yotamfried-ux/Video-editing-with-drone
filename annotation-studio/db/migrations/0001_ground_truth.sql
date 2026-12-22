@@ -1,5 +1,5 @@
--- SportReel Ground Truth — protected schema (PostgreSQL 15+, Supabase-compatible).
--- NOT part of supabase/migrations/: it is never applied by the production migration workflow.
+-- SportReel Ground Truth — protected schema (PostgreSQL 15+, managed-host compatible).
+-- NOT part of database/migrations/: it is never applied by the production migration workflow.
 -- Applied only by annotation-studio/scripts/gt-migrate.mjs with an explicit admin connection.
 -- Placeholder __SCHEMA__ is substituted by the runner (default: ground_truth).
 

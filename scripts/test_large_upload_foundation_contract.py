@@ -25,9 +25,9 @@ def forbid(source: str, tokens: list[str], label: str) -> None:
 
 
 def test_durable_multipart_schema() -> None:
-    schema = read("supabase/migrations/20260723_source_upload_multipart_foundation.sql")
-    cleanup_schema = read("supabase/migrations/20260723_source_upload_local_cleanup_evidence.sql")
-    idempotency_schema = read("supabase/migrations/20260723_upload_start_idempotency.sql")
+    schema = read("database/migrations/20260723_source_upload_multipart_foundation.sql")
+    cleanup_schema = read("database/migrations/20260723_source_upload_local_cleanup_evidence.sql")
+    idempotency_schema = read("database/migrations/20260723_upload_start_idempotency.sql")
     require(
         schema,
         [

@@ -1,5 +1,5 @@
 -- Discover -> Stripe smoke test seed.
--- Run manually in Supabase SQL Editor when GitHub Actions cannot produce real reels.
+-- Run manually in psql against the database when GitHub Actions cannot produce real reels.
 -- This creates one active published reel that /api/sessions should return.
 -- It is intentionally non-destructive: it does not delete or update existing reels.
 

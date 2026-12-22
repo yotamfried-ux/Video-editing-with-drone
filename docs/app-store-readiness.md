@@ -114,10 +114,10 @@ HTTP against the built server (ownership/follow without a token → 401, operato
 Not verified: a real delivery run, a real purchase and download, and a real push. Discover is empty in production
 (`reels` has no rows), so there is nothing to backfill.
 
-**Must be applied before this is deployed:** `supabase/migrations/20261114_discover_preview_and_athlete_follow.sql`
+**Must be applied before this is deployed:** `database/migrations/20261114_discover_preview_and_athlete_follow.sql`
 (additive columns and tables). Until then the stream route falls back to the old columns and the paid download
 answers "not ready".
 
-Closed by `supabase/migrations/20261114_security_hardening.sql` (written, not applied): `anon`/`authenticated`
+Closed by `database/migrations/20261114_security_hardening.sql` (written, not applied): `anon`/`authenticated`
 could read every `reels` column through the `token_access` policy (paths, not URLs; the bucket is private). No client
 reads the table directly, so the migration drops that policy.

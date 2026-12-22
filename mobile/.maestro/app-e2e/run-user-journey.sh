@@ -64,7 +64,7 @@ run_maestro_attempt() {
   local debug="$EVIDENCE_DIR/maestro-attempt-$attempt"
 
   set +e
-  # The authenticated journey includes real Supabase writes plus a process-death/session-restore
+  # The authenticated journey includes real database writes plus a process-death/session-restore
   # checkpoint. Keep a hard timeout, but leave enough headroom for slow hosted emulators.
   timeout --signal=TERM --kill-after=30s 900s \
     maestro test \

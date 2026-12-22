@@ -1,4 +1,4 @@
-"""Supabase integration Ã¢â‚¬â€ publish reels and track pipeline status."""
+"""database integration Ã¢â‚¬â€ publish reels and track pipeline status."""
 
 import logging
 from typing import Any
@@ -18,14 +18,14 @@ _ACTIVE_REEDIT_STATUSES = ("qa_blocked", "pending", "queued")
 def _database_key() -> str:
     """Strict inference uses the least-privilege inference key when configured (pipeline.inference_memory_policy)."""
     from pipeline import inference_memory_policy
-    return inference_memory_policy.database_key(config.SUPABASE_SERVICE_KEY, getattr(config, "SUPABASE_INFERENCE_KEY", ""))
+    return inference_memory_policy.database_key(config.DB_REST_KEY, getattr(config, "DB_INFERENCE_KEY", ""))
 
-def _supabase() -> Client:
+def _db() -> Client:
     global _client
     if _client is None:
-        _client = create_client(config.SUPABASE_URL, _database_key())
+        _client = create_client(config.DB_REST_URL, _database_key())
     from integrations import qualification
-    return qualification.guard_supabase(_client)   # qualification runs: reads only, writes go to the ledger
+    return qualification.guard_database(_client)   # qualification runs: reads only, writes go to the ledger
 
 
 def _get_drive_recording_date(file_id: str) -> str:
@@ -45,12 +45,12 @@ def _resolve_athlete(athlete_key: str | None, description: str) -> str | None:
     """
     if not athlete_key:
         return None
-    known = (_supabase().table("reels").select("athlete_id").eq("athlete_key", athlete_key)
+    known = (_db().table("reels").select("athlete_id").eq("athlete_key", athlete_key)
              .not_.is_("athlete_id", "null").limit(1).execute())
     if known.data:
         return known.data[0]["athlete_id"]
     athlete_id = str(uuid4())
-    _supabase().table("athletes").insert({"id": athlete_id, "label": (description or "")[:200]}).execute()
+    _db().table("athletes").insert({"id": athlete_id, "label": (description or "")[:200]}).execute()
     return athlete_id
 
 
@@ -71,7 +71,7 @@ def lookup_draft_record(draft_name: str) -> dict:
     there; without this every Discover reel was published as sport "unknown" with no description.
     """
     try:
-        res = (_supabase().table("drafts").select("*").eq("draft_name", draft_name).limit(1).execute())
+        res = (_db().table("drafts").select("*").eq("draft_name", draft_name).limit(1).execute())
     except Exception as exc:
         logger.warning("Draft record lookup failed for %s: %s", draft_name, exc)
         return {}
@@ -140,13 +140,13 @@ def publish_reel_approved(
             "athlete_key": scoped_key,
             "athlete_id": _resolve_athlete(scoped_key, str(reel_meta.get("description", ""))),
         })
-    _supabase().table("reels").insert(row).execute()
+    _db().table("reels").insert(row).execute()
 
     return reel_id
 
 
 def publish_reel(local_path: str, athlete_desc: str, sport: str, drive_file_id: str) -> str:
-    """Upload reel to Cloudflare Stream + Supabase Storage, insert DB row. Returns share URL."""
+    """Upload reel to Cloudflare Stream + object storage, insert DB row. Returns share URL."""
     from integrations.cloudflare_stream import upload_to_stream
 
     recording_date = _get_drive_recording_date(drive_file_id)
@@ -162,7 +162,7 @@ def publish_reel(local_path: str, athlete_desc: str, sport: str, drive_file_id: 
     _store_reel_file(local_path, storage_path)
 
     share_token = str(uuid4())
-    _supabase().table("reels").insert({
+    _db().table("reels").insert({
         "id": reel_id,
         "sport": sport,
         "athlete_desc": athlete_desc,
@@ -191,16 +191,16 @@ def record_draft(draft_name: str, sources: list[dict],
     }
     if athlete_key:
         try:
-            _supabase().table("drafts").upsert({**row, "athlete_key": athlete_key}).execute()
+            _db().table("drafts").upsert({**row, "athlete_key": athlete_key}).execute()
             return
         except Exception as exc:  # drafts.athlete_key not migrated yet: keep the reprocess mapping working
             logger.warning("Draft athlete key not recorded for %s: %s", draft_name, exc)
-    _supabase().table("drafts").upsert(row).execute()
+    _db().table("drafts").upsert(row).execute()
 
 
 def lookup_draft_sources(draft_name: str) -> list[dict]:
     """Return [{"id": drive_file_id, "name": filename}] for a draft, or []."""
-    res = (_supabase().table("drafts").select("sources")
+    res = (_db().table("drafts").select("sources")
            .eq("draft_name", draft_name).limit(1).execute())
     if res.data:
         return res.data[0].get("sources") or []
@@ -224,7 +224,7 @@ def upsert_draft_publishability(record: dict) -> None:
             str(item) for item in record.get("approval_blocked_reasons", []) or []
         ],
     }
-    _supabase().table("draft_publishability").upsert(payload).execute()
+    _db().table("draft_publishability").upsert(payload).execute()
 
 
 REPLACEMENT_PENDING_REASON = "The REVIEW file is being replaced; final QA evidence for the new file is pending."
@@ -240,7 +240,7 @@ def revoke_draft_publishability(storage_object_id: str, reason: str = REPLACEMEN
     """
     if not str(storage_object_id or "").strip():
         raise ValueError("storage_object_id required")
-    (_supabase().table("draft_publishability")
+    (_db().table("draft_publishability")
      .update({"publishable": False, "qa_evidence_recorded": False, "qa_passed": False, "qa_verdict": None,
               "approval_blocked_reasons": [reason]})
      .eq("storage_object_id", storage_object_id).execute())
@@ -300,7 +300,7 @@ def _qa_reedit_notes(draft_name: str, qa_gate: dict) -> str:
 
 def _active_reedit_task(draft_name: str) -> dict | None:
     for status in _ACTIVE_REEDIT_STATUSES:
-        res = (_supabase().table("reprocess_requests")
+        res = (_db().table("reprocess_requests")
                .select("id,status")
                .eq("draft_name", draft_name)
                .eq("status", status)
@@ -347,11 +347,11 @@ def upsert_qa_reedit_task(draft_name: str, qa_gate: dict, *, max_attempts: int =
     if existing:
         if existing.get("status") == "qa_blocked":
             # Compare-and-swap: refresh only while the task is still qa_blocked (not promoted meanwhile).
-            (_supabase().table("reprocess_requests").update(payload)
+            (_db().table("reprocess_requests").update(payload)
              .eq("id", existing["id"]).eq("status", "qa_blocked").execute())
         return
     try:
-        _supabase().table("reprocess_requests").insert(payload).execute()
+        _db().table("reprocess_requests").insert(payload).execute()
     except Exception as exc:
         # reprocess_requests_active_qa_block_idx allows one active task per draft: a concurrent writer won.
         # Refresh that task under the same compare-and-swap instead of failing or duplicating it.
@@ -359,7 +359,7 @@ def upsert_qa_reedit_task(draft_name: str, qa_gate: dict, *, max_attempts: int =
             raise
         existing = _active_reedit_task(draft_name)
         if existing and existing.get("status") == "qa_blocked":
-            (_supabase().table("reprocess_requests").update(payload)
+            (_db().table("reprocess_requests").update(payload)
              .eq("id", existing["id"]).eq("status", "qa_blocked").execute())
 
 
@@ -374,7 +374,7 @@ def supersede_unsent_qa_tasks(draft_name: str) -> None:
         return
     check_transition("qa_blocked", "cancelled")
     from datetime import datetime, timezone
-    (_supabase().table("reprocess_requests")
+    (_db().table("reprocess_requests")
      .update({"status": "cancelled", "processed_at": datetime.now(timezone.utc).isoformat()})
      .eq("draft_name", draft_name).eq("status", "qa_blocked").eq("origin", "qa_gate").execute())
 
@@ -386,21 +386,21 @@ def fetch_recent_draft_feedback(limit: int = 500) -> list[dict]:
     CUT_TOO_EARLY, WRONG_ATHLETE, etc.) into the existing prompt-injection
     learning loop, and by the missed-good-moment recall report.
     """
-    res = (_supabase().table("draft_feedback").select("*")
+    res = (_db().table("draft_feedback").select("*")
            .order("created_at", desc=True).limit(limit).execute())
     return res.data or []
 
 
 def fetch_pending_reprocess() -> list[dict]:
     """Operator reprocess requests not yet acted on."""
-    res = (_supabase().table("reprocess_requests").select("*")
+    res = (_db().table("reprocess_requests").select("*")
            .eq("status", "pending").order("created_at").execute())
     return res.data or []
 
 
 def mark_reprocess(req_id: str, status: str) -> None:
     from datetime import datetime, timezone
-    _supabase().table("reprocess_requests").update({
+    _db().table("reprocess_requests").update({
         "status":       status,
         "processed_at": datetime.now(timezone.utc).isoformat(),
     }).eq("id", req_id).execute()
@@ -431,7 +431,7 @@ def claim_reprocess(req_id: str, run_id: str | None = None) -> bool:
     payload: dict = {"status": "queued", "processed_at": datetime.now(timezone.utc).isoformat(),
                      "last_pipeline_run_id": run_id}
     try:
-        res = (_supabase().table("reprocess_requests").update(payload)
+        res = (_db().table("reprocess_requests").update(payload)
                .eq("id", req_id).eq("status", "pending").execute())
     except Exception as exc:
         logger.warning("reprocess request %s not claimed: %s", req_id, exc)
@@ -474,7 +474,7 @@ def close_reprocess_requests(outcomes: dict[str, Any], run_id: str | None = None
             payload["repair_attempt_id"] = run_id
             payload["repair_output_sha256"] = verdict.get("repair_output_sha256") or None
             payload["repair_verdict"] = verdict
-        query = (_supabase().table("reprocess_requests").update(payload)
+        query = (_db().table("reprocess_requests").update(payload)
                  .eq("id", req_id).eq("status", "queued").eq("last_pipeline_run_id", run_id))
         try:
             res = query.execute()
@@ -510,7 +510,7 @@ def recover_stale_reprocess(current_run_id: str | None, *, now=None) -> dict[str
     now = now or datetime.now(timezone.utc)
     report: dict[str, str] = {}
     try:
-        rows = (_supabase().table("reprocess_requests")
+        rows = (_db().table("reprocess_requests")
                 .select("id,status,attempt_count,max_attempts,last_pipeline_run_id")
                 .eq("status", "queued").execute().data or [])
     except Exception as exc:
@@ -523,7 +523,7 @@ def recover_stale_reprocess(current_run_id: str | None, *, now=None) -> dict[str
         run = None
         if owner:
             try:
-                found = (_supabase().table("pipeline_runs").select("id,status,updated_at")
+                found = (_db().table("pipeline_runs").select("id,status,updated_at")
                          .eq("id", owner).limit(1).execute().data or [])
                 run = found[0] if found else None
             except Exception as exc:
@@ -555,7 +555,7 @@ def recover_stale_reprocess(current_run_id: str | None, *, now=None) -> dict[str
         }
         if target == "pending":
             payload["attempt_count"] = attempts + 1
-        query = (_supabase().table("reprocess_requests").update(payload)
+        query = (_db().table("reprocess_requests").update(payload)
                  .eq("id", req_id).eq("status", "queued"))
         query = query.eq("last_pipeline_run_id", owner) if owner else query
         try:
@@ -581,7 +581,7 @@ def close_queued_reprocess(request_ids: list[str] | None = None) -> None:
 def write_pipeline_status(stage: str, progress: float, **meta) -> None:
     """Upsert pipeline_status table (id=1). Called from orchestrator to show progress in app."""
     try:
-        _supabase().table("pipeline_status").upsert({
+        _db().table("pipeline_status").upsert({
             "id": 1,
             "stage": stage,
             "progress": round(progress, 4),

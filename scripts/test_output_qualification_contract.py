@@ -30,7 +30,6 @@ import os as _os
 _os.environ["SPORTREEL_VISUAL_CONSENSUS_AUTOPUBLISH"] = "1"
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.modules.setdefault("supabase", types.SimpleNamespace(create_client=lambda *a, **k: None, Client=object))
 
 from _qualification_fixture import qualified  # noqa: E402
 

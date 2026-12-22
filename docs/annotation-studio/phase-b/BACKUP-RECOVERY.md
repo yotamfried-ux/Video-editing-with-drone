@@ -31,7 +31,7 @@ Status: procedures and tooling are **implemented and tested locally**; scheduled
 ## Database
 * **Logical backup (portable, provider-independent):** `node scripts/gt-backup.mjs export FILE` → JSON with per-table counts + SHA-256 digest. `verify FILE` checks the file; `restore FILE` loads it **only into an empty database** and re-verifies every table afterwards. Tested on SQLite and PostgreSQL (round trip identical; tampered/truncated files refused).
 * **Integrity audit:** `node scripts/gt-backup.mjs audit` recomputes digests of revisions, frozen manifests, evaluations, predictions and EDLs and checks dataset→revision links.
-* **Provider backups (live, not configured here):** enable Supabase PITR/daily backups on the Ground Truth project; additionally run the logical export daily to storage outside that project.
+* **Provider backups (live, not configured here):** enable the database PITR/daily backups on the Ground Truth project; additionally run the logical export daily to storage outside that project.
 * **Restore drill (do quarterly):** create an empty database → `npm run migrate -- --roles` → `gt-backup.mjs restore` → `audit` → re-run one frozen evaluation and compare the report `digest` with the stored one.
 
 ## Recovery scenarios

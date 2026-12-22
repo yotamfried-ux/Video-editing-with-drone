@@ -38,10 +38,9 @@ def require_min_count(source: str, token: str, minimum: int, label: str) -> None
 def main() -> int:
     workflow = read(".github/workflows/upload-foundation-release.yml")
     migration_runner = read("scripts/apply_upload_release_migrations.py")
-    biometric_storage = read("scripts/remove_biometric_storage.py")
     rate_limit = read("web-api/src/lib/ratelimit.ts")
     schema = read("scripts/verify_upload_release_schema.sql")
-    membership = read("supabase/migrations/20260723_upload_start_idempotency.sql")
+    membership = read("database/migrations/20260723_upload_start_idempotency.sql")
     deploy = read("scripts/verify_production_deployment.py")
     smoke = read("scripts/test_production_upload_api_smoke.py")
     r2 = read("scripts/test_real_r2_multipart_upload.py")
@@ -66,8 +65,8 @@ def main() -> int:
             "production-api-smoke:",
             "build-android-preview:",
             "needs: production-api-smoke",
-            "Remove legacy biometric Storage bucket through supported API",
-            "python scripts/remove_biometric_storage.py",
+            "uses: ./.github/actions/gcp-database",
+            "id-token: write",
             "if-no-files-found: error",
             "retention-days: 30",
         ],
@@ -93,13 +92,14 @@ def main() -> int:
             "${{ secrets.R2_ACCESS_KEY_ID || secrets.ACCESS_KEY_ID }}",
             "${{ secrets.R2_SECRET_ACCESS_KEY || secrets.SECRET_KEY_ID }}",
             "${{ secrets.R2_BUCKET || 'sportreel' }}",
-            "${{ secrets.VERCEL_PROJECT_ID || 'video-editing-with-drone' }}",
+            "${{ vars.CLOUD_RUN_SERVICE || 'video-editing-with-drone-staging' }}",
+            "${{ secrets.GCP_WIF_PROVIDER }}",
             "${{ secrets.PRODUCTION_OPERATOR_SECRET || secrets.OPERATOR_SECRET }}",
             "PREFLIGHT_ERRORS",
             "PREFLIGHT_MISSING_NAMES",
             "'missing_required_names': sorted(missing)",
             "'configuration_resolution': {",
-            "'SUPABASE_DB_URL': ['SUPABASE_DB_URL']",
+            "'DATABASE_URL': ['secret-manager:sportreel-database-url']",
             "'result': 'failure' if errors or missing else 'success'",
             "release-preflight.json",
         ],
@@ -125,29 +125,18 @@ def main() -> int:
     )
     require_min_count(
         workflow,
-        "${{ secrets.VERCEL_PROJECT_ID || 'video-editing-with-drone' }}",
-        2,
-        "Vercel project fallback coverage",
-    )
-    require_min_count(
-        workflow,
         "${{ secrets.PRODUCTION_OPERATOR_SECRET || secrets.OPERATOR_SECRET }}",
         2,
         "operator-secret fallback coverage",
     )
-    require_min_count(
-        workflow,
-        "SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}",
-        3,
-        "Supabase database URL remains explicit",
-    )
+    require_min_count(workflow, "uses: ./.github/actions/gcp-database", 2, "database jobs read the connection from Secret Manager")
     forbid(
         workflow,
         [
             "R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}",
             "R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}",
             "R2_BUCKET: ${{ secrets.R2_BUCKET }}",
-            "VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}",
+            "secrets.DATABASE_URL",
             "PRODUCTION_OPERATOR_SECRET: ${{ secrets.PRODUCTION_OPERATOR_SECRET }}",
         ],
         "unresolved direct-only production configuration",
@@ -168,7 +157,7 @@ def main() -> int:
         [
             "30186532868",
             "27e0b2625b5379ff35c00434102ba226d7246c6d",
-            "SUPABASE_DB_URL",
+            "DATABASE_URL",
             "No production mutation occurred",
             "GAP-023 remains open",
         ],
@@ -214,23 +203,8 @@ def main() -> int:
         "EAS compatibility preflight order",
     )
 
-    require(
-        biometric_storage,
-        [
-            'BUCKET = "athlete-photos"',
-            'CONFIRMATION = "REMOVE_BIOMETRICS"',
-            # Supabase is retired: the script must refuse to run instead of contacting it.
-            "NOT_MIGRATED: Supabase client removed",
-            "client.storage.list_buckets()",
-            "client.storage.empty_bucket(BUCKET)",
-            "client.storage.delete_bucket(BUCKET)",
-            '"secret_values_recorded": False',
-            "bucket still exists after deletion",
-        ],
-        "biometric Storage API removal",
-    )
     forbid(
-        read("supabase/migrations/20260721_remove_face_recognition.sql"),
+        read("database/migrations/20260721_remove_face_recognition.sql"),
         ["delete from storage.objects", "delete from storage.buckets"],
         "biometric migration direct storage mutations",
     )
@@ -238,7 +212,7 @@ def main() -> int:
     require(
         migration_runner,
         [
-            'required("SUPABASE_DB_URL")',
+            'required("DATABASE_URL")',
             "CONFIRM_BIOMETRIC_REMOVAL",
             "REMOVE_BIOMETRICS",
             "Migration checksum drift",
@@ -247,7 +221,7 @@ def main() -> int:
             "20260716_add_draft_feedback.sql",
             "20260721_remove_face_recognition.sql",
             "20260723_upload_start_idempotency.sql",
-            "20260918_supabase_rate_limit.sql",
+            "20260918_api_rate_limit.sql",
             "20260918_remove_residual_biometric_functions.sql",
             "sportreel_release_migrations",
         ],
@@ -264,14 +238,14 @@ def main() -> int:
             '"20260723_source_upload_local_cleanup_evidence.sql"',
             '"20260723_upload_batch_verified_gate.sql"',
             '"20260723_upload_start_idempotency.sql"',
-            '"20260918_supabase_rate_limit.sql"',
+            '"20260918_api_rate_limit.sql"',
             '"20260918_remove_residual_biometric_functions.sql"',
         ],
         "migration dependency order",
     )
 
     require(
-        read("supabase/migrations/20260918_supabase_rate_limit.sql"),
+        read("database/migrations/20260918_api_rate_limit.sql"),
         [
             "create table if not exists public.api_rate_limit_windows",
             "create or replace function public.consume_api_rate_limit",
@@ -279,7 +253,7 @@ def main() -> int:
             "enable row level security",
             "grant execute on function public.consume_api_rate_limit",
         ],
-        "Supabase-backed rate-limit migration",
+        "Database-backed rate-limit migration",
     )
     require(
         rate_limit,
@@ -295,7 +269,7 @@ def main() -> int:
     )
 
     require(
-        read("supabase/migrations/20260918_remove_residual_biometric_functions.sql"),
+        read("database/migrations/20260918_remove_residual_biometric_functions.sql"),
         [
             "pg_proc",
             "pg_namespace",
@@ -348,16 +322,17 @@ def main() -> int:
     require(
         deploy,
         [
-            'required("VERCEL_TOKEN")',
-            "No READY Vercel production deployment found",
+            'required("CLOUD_RUN_SERVICE")',
+            "Expected exactly one Cloud Run revision serving 100% of traffic",
+            "is not Ready",
             "does not contain required commit",
-            "is not assigned to deployment",
-            "Missing Vercel Production environment variable names",
+            "is not assigned to service",
+            "Missing Cloud Run environment variable names",
             "minimum_commit_contained",
-            "production_domain_alias_matches",
+            "production_domain_matches",
             "checked_environment_variable_values",
         ],
-        "Vercel verifier",
+        "Cloud Run verifier",
     )
     require(
         smoke,

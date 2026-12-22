@@ -13,7 +13,7 @@ private const val STREAM_CHUNK = 256 * 1024
 /**
  * HttpURLConnection implementation of the existing operator multipart contract. The operator
  * secret is read from the keychain-backed vault per request; nothing else is persisted and no
- * R2 or Supabase service credential exists on the device.
+ * R2 or database service credential exists on the device.
  */
 class HttpUploadApi(private val baseUrl: String, private val secretProvider: () -> String?) : UploadApi {
   private fun post(path: String, body: JSONObject): JSONObject {

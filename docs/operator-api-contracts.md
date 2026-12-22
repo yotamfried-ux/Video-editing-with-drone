@@ -374,4 +374,4 @@ Before merging any operator API or mobile operator change:
 2. Check the matching web-api route response shape against this document.
 3. For partial success routes, verify the mobile UI uses explicit fields instead of optimistic copy.
 4. Run Mobile Check when `mobile/**` changes.
-5. Check Vercel preview before merge and the main deployment status after merge.
+5. Check web host preview before merge and the main deployment status after merge.

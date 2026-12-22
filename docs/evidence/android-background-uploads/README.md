@@ -30,7 +30,7 @@ passed **and** its independent evidence proves exactly-once behaviour.
 | network-recovery | Wi-Fi and mobile data off → on (`svc`; airplane mode took the emulator adb transport offline) | no progress offline, automatic resume, never shown as failed |
 | worker-restart-retry | two forced process kills + network flap | restarts reuse acknowledged parts |
 
-Every scenario additionally asserts: exactly one `source_uploads` row and one R2 object per video (Supabase +
+Every scenario additionally asserts: exactly one `source_uploads` row and one R2 object per video (the database +
 boto3 listing of `raw/<batch>/`, no open multipart uploads), part rows `1..N` once each, no acknowledged part
 `PUT` twice (device event log), pipeline start rejected (HTTP 409, no run created) while incomplete, and the
 batch accepted by `assert_upload_batch_ready` only when all files are verified with confirmed cleanup.

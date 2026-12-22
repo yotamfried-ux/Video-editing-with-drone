@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
 import { requireOperator } from '@/lib/operator-auth';
 import type { OperatorReelRow, OperatorReelsResponse } from '@/types/operator-contracts';
 
@@ -11,7 +11,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from('reels')
     .select('id, token, sport, athlete_desc, status, expires_at, recording_date')
     .order('created_at', { ascending: false });

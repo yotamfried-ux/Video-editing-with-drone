@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { authedFetch } from '@/shared/lib/authedFetch';
-import { supabase } from '@/shared/lib/supabase';
+import { sessionClient } from '@/shared/lib/session';
 
 interface Profile {
   id: string;
@@ -17,7 +17,7 @@ export function useProfile() {
     const load = async () => {
       const {
         data: { user },
-      } = await supabase.auth.getUser();
+      } = await sessionClient.auth.getUser();
       if (!user) {
         setLoading(false);
         return;
@@ -37,7 +37,7 @@ export function useProfile() {
   const updateName = async (name: string): Promise<boolean> => {
     const {
       data: { user },
-    } = await supabase.auth.getUser();
+    } = await sessionClient.auth.getUser();
     if (!user) return false;
     try {
       const res = await authedFetch<{ data: Profile | null }>('/api/me/profile', {

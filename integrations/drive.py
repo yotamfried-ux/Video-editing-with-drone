@@ -382,7 +382,7 @@ def upload_draft(draft_path: str, draft_name: str) -> str:
         logger.error("❌ Failed to upload draft %s: %s", draft_name, e)
         print(f"❌ Draft upload failed for '{draft_name}': {e}")
         try:
-            from integrations.supabase_uploader import write_pipeline_status
+            from integrations.reel_store import write_pipeline_status
             write_pipeline_status(
                 "uploading",
                 0.49,

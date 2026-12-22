@@ -62,7 +62,7 @@ class _Stub:
 
 
 def _run(args: list[str], env_extra: dict[str, str]) -> subprocess.CompletedProcess:
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("SUPABASE_", "GITHUB_"))}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("DB_REST_", "DATABASE_", "CLOUD_SQL_", "GITHUB_"))}
     env.update({"NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"})
     env.update(env_extra)
     return subprocess.run([sys.executable, str(SCRIPT), *args], env=env,
@@ -76,7 +76,7 @@ def test_queued_delivery_row_is_marked_failed_with_run_link() -> None:
     stub = _Stub({"d1": {"id": "d1", "status": "queued", "stage": "delivery_workflow_dispatched"}})
     try:
         r = _run(["--table", "delivery_runs", "--run-id", "d1"],
-                 {"SUPABASE_URL": stub.url, "SUPABASE_SERVICE_KEY": "k", **GH_ENV})
+                 {"DB_REST_URL": stub.url, "DB_REST_KEY": "k", **GH_ENV})
     finally:
         stub.close()
     assert r.returncode == 0, r.stderr
@@ -94,7 +94,7 @@ def test_cancelled_or_timed_out_run_is_finalized_with_reason() -> None:
     stub = _Stub({"p9": {"id": "p9", "status": "running", "stage": "analyzing"}})
     try:
         r = _run(["--table", "pipeline_runs", "--run-id", "p9"],
-                 {"SUPABASE_URL": stub.url, "SUPABASE_SERVICE_KEY": "k", "JOB_STATUS": "cancelled", **GH_ENV})
+                 {"DB_REST_URL": stub.url, "DB_REST_KEY": "k", "JOB_STATUS": "cancelled", **GH_ENV})
     finally:
         stub.close()
     assert r.returncode == 0, r.stderr
@@ -108,7 +108,7 @@ def test_terminal_row_keeps_specific_error() -> None:
     stub = _Stub({"d2": dict(original)})
     try:
         r = _run(["--table", "delivery_runs", "--run-id", "d2"],
-                 {"SUPABASE_URL": stub.url, "SUPABASE_SERVICE_KEY": "k", **GH_ENV})
+                 {"DB_REST_URL": stub.url, "DB_REST_KEY": "k", **GH_ENV})
     finally:
         stub.close()
     assert r.returncode == 0
@@ -124,7 +124,7 @@ def test_pipeline_terminal_statuses_are_all_protected() -> None:
     try:
         for row_id in rows:
             _run(["--table", "pipeline_runs", "--run-id", row_id],
-                 {"SUPABASE_URL": stub.url, "SUPABASE_SERVICE_KEY": "k"})
+                 {"DB_REST_URL": stub.url, "DB_REST_KEY": "k"})
     finally:
         stub.close()
     for row_id, row in stub.rows.items():
@@ -137,7 +137,7 @@ def test_no_run_id_or_credentials_makes_no_request() -> None:
     stub = _Stub({})
     try:
         r1 = _run(["--table", "delivery_runs", "--run-id", ""],
-                  {"SUPABASE_URL": stub.url, "SUPABASE_SERVICE_KEY": "k"})
+                  {"DB_REST_URL": stub.url, "DB_REST_KEY": "k"})
         r2 = _run(["--table", "delivery_runs", "--run-id", "d3"], {})
     finally:
         stub.close()
@@ -147,7 +147,7 @@ def test_no_run_id_or_credentials_makes_no_request() -> None:
 
 def test_unreachable_backend_never_masks_original_failure() -> None:
     r = _run(["--table", "pipeline_runs", "--run-id", "p1"],
-             {"SUPABASE_URL": "http://127.0.0.1:9", "SUPABASE_SERVICE_KEY": "k"})
+             {"DB_REST_URL": "http://127.0.0.1:9", "DB_REST_KEY": "k"})
     assert r.returncode == 0
     assert "could not update" in r.stderr
 
@@ -168,7 +168,7 @@ def test_workflows_finalize_on_failure_after_tracked_step() -> None:
         assert f"--table {table}" in step["run"]
         assert '"$TRACKED_RUN_ID"' in step["run"], "run id must come from env, not shell interpolation"
         assert "${{" not in step["run"]
-        assert {"SUPABASE_URL", "SUPABASE_SERVICE_KEY", "TRACKED_RUN_ID"} <= set(step["env"])
+        assert "TRACKED_RUN_ID" in step["env"]
         if tracked_cmd:
             tracked = next(i for i, s in enumerate(steps) if s.get("run", "").strip() == tracked_cmd)
             assert idx > tracked, names

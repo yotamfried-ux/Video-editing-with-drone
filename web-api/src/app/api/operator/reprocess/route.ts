@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
 import { requireOperator } from '@/lib/operator-auth';
 import { enforceRateLimit } from '@/lib/ratelimit';
 import { dispatchRef, isRunnerConfigured, pipelineJob, RUNNER_NOT_CONFIGURED, runnerUrl, startJob } from '@/lib/job-dispatch';
@@ -18,7 +18,7 @@ function mergeNotes(existing: string | null | undefined, submitted: string): str
 }
 
 async function findActiveQaTask(draftName: string) {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from('reprocess_requests')
     .select('id, draft_name, notes, status, attempt_count, max_attempts, last_pipeline_run_id')
     .eq('draft_name', draftName)
@@ -54,7 +54,7 @@ export async function GET(req: NextRequest) {
   const limit = Math.min(Math.max(parseInt(params.get('limit') ?? '20', 10) || 20, 1), 100);
   const offset = Math.max(parseInt(params.get('offset') ?? '0', 10) || 0, 0);
   const statuses = (params.get('status') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-  let query = supabaseAdmin
+  let query = dbClient
     .from('reprocess_requests')
     .select('id, draft_name, notes, status, origin, qa_defects, approval_blocked_reasons, attempt_count, max_attempts, last_pipeline_run_id, created_at, processed_at, repair_attempt_id, repair_output_sha256, repair_verdict', { count: 'exact' })
     .order('created_at', { ascending: false })
@@ -67,7 +67,7 @@ export async function GET(req: NextRequest) {
     page: { limit, offset, total: count ?? null },
   };
   if (params.get('summary') === '1') {
-    const { data: all, error: summaryError } = await supabaseAdmin
+    const { data: all, error: summaryError } = await dbClient
       .from('reprocess_requests').select('status, attempt_count').range(0, 9999);
     if (summaryError) return NextResponse.json({ error: summaryError.message }, { status: 500 });
     const byStatus: Record<string, number> = {};
@@ -111,7 +111,7 @@ export async function POST(req: NextRequest) {
   let existingTask: any = null;
 
   if (reprocessRequestId) {
-    const { data, error } = await supabaseAdmin
+    const { data, error } = await dbClient
       .from('reprocess_requests')
       .select('id, draft_name, notes, status, attempt_count, max_attempts, last_pipeline_run_id')
       .eq('id', reprocessRequestId)
@@ -124,7 +124,7 @@ export async function POST(req: NextRequest) {
   }
 
   if (!draftName && reelId) {
-    const { data: reel, error } = await supabaseAdmin
+    const { data: reel, error } = await dbClient
       .from('reels')
       .select('source_video')
       .eq('id', reelId)
@@ -160,7 +160,7 @@ export async function POST(req: NextRequest) {
   const currentAttempts = Number(existingTask?.attempt_count ?? 0);
   const maxAttempts = Number(existingTask?.max_attempts ?? 3);
   if (existingTask && currentAttempts >= maxAttempts) {
-    await supabaseAdmin
+    await dbClient
       .from('reprocess_requests')
       .update({ status: 'failed_max_attempts', processed_at: new Date().toISOString() })
       .eq('id', existingTask.id);
@@ -176,7 +176,7 @@ export async function POST(req: NextRequest) {
   let requestId = existingTask?.id as string | undefined;
   const notes = mergeNotes(existingTask?.notes, submittedNotes);
   if (existingTask) {
-    const { data: updated, error: updateError } = await supabaseAdmin
+    const { data: updated, error: updateError } = await dbClient
       .from('reprocess_requests')
       .update({
         status: 'pending',
@@ -196,7 +196,7 @@ export async function POST(req: NextRequest) {
     }
     requestId = updated.id;
   } else {
-    const { data: request, error: requestError } = await supabaseAdmin
+    const { data: request, error: requestError } = await dbClient
       .from('reprocess_requests')
       .insert({
         reel_id: reelId || null,
@@ -222,7 +222,7 @@ export async function POST(req: NextRequest) {
     requestId = request.id;
   }
 
-  const { data: run, error: runError } = await supabaseAdmin
+  const { data: run, error: runError } = await dbClient
     .from('pipeline_runs')
     .insert({
       source: 'reprocess',
@@ -249,7 +249,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  await supabaseAdmin
+  await dbClient
     .from('reprocess_requests')
     .update({ last_pipeline_run_id: run.id })
     .eq('id', requestId);
@@ -257,7 +257,7 @@ export async function POST(req: NextRequest) {
   const dispatched = await startJob(pipelineJob({ runId: run.id, ref: dispatchRef() }));
   if (!dispatched.ok) {
     const message = dispatched.error;
-    await supabaseAdmin
+    await dbClient
       .from('pipeline_runs')
       .update({ status: 'dispatch_failed', stage: 'dispatch_failed', error: message, finished_at: new Date().toISOString() })
       .eq('id', run.id);

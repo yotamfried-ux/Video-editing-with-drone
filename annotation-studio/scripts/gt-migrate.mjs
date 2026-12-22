@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Applies db/migrations/*.sql (and optionally db/roles.sql) to a PostgreSQL database. Explicit and manual:
 //   STUDIO_ADMIN_DB_URL=postgres://admin@host/db node scripts/gt-migrate.mjs [--schema ground_truth] [--roles] [--dry-run]
-// Refuses to run against a URL unless STUDIO_ADMIN_DB_URL is set (never reuses pipeline/Supabase env vars).
+// Refuses to run against a URL unless STUDIO_ADMIN_DB_URL is set (never reuses pipeline/database env vars).
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

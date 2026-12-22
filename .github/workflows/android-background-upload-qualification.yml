@@ -3,7 +3,7 @@ name: Android Background Upload Qualification
 # Real Android lifecycle qualification for durable background uploads. Each scenario runs on its own
 # emulator against the production multipart API with uniquely named bgq_ fixtures, perturbs the OS
 # (Home, screen off, process death, network loss, worker restart) and then proves with independent
-# Supabase + R2 evidence that every file verified exactly once, acknowledged parts were never resent,
+# database + R2 evidence that every file verified exactly once, acknowledged parts were never resent,
 # and the pipeline stayed gated until the whole batch verified. Fixtures of a passing scenario are
 # purged afterwards; failed batches are kept for diagnosis.
 #
@@ -14,6 +14,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  id-token: write  # Workload Identity sign-in to Google Cloud
 
 concurrency:
   group: android-background-upload-qualification
@@ -21,7 +22,7 @@ concurrency:
 
 env:
   APP_ID: com.sportreel.app
-  API_BASE: https://video-editing-with-drone.vercel.app
+  API_BASE: https://video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app
   MAESTRO_VERSION: '2.10.0'
   CI: '1'
   EXPO_NO_TELEMETRY: '1'
@@ -143,9 +144,11 @@ jobs:
         working-directory: mobile
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
-          EXPO_PUBLIC_SUPABASE_URL: https://bcndgmymnismbxvdeetc.supabase.co
-          EXPO_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_mwAM5lvgulv3sCtrHm-OkA_4wMCpNZJ
-          EXPO_PUBLIC_API_BASE_URL: https://video-editing-with-drone.vercel.app
+          EXPO_PUBLIC_FIREBASE_API_KEY: ${{ vars.EXPO_PUBLIC_FIREBASE_API_KEY }}
+          EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+          EXPO_PUBLIC_FIREBASE_PROJECT_ID: ${{ vars.EXPO_PUBLIC_FIREBASE_PROJECT_ID }}
+          EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL: ${{ vars.EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL }}
+          EXPO_PUBLIC_API_BASE_URL: https://video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app
         run: |
           npx expo prebuild --platform android --no-install
           cd android
@@ -194,6 +197,10 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/gcp-database
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOYER_SA }}
       - name: Download prepared APK
         uses: actions/download-artifact@v4
         with:
@@ -217,9 +224,11 @@ jobs:
       - name: Start isolated Metro
         working-directory: mobile
         env:
-          EXPO_PUBLIC_SUPABASE_URL: https://bcndgmymnismbxvdeetc.supabase.co
-          EXPO_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_mwAM5lvgulv3sCtrHm-OkA_4wMCpNZJ
-          EXPO_PUBLIC_API_BASE_URL: https://video-editing-with-drone.vercel.app
+          EXPO_PUBLIC_FIREBASE_API_KEY: ${{ vars.EXPO_PUBLIC_FIREBASE_API_KEY }}
+          EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+          EXPO_PUBLIC_FIREBASE_PROJECT_ID: ${{ vars.EXPO_PUBLIC_FIREBASE_PROJECT_ID }}
+          EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL: ${{ vars.EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL }}
+          EXPO_PUBLIC_API_BASE_URL: https://video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app
           EXPO_PUBLIC_UPL01_OPERATOR_BYPASS: '1'
         run: |
           nohup npx expo start --localhost --non-interactive > "$RUNNER_TEMP/metro.log" 2>&1 &
@@ -262,11 +271,9 @@ jobs:
           BGQ_FIXTURE_DIR: ${{ runner.temp }}/bgq-fixtures
           APK: ${{ runner.temp }}/sportreel-upl01.apk
           EVIDENCE_DIR: ${{ runner.temp }}/bgq-evidence-${{ matrix.scenario }}
-          SUPABASE_URL: https://bcndgmymnismbxvdeetc.supabase.co
           MAESTRO_CLI_NO_ANALYTICS: '1'
           OPERATOR_SECRET: ${{ secrets.PRODUCTION_OPERATOR_SECRET || secrets.OPERATOR_SECRET }}
           MAESTRO_OPERATOR_SECRET: ${{ secrets.PRODUCTION_OPERATOR_SECRET || secrets.OPERATOR_SECRET }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID || secrets.ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || secrets.SECRET_KEY_ID }}

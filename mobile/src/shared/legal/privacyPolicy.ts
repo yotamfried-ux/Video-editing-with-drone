@@ -36,7 +36,7 @@ Each Reel is linked to an athlete identifier: a random ID together with a text d
 
 4. DATA SHARING
 We do not sell your data. We share data only with service providers required to operate SportReel, such as:
-- Supabase — authentication, database, and application state
+- Google Cloud (Identity Platform, Cloud SQL, Cloud Run) — authentication, database, application state, and hosting
 - Cloudflare — video object storage or delivery
 - Stripe or another configured payment provider — payment processing
 - Expo — optional push notification delivery

@@ -1,5 +1,7 @@
 name: APP-02 Auth Email E2E
 
+# Real sign-up in the SportReel Identity Platform tenant: creates a new address, asks for the verification e-mail and
+# deletes the account again. Nothing here can sign in, because the address is never verified.
 on:
   workflow_dispatch:
 permissions:
@@ -10,42 +12,40 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Exercise real Supabase signup
+      - name: Exercise real sign-up and verification e-mail
         env:
-          SUPABASE_URL: https://bcndgmymnismbxvdeetc.supabase.co
-          SUPABASE_PUBLISHABLE_KEY: sb_publishable_mwAM5lvgulv3sCtrHm-OkA_4wMCpNZJ
-          APP02_EMAIL_BASE: yotam.fried@gmail.com
+          FIREBASE_API_KEY: ${{ vars.EXPO_PUBLIC_FIREBASE_API_KEY }}
+          FIREBASE_TENANT_ID: ${{ vars.EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL }}
+          APP02_EMAIL_BASE: ${{ secrets.APP02_EMAIL_BASE }}
         run: |
           set -euo pipefail
           python - <<'PY'
-          import json, os, secrets, string, urllib.request, urllib.error, time
-          base=os.environ["APP02_EMAIL_BASE"]
-          local,domain=base.split("@",1)
-          # Every run must use a never-before-seen address. Supabase deliberately
-          # obfuscates duplicate signup responses, so a fixed address can produce
-          # a convincing 200 without creating a new user or sending SMTP.
-          marker=f"app02.{int(time.time())}.{os.environ.get('GITHUB_RUN_ID','local')}"
-          email=f"{local}+{marker}@{domain}"
-          url=os.environ["SUPABASE_URL"].rstrip("/")+"/auth/v1/signup"
-          key=os.environ["SUPABASE_PUBLISHABLE_KEY"]
-          alphabet=string.ascii_letters+string.digits+"!@#%_-"
-          password="A9!"+''.join(secrets.choice(alphabet) for _ in range(29))
-          req=urllib.request.Request(url,data=json.dumps({"email":email,"password":password}).encode(),method="POST",headers={
-              "apikey":key,"Authorization":"Bearer "+key,"Content-Type":"application/json",
-          })
+          import json, os, secrets, time, urllib.error, urllib.request
+          missing = [n for n in ("FIREBASE_API_KEY", "FIREBASE_TENANT_ID", "APP02_EMAIL_BASE") if not os.environ[n]]
+          if missing: raise SystemExit("APP-02 is not configured: " + ", ".join(missing))
+          local, domain = os.environ["APP02_EMAIL_BASE"].split("@", 1)
+          email = f"{local}+app02.{int(time.time())}.{os.environ['GITHUB_RUN_ID']}@{domain}"
+          tenant = os.environ["FIREBASE_TENANT_ID"]
+
+          def call(action, body):
+              req = urllib.request.Request(
+                  f"https://identitytoolkit.googleapis.com/v1/accounts:{action}?key={os.environ['FIREBASE_API_KEY']}",
+                  data=json.dumps(body).encode(), method="POST", headers={"Content-Type": "application/json"})
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as r: return json.loads(r.read())
+              except urllib.error.HTTPError as e:
+                  raise SystemExit(f"APP-02 {action} failed: HTTP {e.code} {json.loads(e.read()).get('error', {}).get('message')}")
+
+          account = call("signUp", {"email": email, "password": "A9!" + secrets.token_urlsafe(24),
+                                    "tenantId": tenant, "returnSecureToken": True})
+          print(f"::add-mask::{account['idToken']}")
           try:
-              with urllib.request.urlopen(req,timeout=30) as r:
-                  status=r.status; payload=json.loads(r.read().decode() or "{}")
-          except urllib.error.HTTPError as e:
-              status=e.code; payload=json.loads(e.read().decode() or "{}")
-          safe={k:payload.get(k) for k in ("id","email","aud","role","confirmation_sent_at") if k in payload}
-          print("signup_http_status",status)
-          print("signup_response",json.dumps(safe,sort_keys=True))
-          print("app02_test_email",email)
-          if status not in (200,201): raise SystemExit("APP-02 signup failed: "+json.dumps(payload))
-          if payload.get("email") != email: raise SystemExit("APP-02 signup did not echo unique test address")
-          if not payload.get("id"): raise SystemExit("APP-02 signup missing user id")
-          if not payload.get("confirmation_sent_at"): raise SystemExit("APP-02 signup missing confirmation_sent_at")
-          if payload.get("email_confirmed_at"): raise SystemExit("APP-02 account unexpectedly already confirmed")
-          print("APP-02 SIGNUP TRIGGER PASS")
+              if not account.get("localId"): raise SystemExit("APP-02 sign-up returned no user id")
+              user = call("lookup", {"idToken": account["idToken"], "tenantId": tenant})["users"][0]
+              if user.get("emailVerified"): raise SystemExit("APP-02 account is unexpectedly verified already")
+              sent = call("sendOobCode", {"requestType": "VERIFY_EMAIL", "idToken": account["idToken"], "tenantId": tenant})
+              if sent.get("email") != email: raise SystemExit("APP-02 verification e-mail went to another address")
+          finally:
+              call("delete", {"idToken": account["idToken"], "tenantId": tenant})
+          print("APP-02 SIGN-UP AND VERIFICATION E-MAIL PASS")
           PY

@@ -1,6 +1,6 @@
--- Central, serverless-safe API rate limiting backed by Supabase.
+-- Central, serverless-safe API rate limiting backed by the database.
 -- This replaces reliance on a single external Redis endpoint while preserving
--- centralized enforcement across Vercel function instances.
+-- centralized enforcement across server instances.
 
 create table if not exists public.api_rate_limit_windows (
   limiter_key text not null,

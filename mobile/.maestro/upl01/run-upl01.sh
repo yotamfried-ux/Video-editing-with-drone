@@ -3,7 +3,7 @@
 # evidence); every operator interaction is a Maestro flow in this directory.
 #
 # Required env: APK, EVIDENCE_DIR, MAESTRO_OPERATOR_SECRET, OPERATOR_SECRET,
-# SUPABASE_SERVICE_ROLE_KEY, SUPABASE_URL, API_BASE, APP_ID.
+# DB_REST_KEY, DB_REST_URL, API_BASE, APP_ID.
 set -euo pipefail
 
 export MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true
@@ -13,7 +13,7 @@ REPO_ROOT="$(cd "$FLOWS/../../.." && pwd)"
 FIXTURE="$FLOWS/media/upl01-fixture.mp4"
 mkdir -p "$EVIDENCE_DIR"
 
-for var in APK EVIDENCE_DIR MAESTRO_OPERATOR_SECRET OPERATOR_SECRET SUPABASE_SERVICE_ROLE_KEY SUPABASE_URL API_BASE APP_ID; do
+for var in APK EVIDENCE_DIR MAESTRO_OPERATOR_SECRET OPERATOR_SECRET DB_REST_KEY DB_REST_URL API_BASE APP_ID; do
   test -n "${!var:-}" || { echo "UPL-01 harness: required env $var is empty" >&2; exit 2; }
 done
 test -s "$FIXTURE" || { echo "UPL-01 harness: missing fixture $FIXTURE" >&2; exit 2; }
@@ -35,7 +35,7 @@ scrub_secrets() {
   python3 - "$EVIDENCE_DIR" <<'PY'
 import os, pathlib, sys
 root = pathlib.Path(sys.argv[1])
-secrets = [os.environ[k].encode() for k in ("OPERATOR_SECRET", "MAESTRO_OPERATOR_SECRET", "SUPABASE_SERVICE_ROLE_KEY") if os.environ.get(k)]
+secrets = [os.environ[k].encode() for k in ("OPERATOR_SECRET", "MAESTRO_OPERATOR_SECRET", "DB_REST_KEY") if os.environ.get(k)]
 leaks = []
 for path in root.rglob("*"):
     if not path.is_file():
@@ -103,5 +103,5 @@ python3 "$REPO_ROOT/scripts/upl01_backend_evidence.py" \
   --fixture "$FIXTURE" \
   --since "$WINDOW_START" \
   --api-base "$API_BASE" \
-  --supabase-url "$SUPABASE_URL" \
+  --db-rest-url "$DB_REST_URL" \
   --evidence "$EVIDENCE_DIR/backend-evidence.json"

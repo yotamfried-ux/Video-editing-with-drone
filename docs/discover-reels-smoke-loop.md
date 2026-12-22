@@ -26,16 +26,16 @@ This does not cover:
 
 ## Migration verification
 
-Run `supabase/diagnostics/reel_expiry_default_check.sql` after applying migrations.
+Run `database/diagnostics/reel_expiry_default_check.sql` after applying migrations.
 
 Expected result: `public.reels.expires_at` has a default equivalent to `now() + interval '7 days'`.
 
-Run `supabase/diagnostics/backfill_reel_expiry.sql` before applying the migration if you need to preview active rows that will be repaired.
+Run `database/diagnostics/backfill_reel_expiry.sql` before applying the migration if you need to preview active rows that will be repaired.
 
 ## Smoke procedure
 
 1. Apply migrations.
-2. Run `supabase/diagnostics/discover_smoke_test.sql` in Supabase SQL Editor.
+2. Run `database/diagnostics/discover_smoke_test.sql` in database SQL Editor.
 3. Copy the returned `token`.
 4. Call `GET /api/sessions?sport=stripe_test` and confirm the smoke reel appears.
 5. Call `GET /api/operator/discover-diagnostics` with `x-operator-secret` and confirm:

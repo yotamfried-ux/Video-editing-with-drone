@@ -30,7 +30,7 @@ const CRASH_HANDLER = `
         val report = stackTrace.trim() + "\\nthread=" + thread.name + "\\napk_version=" + vCode
         val sender = Thread {
           try {
-            val url = java.net.URL("https://video-editing-with-drone.vercel.app/api/crash")
+            val url = java.net.URL("https://video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app/api/crash")
             val conn = url.openConnection() as java.net.HttpURLConnection
             conn.requestMethod = "POST"
             conn.doOutput = true

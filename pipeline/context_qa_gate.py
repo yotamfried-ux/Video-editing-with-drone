@@ -463,7 +463,7 @@ def _patch_orchestrator(orchestrator: Any) -> None:
             if ok:
                 orchestrator._save_reel_metadata(name, activity, events, src_q)
                 try:
-                    from integrations.supabase_uploader import write_pipeline_status
+                    from integrations.reel_store import write_pipeline_status
                     write_pipeline_status("uploading", 0.50 + 0.40 * (idx / total), uploaded=idx, total=total, reel_name=name)
                 except Exception:
                     pass

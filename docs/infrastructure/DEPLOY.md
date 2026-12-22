@@ -1,0 +1,53 @@
+# Deployment to Google Cloud
+
+`.github/workflows/deploy.yml` releases every merge to `main` (documentation-only merges excepted). It can also be started by hand from the Actions tab.
+
+| Step | What happens | If it fails |
+|---|---|---|
+| preflight | Configuration present, commit is the head of `main`, not already live | Nothing was changed |
+| verify | App and API type checks and tests, database tests on a fresh PostgreSQL, operator access test | Nothing was changed |
+| build | Web image (`web-api/Dockerfile`, includes the app's web build) and pipeline image (`Dockerfile.pipeline`) | Nothing was changed |
+| migrations | `scripts/apply_upload_release_migrations.py --since 20261218`, recorded in `public.sportreel_release_migrations` | The failed file is rolled back |
+| pipeline job | New image, one task, no automatic retry, then a `smoke` execution (no footage, no paid API) | The previous image is restored |
+| web service | New revision without traffic, `scripts/live_check.py` against it, then all traffic | Users stay on, or return to, the previous revision |
+| live tests | `scripts/live_check.py` and `scripts/live_browser_check.cjs` against the public address | The run is marked failed |
+
+Migrations are not undone by a rollback, so a migration must keep the previous version working. The one exception is `20261222010000_pricing_agorot.sql`: it changes prices from shekels to agorot, and between that step and the traffic switch the previous version shows them wrongly. Expect this once, for a few minutes, on the first release.
+
+## One-time setup
+
+No key is stored in GitHub: the workflow signs in with Workload Identity Federation.
+
+1. **Provider.** A workload identity pool and an OIDC provider for `https://token.actions.githubusercontent.com`. Attribute condition: `assertion.repository == 'yotamfried-ux/Video-editing-with-drone' && assertion.ref == 'refs/heads/main'`.
+2. **Deployer service account** in `sportreel-test-lab`, with `roles/iam.workloadIdentityUser` for that repository's principal set, and:
+   - `roles/run.developer` on the project;
+   - `roles/iam.serviceAccountUser` on the service accounts that the web service and the pipeline job run as;
+   - `roles/artifactregistry.writer` on the `cloud-run-source-deploy` repository;
+   - `roles/secretmanager.secretAccessor` on `sportreel-database-url`;
+   - `roles/cloudsql.client` on the project `d2r-management`.
+3. **Web service account:** `roles/run.developer` on the job `sportreel-pipeline-runner`, so that the operator app can start it with per-run settings.
+4. **GitHub secrets:** `GCP_WIF_PROVIDER` (full provider resource name), `GCP_DEPLOYER_SA` (e-mail), `PRODUCTION_OPERATOR_SECRET` (for the read-only operator checks).
+5. **GitHub variables** (public values, from the Firebase console's web app configuration): `EXPO_PUBLIC_FIREBASE_API_KEY`, `EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN`, `EXPO_PUBLIC_FIREBASE_PROJECT_ID`, `EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL`.
+6. **GitHub environment** `production`. Add a required reviewer if releases should wait for approval.
+
+Optional variables, with their defaults in the workflow: `GCP_PROJECT`, `GCP_REGION`, `CLOUD_RUN_SERVICE`, `PIPELINE_JOB`, `PIPELINE_TIMEOUT`, `PUBLIC_URL`, `ARTIFACT_REGISTRY`. After the domain cutover set `PUBLIC_URL` to the public domain.
+
+Other workflows that reach the database use the same sign-in through `.github/actions/gcp-database`. The provider accepts `main` only, so those workflows run from `main` only.
+
+## Check a deployed address
+
+```bash
+python3 scripts/live_check.py https://<host>
+node scripts/live_browser_check.cjs https://<host> ./screens
+```
+
+Both only read. With `OPERATOR_SECRET` set, the first one also reads the operator screens' data.
+
+## Manual rollback
+
+```bash
+gcloud run services update-traffic video-editing-with-drone-staging \
+  --project=sportreel-test-lab --region=us-central1 --to-revisions=<previous-revision>=100
+```
+
+The previous revision's name is in the summary of every release run.

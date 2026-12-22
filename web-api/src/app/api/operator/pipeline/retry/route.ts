@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireOperator } from '@/lib/operator-auth';
 import { enforceRateLimit } from '@/lib/ratelimit';
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
 import { dispatchRef, isRunnerConfigured, pipelineJob, RUNNER_NOT_CONFIGURED, runnerUrl, startJob } from '@/lib/job-dispatch';
 import { activeRunConflict } from '@/lib/pipeline-dispatch';
 import { safeBatchId } from '@/lib/r2-storage';
@@ -21,8 +21,8 @@ export async function POST(req: NextRequest) {
   }
 
   const [{ data: run, error: runError }, { data: batch, error: batchError }] = await Promise.all([
-    supabaseAdmin.from('pipeline_runs').select('id,status,input_files,meta').eq('id', pipelineRunId).single(),
-    supabaseAdmin.from('upload_batches').select('batch_id,state,pipeline_run_id,expected_file_count,input_manifest').eq('batch_id', batchId).single(),
+    dbClient.from('pipeline_runs').select('id,status,input_files,meta').eq('id', pipelineRunId).single(),
+    dbClient.from('upload_batches').select('batch_id,state,pipeline_run_id,expected_file_count,input_manifest').eq('batch_id', batchId).single(),
   ]);
   if (runError || !run) return NextResponse.json({ error: 'Pipeline run not found' }, { status: 404 });
   if (batchError || !batch) return NextResponse.json({ error: 'Upload batch not found' }, { status: 404 });
@@ -47,7 +47,7 @@ export async function POST(req: NextRequest) {
   if (conflict) return conflict;
 
   // Claim the failed run before dispatch. Only one concurrent request can win.
-  const { data: claimed, error: claimError } = await supabaseAdmin
+  const { data: claimed, error: claimError } = await dbClient
     .from('pipeline_runs')
     .update({
       status: 'queued',
@@ -82,7 +82,7 @@ export async function POST(req: NextRequest) {
   }
 
   if (dispatchError) {
-    const { error: rollbackError } = await supabaseAdmin.from('pipeline_runs')
+    const { error: rollbackError } = await dbClient.from('pipeline_runs')
       .update({ status: 'failed', stage: 'retry_dispatch_failed', error: dispatchError })
       .eq('id', pipelineRunId).eq('status', 'queued').eq('stage', 'dispatching_retry');
     if (rollbackError) {

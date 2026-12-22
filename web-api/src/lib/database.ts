@@ -1,5 +1,5 @@
 /**
- * Cloud SQL PostgreSQL (pg) data layer replacing the removed @supabase/supabase-js client.
+ * Cloud SQL PostgreSQL (pg) data layer behind a PostgREST-style client interface.
  * Reads DATABASE_URL (or CLOUD_SQL_DATABASE_URL), supporting Cloud SQL Unix sockets (/cloudsql/...).
  * Auth is handled by Firebase Identity Platform (`src/lib/firebase-auth.ts`).
  * Media storage is handled by Cloudflare R2 (`src/lib/r2-storage.ts`).
@@ -47,7 +47,7 @@ export interface DbQueryBuilder<T = any[]> extends PromiseLike<DbResult<T>> {
   returns: <R = any>() => DbQueryBuilder<R>;
 }
 
-export interface SupabaseClient {
+export interface DatabaseClient {
   from: (relation: string) => DbQueryBuilder<any[]>;
   rpc: (fn: string, params?: Record<string, any>) => DbQueryBuilder<any>;
 }
@@ -624,7 +624,7 @@ class PgRpcQueryBuilder<T = any> implements DbQueryBuilder<T> {
   }
 }
 
-export const supabaseAdmin: SupabaseClient = {
+export const dbClient: DatabaseClient = {
   from: (relation: string) => new PgTableQueryBuilder(relation),
   rpc: (fn: string, params?: Record<string, any>) => new PgRpcQueryBuilder(fn, params ?? {}),
 };

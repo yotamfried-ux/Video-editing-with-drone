@@ -1,10 +1,10 @@
 -- Idempotent. Completes 20261218000000_sportreel_app_users.sql: every user-owned link must reference
--- public.app_users, and none may still reference the retired Supabase auth.users.
+-- public.app_users, and none may still reference the retired auth.users.
 --   * purchases.user_id        -> SET NULL (financial record is kept, the person is detached)
 --   * athlete_follows.user_id  -> CASCADE  (a deleted account must stop being notified)
 --   * the other four keep the behaviour the earlier migration defined, also when it found an old
 --     constraint with the same name and therefore skipped them.
--- Constraints are NOT VALID so legacy Supabase user ids already stored in these tables do not block the
+-- Constraints are NOT VALID so legacy user ids already stored in these tables do not block the
 -- migration; new and changed rows are checked immediately.
 
 DO $$

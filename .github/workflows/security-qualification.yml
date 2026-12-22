@@ -228,7 +228,7 @@ jobs:
       - name: Passive/baseline DAST against authorized SportReel deployment
         uses: zaproxy/action-baseline@v0.15.0
         with:
-          target: 'https://video-editing-with-drone.vercel.app'
+          target: 'https://video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app'
           allow_issue_writing: false
           fail_action: false
           artifact_name: zap-security-qualification

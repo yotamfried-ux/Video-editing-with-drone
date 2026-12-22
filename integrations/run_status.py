@@ -31,9 +31,9 @@ def mark_run_strict(**fields: Any) -> None:
     run_id = get_run_id()
     if not run_id or not fields:
         return
-    from integrations.supabase_uploader import _supabase
+    from integrations.reel_store import _db
 
-    client = _supabase()
+    client = _db()
     update = _normalized_run_fields(fields)
     if isinstance(update.get("meta"), dict):
         # Merge rather than replace so request metadata written at dispatch time
@@ -107,7 +107,7 @@ def mark_terminal_run_strict(
     **meta: Any,
 ) -> None:
     """Persist both operator and run-scoped terminal state without swallowing errors."""
-    from integrations.supabase_uploader import _supabase
+    from integrations.reel_store import _db
 
     global_stage, global_progress, global_meta, run_fields = _terminal_payload(
         status=status,
@@ -116,7 +116,7 @@ def mark_terminal_run_strict(
         error=error,
         meta=meta,
     )
-    _supabase().table("pipeline_status").upsert({
+    _db().table("pipeline_status").upsert({
         "id": 1,
         "stage": global_stage,
         "progress": global_progress,
@@ -147,7 +147,7 @@ def mark_terminal_run(
         meta=meta,
     )
     try:
-        from integrations.supabase_uploader import write_pipeline_status
+        from integrations.reel_store import write_pipeline_status
 
         write_pipeline_status(global_stage, global_progress, **global_meta)
     except Exception:
@@ -157,9 +157,9 @@ def mark_terminal_run(
 
 def read_terminal_state() -> dict[str, Any]:
     """Read back run-scoped and operator terminal state for convergence checks."""
-    from integrations.supabase_uploader import _supabase
+    from integrations.reel_store import _db
 
-    client = _supabase()
+    client = _db()
     run_row: dict[str, Any] | None = None
     run_id = get_run_id()
     if run_id:

@@ -1,5 +1,5 @@
 -- Idempotent migration: SportReel Firebase Identity Platform app_users + FK restoration
--- Replaces retired Supabase auth.users references with public.app_users(id).
+-- Replaces the retired auth.users references with public.app_users(id).
 
 CREATE TABLE IF NOT EXISTS public.app_users (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -12,7 +12,7 @@ export PGHOST="${PGHOST:-127.0.0.1}" PGUSER="${PGUSER:-postgres}" PGOPTIONS="-c 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 
 psql -q -d postgres -c "DROP DATABASE IF EXISTS \"$DB\"" -c "CREATE DATABASE \"$DB\""
-# What the migrations expect from their original Supabase host.
+# What the migrations expect from their original host.
 psql -q -v ON_ERROR_STOP=1 -d "$DB" <<'SQL'
 DO $$
 DECLARE r text;
@@ -31,11 +31,11 @@ CREATE TABLE storage.objects (id uuid DEFAULT gen_random_uuid(), bucket_id text,
 CREATE SCHEMA extensions;
 SQL
 
-cd "$ROOT/supabase/migrations"
+cd "$ROOT/database/migrations"
 # File dates do not fully encode dependencies: the core schema and the uploads table come first.
 FIRST="20260612_create_core_schema.sql"
 LATE="20260723_single_put_size_evidence.sql"
-# Hosted-Supabase / Ground Truth hardening that has nothing to act on in this database.
+# Hosted-platform / Ground Truth hardening that has nothing to act on in this database.
 SKIP="20260925_security_advisor_hardening.sql 20261114_security_hardening.sql"
 APPLIED_LATE=0
 apply() { psql -q -1 -v ON_ERROR_STOP=1 -d "$DB" -f "$1" >/dev/null || { echo "Migration failed: $1" >&2; exit 1; }; }

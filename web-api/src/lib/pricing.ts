@@ -1,4 +1,4 @@
-import { supabaseAdmin } from './supabase-admin';
+import { dbClient } from './database';
 
 /** Lowest amount (agorot) the payment page accepts: Stripe's minimum charge for ILS. */
 export const MIN_PRICE_AGOROT = 200;
@@ -8,7 +8,7 @@ export class PriceNotConfiguredError extends Error {}
 /** Price in agorot for a sport, or the 'default' row. The one place the shown and the charged price come from. */
 export async function priceForSport(sport: string | null): Promise<number> {
   const normalized = (sport || 'default').toLowerCase();
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from('pricing')
     .select('sport, price_ils')
     .in('sport', [normalized, 'default'])

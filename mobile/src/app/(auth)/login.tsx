@@ -11,7 +11,7 @@ import { Button } from '@/shared/components/Button';
 import { Spacer } from '@/shared/components/Spacer';
 import { FormField } from '@/shared/components/FormField';
 import { authedFetch } from '@/shared/lib/authedFetch';
-import { supabase } from '@/shared/lib/supabase';
+import { sessionClient } from '@/shared/lib/session';
 import { Colors, Spacing } from '@/shared/constants/theme';
 
 export default function LoginScreen() {
@@ -26,7 +26,7 @@ export default function LoginScreen() {
     setLoading(true);
     setError(null);
     setNotice(null);
-    const { data, error: e } = await supabase.auth.signInWithPassword({
+    const { data, error: e } = await sessionClient.auth.signInWithPassword({
       email: email.trim(),
       password,
     });
@@ -60,7 +60,7 @@ export default function LoginScreen() {
       setError('Enter your email above, then press "Forgot password?" again.');
       return;
     }
-    const { error: e } = await supabase.auth.resetPasswordForEmail(email.trim());
+    const { error: e } = await sessionClient.auth.resetPasswordForEmail(email.trim());
     // The same answer for an unknown address: this screen must not reveal who has an account.
     if (e && e.code !== 'auth/user-not-found') setError(e.message);
     else setNotice('If there is an account with this email, a reset link is on its way.');

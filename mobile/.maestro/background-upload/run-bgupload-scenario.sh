@@ -4,7 +4,7 @@
 # Maestro drives the real UI (operator secret, SAF folder picker, select-all, upload, UI assertions).
 # adb performs the OS-level perturbations (Home, screen off, process kill, Wi-Fi and mobile data off/on) and reads the
 # app's durable native ledger via run-as. scripts/background_upload_evidence.py independently verifies
-# Supabase rows, part rows and R2 objects, and the verified-batch gate. Every failure is classified as
+# Database rows, part rows and R2 objects, and the verified-batch gate. Every failure is classified as
 # product / backend / android-emulator-infra / harness (UI automation) in failure-class.txt.
 set -uo pipefail
 export MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true
@@ -46,7 +46,7 @@ fail() {
   exit 1
 }
 
-for v in APK EVIDENCE_DIR SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY OPERATOR_SECRET MAESTRO_OPERATOR_SECRET API_BASE; do
+for v in APK EVIDENCE_DIR DB_REST_URL DB_REST_KEY OPERATOR_SECRET MAESTRO_OPERATOR_SECRET API_BASE; do
   test -n "${!v:-}" || { echo "missing env $v" >&2; exit 2; }
 done
 
@@ -167,7 +167,7 @@ finish() {
   python3 - "$E" "$SCENARIO" "$code" "${PHASE}" <<'PY'
 import json, os, pathlib, sys
 root = pathlib.Path(sys.argv[1]); scenario, code, phase = sys.argv[2], int(sys.argv[3]), sys.argv[4]
-secrets = [os.environ[k].encode() for k in ("OPERATOR_SECRET", "MAESTRO_OPERATOR_SECRET", "SUPABASE_SERVICE_ROLE_KEY", "R2_SECRET_ACCESS_KEY", "R2_ACCESS_KEY_ID") if os.environ.get(k)]
+secrets = [os.environ[k].encode() for k in ("OPERATOR_SECRET", "MAESTRO_OPERATOR_SECRET", "DB_REST_KEY", "R2_SECRET_ACCESS_KEY", "R2_ACCESS_KEY_ID") if os.environ.get(k)]
 for p in root.rglob("*"):
     if p.is_file():
         d = p.read_bytes(); c = d

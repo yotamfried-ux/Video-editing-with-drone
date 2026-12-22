@@ -294,8 +294,8 @@ export type StorageCleanInventory = {
   r2_non_video_objects: number;
   r2_unscoped_video_objects: number;
   r2_incomplete_multipart: number;
-  supabase_reels_videos: number;
-  supabase_reels_non_video: number;
+  stored_reels_videos: number;
+  stored_reels_non_video: number;
   protected_bucket_counts: Record<string, number>;
   total_removable: number;
 };

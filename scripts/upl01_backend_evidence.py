@@ -94,36 +94,36 @@ def check_isolated_batch(
     return []
 
 
-def fetch_batch(supabase_url: str, service_key: str, batch_id: str) -> list[dict[str, Any]]:
+def fetch_batch(db_rest_url: str, service_key: str, batch_id: str) -> list[dict[str, Any]]:
     query = urllib.parse.urlencode({"select": "batch_id,state,created_at,expected_file_count", "batch_id": f"eq.{batch_id}"})
     status, body = _request(
-        f"{supabase_url.rstrip('/')}/rest/v1/upload_batches?{query}",
+        f"{db_rest_url.rstrip('/')}/rest/v1/upload_batches?{query}",
         headers={"apikey": service_key, "Authorization": f"Bearer {service_key}"},
     )
     if status != 200 or not isinstance(body, list):
-        raise RuntimeError(f"Supabase upload_batches read failed with HTTP {status}")
+        raise RuntimeError(f"database upload_batches read failed with HTTP {status}")
     return body
 
 
-def cancel_ci_batch(supabase_url: str, service_key: str, batch_id: str, *, since_iso: str) -> bool:
+def cancel_ci_batch(db_rest_url: str, service_key: str, batch_id: str, *, since_iso: str) -> bool:
     """Cancel ONLY the CI batch this run created, so it never lingers as a restorable ready batch.
 
     Refuses unless the batch was created after the run started and every source row in it
     was created after the run started too. Production batches can never match.
     """
     headers = {"apikey": service_key, "Authorization": f"Bearer {service_key}"}
-    batches = fetch_batch(supabase_url, service_key, batch_id)
+    batches = fetch_batch(db_rest_url, service_key, batch_id)
     if len(batches) != 1 or str(batches[0].get("created_at") or "") < since_iso:
         return False
     status, rows = _request(
-        f"{supabase_url.rstrip('/')}/rest/v1/source_uploads?"
+        f"{db_rest_url.rstrip('/')}/rest/v1/source_uploads?"
         + urllib.parse.urlencode({"select": "id,created_at", "batch_id": f"eq.{batch_id}"}),
         headers=headers,
     )
     if status != 200 or not isinstance(rows, list) or not rows or any(str(r.get("created_at") or "") < since_iso for r in rows):
         return False
     request = urllib.request.Request(
-        f"{supabase_url.rstrip('/')}/rest/v1/upload_batches?"
+        f"{db_rest_url.rstrip('/')}/rest/v1/upload_batches?"
         + urllib.parse.urlencode({"batch_id": f"eq.{batch_id}", "created_at": f"gte.{since_iso}", "state": "in.(collecting,uploading,ready)"}),
         data=json.dumps({"state": "cancelled"}).encode(),
         headers={**headers, "Content-Type": "application/json", "Prefer": "return=minimal"},
@@ -166,7 +166,7 @@ def _request(url: str, *, headers: dict[str, str], data: bytes | None = None) ->
             return error.code, {"error": raw[:300].decode("utf-8", "replace")}
 
 
-def fetch_rows(supabase_url: str, service_key: str, *, fixture_bytes: int, since_iso: str) -> list[dict[str, Any]]:
+def fetch_rows(db_rest_url: str, service_key: str, *, fixture_bytes: int, since_iso: str) -> list[dict[str, Any]]:
     query = urllib.parse.urlencode(
         {
             "select": ROW_COLUMNS,
@@ -177,11 +177,11 @@ def fetch_rows(supabase_url: str, service_key: str, *, fixture_bytes: int, since
         }
     )
     status, body = _request(
-        f"{supabase_url.rstrip('/')}/rest/v1/source_uploads?{query}",
+        f"{db_rest_url.rstrip('/')}/rest/v1/source_uploads?{query}",
         headers={"apikey": service_key, "Authorization": f"Bearer {service_key}"},
     )
     if status != 200 or not isinstance(body, list):
-        raise RuntimeError(f"Supabase source_uploads read failed with HTTP {status}")
+        raise RuntimeError(f"database source_uploads read failed with HTTP {status}")
     return body
 
 
@@ -190,7 +190,7 @@ def main() -> int:
     parser.add_argument("--fixture", required=True, help="path to the exact MP4 seeded into the emulator")
     parser.add_argument("--since", required=True, help="ISO-8601 UTC timestamp taken before the first flow")
     parser.add_argument("--api-base", required=True)
-    parser.add_argument("--supabase-url", required=True)
+    parser.add_argument("--db-rest-url", required=True)
     parser.add_argument("--evidence", required=True, help="output JSON path (no secrets)")
     parser.add_argument(
         "--expect",
@@ -200,12 +200,12 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    service_key = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
+    service_key = os.environ["DB_REST_KEY"]
     operator_secret = os.environ.get("OPERATOR_SECRET")
     filename = os.path.basename(args.fixture)
     fixture_bytes = os.path.getsize(args.fixture)
 
-    rows = fetch_rows(args.supabase_url, service_key, fixture_bytes=fixture_bytes, since_iso=args.since)
+    rows = fetch_rows(args.db_rest_url, service_key, fixture_bytes=fixture_bytes, since_iso=args.since)
     row = rows[0] if len(rows) == 1 else {}
     verify_status, verify_body = None, None
 
@@ -218,7 +218,7 @@ def main() -> int:
                 errors.append("OPERATOR_SECRET is required for verified-upload backend verification")
             else:
                 errors += check_isolated_batch(
-                    row, fetch_batch(args.supabase_url, service_key, row["batch_id"]), run_started_at=args.since
+                    row, fetch_batch(args.db_rest_url, service_key, row["batch_id"]), run_started_at=args.since
                 )
                 verify_status, verify_body = _request(
                     f"{args.api_base.rstrip('/')}/api/operator/upload/verify",
@@ -229,7 +229,7 @@ def main() -> int:
 
     ci_batch_cancelled = False
     if args.expect == "verified-upload" and row.get("batch_id") and not errors:
-        ci_batch_cancelled = cancel_ci_batch(args.supabase_url, service_key, row["batch_id"], since_iso=args.since)
+        ci_batch_cancelled = cancel_ci_batch(args.db_rest_url, service_key, row["batch_id"], since_iso=args.since)
 
     evidence = {
         "ci_batch_cancelled": ci_batch_cancelled,

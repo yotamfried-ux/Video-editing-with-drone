@@ -1,4 +1,4 @@
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
 
 /**
  * Persistent athletes (non-biometric). The pipeline links reels of one athlete inside one session. Across
@@ -71,20 +71,20 @@ export function suggestMerges(athletes: AthleteSummary[]): MergeSuggestion[] {
  * claim: a pair that was already notified conflicts and is skipped. Push failures are swallowed.
  */
 export async function notifyFollowers(athleteId: string, reelId: string): Promise<number> {
-  const { data: follows } = await supabaseAdmin
+  const { data: follows } = await dbClient
     .from('athlete_follows')
     .select('id,user_id')
     .eq('athlete_id', athleteId);
   if (!follows?.length) return 0;
-  const { data: reel } = await supabaseAdmin.from('reels').select('token').eq('id', reelId).maybeSingle();
+  const { data: reel } = await dbClient.from('reels').select('token').eq('id', reelId).maybeSingle();
   let notified = 0;
   for (const follow of follows) {
-    const { error } = await supabaseAdmin
+    const { error } = await dbClient
       .from('athlete_follow_notifications')
       .insert({ follow_id: follow.id, reel_id: reelId });
     if (error) continue;
     notified += 1;
-    const { data: pushTokens } = await supabaseAdmin
+    const { data: pushTokens } = await dbClient
       .from('push_tokens')
       .select('token')
       .eq('user_id', follow.user_id);

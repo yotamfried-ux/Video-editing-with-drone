@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Ratelimit } from '@upstash/ratelimit';
 import { Redis } from '@upstash/redis';
-import { getDatabaseUrl, supabaseAdmin } from '@/lib/supabase-admin';
+import { getDatabaseUrl, dbClient } from '@/lib/database';
 
 /**
  * Centralized rate limiting for the web-api.
@@ -50,7 +50,7 @@ async function enforceViaDatabase(
   limit: number,
   windowSec: number,
 ): Promise<boolean> {
-  const { data, error } = await supabaseAdmin.rpc('consume_api_rate_limit', {
+  const { data, error } = await dbClient.rpc('consume_api_rate_limit', {
     p_key: key,
     p_limit: limit,
     p_window_seconds: windowSec,

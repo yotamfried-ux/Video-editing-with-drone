@@ -32,7 +32,7 @@ scrub_secrets() {
   python3 - "$EVIDENCE_DIR" <<'PY'
 import os, pathlib, sys
 root = pathlib.Path(sys.argv[1])
-secrets = [os.environ[k].encode() for k in ("OPERATOR_SECRET", "MAESTRO_OPERATOR_SECRET", "SUPABASE_SERVICE_KEY",
+secrets = [os.environ[k].encode() for k in ("OPERATOR_SECRET", "MAESTRO_OPERATOR_SECRET", "DB_REST_KEY",
            "R2_SECRET_ACCESS_KEY", "R2_ACCESS_KEY_ID") if os.environ.get(k)]
 leaks = 0
 for p in root.rglob("*"):

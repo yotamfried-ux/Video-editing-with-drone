@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "project_name": "Video-editing-with-drone (SportReel / SportReel Studio)",
   "repository": "yotamfried-ux/Video-editing-with-drone",
-  "last_verified": "2026-12-11",
+  "last_verified": "2026-12-22",
   "classification": "MIGRATED",
   "gcp_project_ids": [
     "sportreel-test-lab",
@@ -46,6 +46,12 @@
       ]
     },
     {
+      "layer": "Sign-in",
+      "name": "Firebase Identity Platform",
+      "resource": "FIREBASE_PROJECT_ID, FIREBASE_TENANT_ID_SPORTREEL",
+      "status": "ACTIVE"
+    },
+    {
       "layer": "Payments / Email / AI",
       "name": "Stripe + Resend + Gemini API",
       "resource": "STRIPE_*, RESEND_*, GEMINI_API_KEY",
@@ -56,28 +62,6 @@
       "name": "Google Secret Manager",
       "resource": "24 secrets in sportreel-test-lab",
       "status": "ACTIVE"
-    }
-  ],
-  "retired_providers": [
-    {
-      "name": "Render",
-      "status": "RETIRED",
-      "note": "Replaced by Cloud Run in sportreel-test-lab."
-    },
-    {
-      "name": "Supabase",
-      "status": "RETIRED",
-      "note": "sportreel Supabase DB migrated to Cloud SQL sportreel_db (27/27 tables)."
-    },
-    {
-      "name": "Vercel",
-      "status": "RETIRED",
-      "note": "Replaced by Cloud Run."
-    },
-    {
-      "name": "Upstash Redis",
-      "status": "RETIRED",
-      "note": "Deleted on Upstash."
     }
   ],
   "required_env_vars": [
@@ -93,7 +77,9 @@
     "STRIPE_WEBHOOK_SECRET",
     "RESEND_API_KEY",
     "GEMINI_API_KEY",
-    "CLOUD_RUN_PIPELINE_JOB"
+    "CLOUD_RUN_PIPELINE_JOB",
+    "FIREBASE_PROJECT_ID",
+    "FIREBASE_TENANT_ID_SPORTREEL"
   ],
   "evidence": [
     "gcloud run services list --project=sportreel-test-lab",
@@ -102,6 +88,17 @@
   ],
   "unresolved_questions": [
     "Provision/verify production Cloudflare R2 bucket before domain cutover (studio.d2ryf.com / sportreel.d2ryf.com).",
-    "Verify that the live pipeline job uses `--max-retries=0`, a sufficient task timeout and an image built from the current code, and that the web service has `CLOUD_RUN_PIPELINE_JOB` and permission to run it."
-  ]
+    "Verify that the live pipeline job uses `--max-retries=0`, a sufficient task timeout and an image built from the current code, and that the web service has `CLOUD_RUN_PIPELINE_JOB` and permission to run it.",
+    "The release workflow needs its one-time setup (docs/infrastructure/DEPLOY.md) and has never run."
+  ],
+  "provider_policy": "Only active_providers are in use. Do not initialize any other provider based on historical documentation.",
+  "deployment": {
+    "workflow": ".github/workflows/deploy.yml",
+    "trigger": "push to main, workflow_dispatch",
+    "setup": "docs/infrastructure/DEPLOY.md",
+    "web_image": "web-api/Dockerfile",
+    "pipeline_image": "Dockerfile.pipeline",
+    "live_check": "scripts/live_check.py",
+    "status": "NOT_YET_RUN"
+  }
 }

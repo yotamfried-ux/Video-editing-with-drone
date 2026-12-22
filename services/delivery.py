@@ -155,8 +155,8 @@ def deliver_preview() -> None:
                     stage="publishing_discover",
                     source_video=draft["name"],
                 )
-                from integrations.supabase_uploader import (
-                    _supabase, lookup_draft_record, publish_reel_approved)
+                from integrations.reel_store import (
+                    _db, lookup_draft_record, publish_reel_approved)
 
                 # Delivery runs in another job than the pipeline: the local metadata file is usually absent,
                 # the pipeline's `drafts` row is not.
@@ -180,9 +180,9 @@ def deliver_preview() -> None:
                 )
                 try:
                     from integrations.athlete_follow import notify_athlete_followers
-                    published = (_supabase().table("reels").select("athlete_id").eq("id", reel_id)
+                    published = (_db().table("reels").select("athlete_id").eq("id", reel_id)
                                  .limit(1).execute().data) or []
-                    notify_athlete_followers(_supabase(), reel_id, published[0].get("athlete_id") if published else None)
+                    notify_athlete_followers(_db(), reel_id, published[0].get("athlete_id") if published else None)
                 except Exception as exc:
                     logger.warning("Follower notification skipped for '%s': %s", draft["name"], exc)
                 mark_delivery_run(
@@ -315,10 +315,10 @@ def _publish_final_reel(draft: dict, local_path: str) -> None:
         logger.warning("SportReel publish skipped for '%s': local download unavailable", draft["name"])
         return
     try:
-        from integrations.supabase_uploader import _supabase, publish_reel
+        from integrations.reel_store import _db, publish_reel
 
         existing = (
-            _supabase()
+            _db()
             .table("reels")
             .select("id")
             .eq("source_video", draft["name"])

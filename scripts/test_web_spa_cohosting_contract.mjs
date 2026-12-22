@@ -64,9 +64,7 @@ async function main() {
       ...process.env,
       NODE_ENV: 'production',
       OPERATOR_SECRET: 'test-operator-secret-cohost-check',
-      NEXT_PUBLIC_SUPABASE_URL: 'https://retired-backend.invalid',
-      SUPABASE_URL: 'https://retired-backend.invalid',
-      SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-placeholder',
+      DATABASE_URL: 'postgresql://nobody@127.0.0.1:1/unreachable',
     },
     stdio: 'pipe',
   });

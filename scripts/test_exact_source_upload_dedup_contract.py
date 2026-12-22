@@ -235,7 +235,7 @@ def test_stale_unverified_source_is_excluded_without_blocking_replacement() -> N
 
 
 def test_static_contract() -> None:
-    migration = read("supabase/migrations/20260723_source_upload_exact_dedup.sql")
+    migration = read("database/migrations/20260723_source_upload_exact_dedup.sql")
     upload_route = read("web-api/src/app/api/operator/upload/route.ts")
     verify_route = read("web-api/src/app/api/operator/upload/verify/route.ts")
     manifest = read("web-api/src/lib/source-upload-manifest.ts")

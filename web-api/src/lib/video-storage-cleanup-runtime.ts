@@ -1,5 +1,5 @@
-/** Server runtime for the shared cleanup service: real R2/Supabase deps + durable run tracking. */
-import { supabaseAdmin } from './supabase-admin';
+/** Server runtime for the shared cleanup service: real R2/database deps + durable run tracking. */
+import { dbClient } from './database';
 import {
   abortR2MultipartUpload, deleteR2Object, listR2AllObjects, listR2MultipartUploads, listR2Prefix,
 } from './r2-storage';
@@ -35,8 +35,8 @@ export const realStorage: CleanupStorage = {
   listR2Multipart: listR2MultipartUploads,
   deleteR2Object,
   abortR2Multipart: abortR2MultipartUpload,
-  listSupabaseFiles: (bucket) => listR2FilesForPrefix(bucket),
-  async removeSupabaseFiles(_bucket, paths) {
+  listStoredFiles: (bucket) => listR2FilesForPrefix(bucket),
+  async removeStoredFiles(_bucket, paths) {
     for (const key of paths) {
       await deleteR2Object(key);
     }
@@ -45,12 +45,12 @@ export const realStorage: CleanupStorage = {
 
 export const realDatabase: CleanupDatabase = {
   async activeCounts() {
-    const { data, error } = await supabaseAdmin.rpc('active_video_state_counts');
+    const { data, error } = await dbClient.rpc('active_video_state_counts');
     if (error) throw new Error(`active_video_state_counts failed: ${error.message}`);
     return data as ActiveStateCounts;
   },
   async neutralize(runId) {
-    const { data, error } = await supabaseAdmin.rpc('neutralize_active_video_state', { p_run_id: runId });
+    const { data, error } = await dbClient.rpc('neutralize_active_video_state', { p_run_id: runId });
     if (error) throw new CleanupError(409, 'neutralize_failed', error.message);
     return data as Record<string, number>;
   },
@@ -100,13 +100,13 @@ function stripActive(s: InventorySummary & { active_state?: ActiveStateCounts })
 const COLUMNS = 'id,status,phase,before_summary,totals,verification,error';
 
 export async function getRun(runId: string): Promise<StorageCleanRun | null> {
-  const { data, error } = await supabaseAdmin.from('video_storage_cleanup_runs').select(COLUMNS).eq('id', runId).maybeSingle();
+  const { data, error } = await dbClient.from('video_storage_cleanup_runs').select(COLUMNS).eq('id', runId).maybeSingle();
   if (error) throw new Error(error.message);
   return data ? toRun(data as RunRow) : null;
 }
 
 export async function getLatestRun(): Promise<StorageCleanRun | null> {
-  const { data, error } = await supabaseAdmin.from('video_storage_cleanup_runs').select(COLUMNS)
+  const { data, error } = await dbClient.from('video_storage_cleanup_runs').select(COLUMNS)
     .order('started_at', { ascending: false }).limit(1).maybeSingle();
   if (error) throw new Error(error.message);
   return data ? toRun(data as RunRow) : null;
@@ -123,17 +123,17 @@ async function createRun(storage: CleanupStorage, db: CleanupDatabase): Promise<
     throw new CleanupError(409, 'pipeline_active', 'A pipeline run is active. Wait for it to finish before cleaning.');
   }
   const before = summarize(await takeInventory(storage));
-  const insert = () => supabaseAdmin.from('video_storage_cleanup_runs').insert({
+  const insert = () => dbClient.from('video_storage_cleanup_runs').insert({
     status: 'running', phase: 'deleting',
     before_summary: { ...before, active_state: active },
     totals: { ...emptyTotals(), initial_total: before.total_removable },
   }).select(COLUMNS).single();
   let { data, error } = await insert();
   if (error && error.code === '23505') {
-    const { data: running } = await supabaseAdmin.from('video_storage_cleanup_runs')
+    const { data: running } = await dbClient.from('video_storage_cleanup_runs')
       .select('id,updated_at').eq('status', 'running').maybeSingle();
     if (running && Date.now() - new Date(running.updated_at as string).getTime() > STALE_RUN_MS) {
-      await supabaseAdmin.from('video_storage_cleanup_runs')
+      await dbClient.from('video_storage_cleanup_runs')
         .update({ status: 'abandoned', finished_at: new Date().toISOString(), error: 'stale run superseded' })
         .eq('id', running.id).eq('status', 'running');
       ({ data, error } = await insert());
@@ -153,7 +153,7 @@ export async function advanceCleanup(opts: {
   const db = opts.db ?? realDatabase;
   let row: RunRow;
   if (opts.runId) {
-    const { data, error } = await supabaseAdmin.from('video_storage_cleanup_runs').select(COLUMNS).eq('id', opts.runId).maybeSingle();
+    const { data, error } = await dbClient.from('video_storage_cleanup_runs').select(COLUMNS).eq('id', opts.runId).maybeSingle();
     if (error) throw new Error(error.message);
     if (!data) throw new CleanupError(404, 'run_not_found', 'Cleanup run not found');
     row = data as RunRow;
@@ -163,7 +163,7 @@ export async function advanceCleanup(opts: {
   }
 
   const update = async (patch: Record<string, unknown>) => {
-    const { error } = await supabaseAdmin.from('video_storage_cleanup_runs')
+    const { error } = await dbClient.from('video_storage_cleanup_runs')
       .update({ ...patch, updated_at: new Date().toISOString() }).eq('id', row.id);
     if (error) throw new Error(error.message);
   };

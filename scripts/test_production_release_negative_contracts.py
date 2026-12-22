@@ -81,9 +81,9 @@ def main() -> int:
     ], "missing schema/RLS/policy")
     require(migration, ["Migration checksum drift", "check=True", "--check-only"], "migration failure/order")
     require(deployment, [
-        "No READY Vercel production deployment found",
+        "Expected exactly one Cloud Run revision serving 100% of traffic",
         "does not contain required commit",
-        "is not assigned to deployment",
+        "is not assigned to service",
     ], "deployment commit/alias")
     require(r2, [
         "R2 part response did not expose an ETag",

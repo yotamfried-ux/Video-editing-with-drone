@@ -52,7 +52,7 @@ Status terms:
 
 **Status update, 2026-07-16** (see `docs/audit/operator-feedback-loop-completion-20260716.md`
 for full detail): a structured feedback schema now exists and is submittable end-to-end
-(Supabase `draft_feedback` table → `POST /api/operator/drafts/feedback` → Review screen
+(database `draft_feedback` table → `POST /api/operator/drafts/feedback` → Review screen
 buttons), but it reuses `pipeline/candidate_ledger.py`'s pre-existing
 `OPERATOR_FEEDBACK_EVENTS`/`VALUE_LABELS` vocabulary rather than this doc's literal field
 list below — narrower on some fields (no `run_id`/`source_video`/`severity` captured yet),

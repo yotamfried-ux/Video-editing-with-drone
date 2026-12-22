@@ -98,6 +98,6 @@ export function backupBanner(b) {
 }
 export function backupPill(b) {
   if (!b) return null;
-  if (b.state === 'managed') return pill('הנתונים נשמרים ב-Supabase', 'ok');
+  if (b.state === 'managed') return pill('הנתונים נשמרים ב-Cloud SQL', 'ok');
   return b.state === 'ok' ? pill(`גיבוי חיצוני: לפני ${Math.floor(b.age_days)} ימים`, 'ok') : pill(b.state === 'never' ? 'אין גיבוי חיצוני' : 'גיבוי חיצוני ישן', 'bad');
 }

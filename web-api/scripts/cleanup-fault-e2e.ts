@@ -1,5 +1,5 @@
 /**
- * Scenario D on real infrastructure: force one real cleanup stage (Supabase reels removal)
+ * Scenario D on real infrastructure: force one real cleanup stage (database reels removal)
  * to fail through the same service, prove the run is reported failed (never clean), then
  * prove a retry with the real deps completes and verifies. Uses only test-scoped state
  * that the caller seeded; fault injection exists only in this script, never in the API.
@@ -17,7 +17,7 @@ async function drive(storage?: CleanupStorage) {
 async function main(): Promise<number> {
   const faulty: CleanupStorage = {
     ...realStorage,
-    removeSupabaseFiles: async () => { throw new Error('injected failure: supabase reels stage'); },
+    removeStoredFiles: async () => { throw new Error('injected failure: database reels stage'); },
   };
   const failed = await drive(faulty);
   const problems: string[] = [];

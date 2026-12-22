@@ -56,7 +56,7 @@ Transient network/server errors retry with bounded exponential backoff. Authenti
 
 ## Security
 
-No R2 credentials or Supabase service credentials are stored on-device. The worker uses the existing authenticated API and signed/multipart contracts. Background support must not broaden arbitrary bucket/key access.
+No R2 credentials or database service credentials are stored on-device. The worker uses the existing authenticated API and signed/multipart contracts. Background support must not broaden arbitrary bucket/key access.
 
 ## Qualification
 

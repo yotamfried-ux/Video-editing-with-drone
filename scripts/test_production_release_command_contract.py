@@ -122,7 +122,7 @@ def main() -> int:
             'RELEASE_WORKFLOW = "upload-foundation-release.yml"',
             '"confirm_release": "RELEASE"',
             '"confirm_biometric_removal": "REMOVE_BIOMETRICS"',
-            '"production_domain": "video-editing-with-drone.vercel.app"',
+            '"production_domain": "video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app"',
             '"browser_upload_origin": ""',
             "/git/ref/heads/main",
             "/actions/workflows/{RELEASE_WORKFLOW}/dispatches",
@@ -174,7 +174,7 @@ def main() -> int:
     if module.release_inputs() != {
         "confirm_release": "RELEASE",
         "confirm_biometric_removal": "REMOVE_BIOMETRICS",
-        "production_domain": "video-editing-with-drone.vercel.app",
+        "production_domain": "video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app",
         "browser_upload_origin": "",
     }:
         raise AssertionError("release inputs are not fixed exactly")

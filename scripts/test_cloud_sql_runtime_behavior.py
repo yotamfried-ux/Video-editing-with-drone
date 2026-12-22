@@ -35,11 +35,11 @@ for _name in ("R2_ACCOUNT_ID", "R2_BUCKET", "STORAGE_BACKEND", "RESET", "FULL_CL
     os.environ.pop(_name, None)
 
 import cloud_run_pipeline_entrypoint as entry  # noqa: E402
-from integrations import run_status, supabase_uploader as store  # noqa: E402
+from integrations import run_status, reel_store as store  # noqa: E402
 from integrations.pg_client import PgClient  # noqa: E402
 
 entry.configure()
-REST = os.environ["SUPABASE_URL"]
+REST = os.environ["DB_REST_URL"]
 db = PgClient()
 
 

@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireOperator } from '@/lib/operator-auth';
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
 import type { PipelineRunRow, PipelineRunsResponse } from '@/types/operator-contracts';
 
 // GET /api/operator/pipeline/runs — recent durable pipeline run records.
 // The mobile app should read run history through this operator-authenticated API
-// instead of direct anon Supabase access.
+// instead of direct anonymous database access.
 export async function GET(req: NextRequest) {
   if (!requireOperator(req)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
   const parsedLimit = Number.parseInt(limitParam ?? '10', 10);
   const limit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 50) : 10;
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from('pipeline_runs')
     .select(
       'id, source, status, stage, progress, github_run_url, input_files, output_drafts, error, meta, queued_at, started_at, finished_at, updated_at'

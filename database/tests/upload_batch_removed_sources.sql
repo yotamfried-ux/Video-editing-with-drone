@@ -26,8 +26,8 @@ create table source_uploads (
   created_at timestamptz not null default now()
 );
 
-\i supabase/migrations/20261006_upload_batch_exclude_removed_sources.sql
-\i supabase/migrations/20261006_seal_ready_upload_batches.sql
+\i database/migrations/20261006_upload_batch_exclude_removed_sources.sql
+\i database/migrations/20261006_seal_ready_upload_batches.sql
 
 -- assert_upload_batch_ready is unchanged by the migration; it is copied verbatim from production
 -- so the test exercises the exact gate the Run Pipeline button uses.

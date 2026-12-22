@@ -15,6 +15,6 @@
 - **Failure conditions (any → the gate is not enabled):** ≥ 1 FP in any rep; 0155 kept in any rep; < 90 % of windows
   stable.
 - **Cost cap:** $0.80 hard (estimated model cost from recorded tokens); total cycle-8 authorisation $2.00, not per retry.
-- **No publication:** evaluation workflow only; never runs the pipeline, never writes R2/Supabase; JSON verdicts only.
+- **No publication:** evaluation workflow only; never runs the pipeline, never writes R2/database; JSON verdicts only.
 - **Known limits:** 2 negative windows (both 0155) — a positive result is DEVELOPMENT evidence, not holdout; the
   analyzer's other false selections in other runs are not covered.

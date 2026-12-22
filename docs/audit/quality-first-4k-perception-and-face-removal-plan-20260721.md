@@ -171,8 +171,8 @@ Validation record:
 ### G. Deployment and real-footage experiment
 
 - [ ] Merge only after explicit user approval and green final-head checks.
-- [ ] Apply and verify `20260721_remove_face_recognition.sql` in Supabase.
-- [ ] Deploy current `main` to Vercel.
+- [ ] Apply and verify `20260721_remove_face_recognition.sql` in the database.
+- [ ] Deploy current `main` to the web host.
 - [ ] Publish the mobile update through EAS and verify the active update ID.
 - [ ] Run the same source footage used for the previous product-quality comparison.
 - [ ] Inspect every final Part visually at native resolution.
@@ -180,7 +180,7 @@ Validation record:
 - [ ] Verify most surfing actions use `contain`; inspect every tracked-crop decision and confirm necessity.
 - [ ] Verify no crop is caused only by an LLM hint, event score, or another visible surfer.
 - [ ] Verify every eligible athlete and usable wave is accounted for exactly once or has an evidence-backed rejection.
-- [ ] Verify GitHub result, Supabase durable run, operator status, manifest, coverage report, QA trace, and final files agree.
+- [ ] Verify GitHub result, database durable run, operator status, manifest, coverage report, QA trace, and final files agree.
 
 ## 5. Central risks and closure bars
 
@@ -220,4 +220,4 @@ Closure bar: the audit remains open until a real production-style run proves ide
 
 ## 7. Current closure state
 
-The product decisions, runtime policies, biometric removal, fresh-install schema cleanup, destructive cleanup migration, deterministic CI, and synthetic 4K/30 media contract are implemented on PR #190. This audit is **not closed**. Remaining closure requirements are explicit merge approval, migration application and live verification, Vercel/EAS deployment, tracker/performance measurements, VMAF/SSIM generation-loss measurement, and a real-footage production-style run with visual review.
+The product decisions, runtime policies, biometric removal, fresh-install schema cleanup, destructive cleanup migration, deterministic CI, and synthetic 4K/30 media contract are implemented on PR #190. This audit is **not closed**. Remaining closure requirements are explicit merge approval, migration application and live verification, the web host/EAS deployment, tracker/performance measurements, VMAF/SSIM generation-loss measurement, and a real-footage production-style run with visual review.

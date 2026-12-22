@@ -1,4 +1,4 @@
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
 import type { PurchaseStore } from './fulfillment';
 
 /**
@@ -6,9 +6,9 @@ import type { PurchaseStore } from './fulfillment';
  * the active provider's session id and payment reference whatever the provider; `metadata.provider` says
  * which one. Renaming the columns needs a migration and is deliberately not part of this change.
  */
-export const supabasePurchaseStore: PurchaseStore = {
+export const sqlPurchaseStore: PurchaseStore = {
   async markPaid({ purchaseId, reelId, sessionId, paymentReference, customerEmail, provider }) {
-    const { data, error } = await supabaseAdmin
+    const { data, error } = await dbClient
       .from('purchases')
       .update({
         status: 'paid',
@@ -28,12 +28,12 @@ export const supabasePurchaseStore: PurchaseStore = {
   },
 
   async markReelSold(reelId) {
-    const { error } = await supabaseAdmin.from('reels').update({ status: 'sold' }).eq('id', reelId);
+    const { error } = await dbClient.from('reels').update({ status: 'sold' }).eq('id', reelId);
     if (error) throw new Error(error.message);
   },
 
   async markExpired({ purchaseId, sessionId, provider }) {
-    const { error } = await supabaseAdmin
+    const { error } = await dbClient
       .from('purchases')
       .update({ status: 'expired', metadata: { provider, session_id: sessionId } })
       .eq('id', purchaseId)
@@ -43,7 +43,7 @@ export const supabasePurchaseStore: PurchaseStore = {
   },
 
   async markRefunded({ paymentReference, provider }) {
-    const { data, error } = await supabaseAdmin
+    const { data, error } = await dbClient
       .from('purchases')
       .update({ status: 'refunded', metadata: { provider, provider_status: 'refunded' } })
       .eq('stripe_payment_intent_id', paymentReference)
@@ -55,7 +55,7 @@ export const supabasePurchaseStore: PurchaseStore = {
   },
 
   async releaseReelIfUnsold(reelId) {
-    const { data: stillPaid, error } = await supabaseAdmin
+    const { data: stillPaid, error } = await dbClient
       .from('purchases')
       .select('id')
       .eq('reel_id', reelId)
@@ -63,7 +63,7 @@ export const supabasePurchaseStore: PurchaseStore = {
       .limit(1);
     if (error) throw new Error(error.message);
     if (stillPaid?.length) return;
-    const { error: reelError } = await supabaseAdmin
+    const { error: reelError } = await dbClient
       .from('reels')
       .update({ status: 'published' })
       .eq('id', reelId)
@@ -73,12 +73,12 @@ export const supabasePurchaseStore: PurchaseStore = {
 
   async recordPurchaseEvent({ purchaseId, reelId, sessionId, provider }) {
     // `payment_completed` with the amount (agorot) is what /api/analytics sums as revenue.
-    const { data: purchase } = await supabaseAdmin
+    const { data: purchase } = await dbClient
       .from('purchases')
       .select('amount_ils')
       .eq('id', purchaseId)
       .maybeSingle();
-    const { error } = await supabaseAdmin.from('analytics_events').insert({
+    const { error } = await dbClient.from('analytics_events').insert({
       event_type: 'payment_completed',
       reel_id: reelId,
       payment_id: purchaseId,

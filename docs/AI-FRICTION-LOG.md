@@ -291,7 +291,7 @@ Ask upstream for `rtk tsc` to prefer `node_modules/.bin/tsc`, or an exclusion li
 **Status:** RESOLVED in code (this PR); production rows not backfilled  
 **Category:** bug  
 **Observed:** 2026-09-24  
-**Revision / environment:** production Supabase; Deliver Preview runs 35526131967, 35535335881
+**Revision / environment:** the production database; Deliver Preview runs 35526131967, 35535335881
 
 **Observed behavior**
 
@@ -365,8 +365,8 @@ supervision, ffmpeg, boto3) fail identically on `main@dda3fe4`.
 
 **Observed behavior**
 
-`video-editing-with-drone.vercel.app` is denied by this cloud session's network
-policy (proxy 403). The Vercel connector's `web_fetch_vercel_url` reaches
+`<service>.run.app` is denied by this cloud session's network
+policy (proxy 403). The web host connector's `the web host connector` reaches
 production, but only for GET with no custom headers. `web-api/` had no tests and
 no PR check that built it. The mobile and web-api contract mirrors were
 unchecked, and had drifted (`OperatorReelRow.token`, `PipelineStatus.meta` /
@@ -385,9 +385,9 @@ CI: `web-api-auth-boundary.yml`. `mobile/.../contracts.drift.ts` makes
 Allow the production host in the environment's network policy if live POST
 boundary probes are wanted from agent sessions.
 
-**Update 2026-09-24:** Vercel previews for PR #222 end `CANCELED` ("Ignored"),
-so web-api fixes cannot be exercised on real Vercel before merge. The ignore
-rule is a project setting, not in `web-api/vercel.json`. Enabling previews for
+**Update 2026-09-24:** web host previews for PR #222 end `CANCELED` ("Ignored"),
+so web-api fixes cannot be exercised on real web host before merge. The ignore
+rule is a project setting, not in `the previous web host configuration`. Enabling previews for
 PRs that touch `web-api/**` would allow a real-infra boundary probe before merge.
 
 ---

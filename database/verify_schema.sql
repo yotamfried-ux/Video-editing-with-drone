@@ -1,4 +1,4 @@
--- Run in Supabase SQL editor after all migrations.
+-- Run in psql against the database after all migrations.
 -- Every `ok` value must be true.
 
 -- Required tables.

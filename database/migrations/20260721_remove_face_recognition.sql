@@ -2,7 +2,7 @@
 -- This migration is intentionally destructive for biometric data.
 --
 -- NOTE: Storage objects/buckets are removed by scripts/remove_biometric_storage.py
--- through the supported Supabase Storage API before this SQL migration runs.
+-- through the supported object storage API before this SQL migration runs.
 -- The storage schema is intentionally treated as read-only here.
 
 begin;

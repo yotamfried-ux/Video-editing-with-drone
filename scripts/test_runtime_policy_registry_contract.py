@@ -17,7 +17,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-sys.modules.setdefault("supabase", types.SimpleNamespace(create_client=lambda *a, **k: None, Client=object))
 os.environ.setdefault("GEMINI_API_KEY", "test-only")
 
 ENTRYPOINTS = ("run.py", "run_surf.py", "scripts/run_tracked.py", "scripts/reset_and_rerun.py")

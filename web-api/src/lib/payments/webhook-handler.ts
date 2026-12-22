@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { applyPaymentEvent } from './fulfillment';
 import { findProvider } from './registry';
-import { supabasePurchaseStore } from './supabase-purchase-store';
+import { sqlPurchaseStore } from './sql-purchase-store';
 import { PaymentProviderNotConfiguredError, WebhookAuthError } from './types';
 
 /** One webhook implementation for every provider; the route only says which provider it is for. */
@@ -23,7 +23,7 @@ export async function handlePaymentWebhook(req: NextRequest, providerId: string)
   }
 
   try {
-    return NextResponse.json(await applyPaymentEvent(event, provider.id, supabasePurchaseStore));
+    return NextResponse.json(await applyPaymentEvent(event, provider.id, sqlPurchaseStore));
   } catch (err) {
     // A 5xx makes the provider retry; the paid transition is idempotent.
     return NextResponse.json({ error: err instanceof Error ? err.message : 'Fulfilment failed' }, { status: 500 });

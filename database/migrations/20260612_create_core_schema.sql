@@ -11,7 +11,7 @@ create table if not exists public.reels (
   athlete_desc    text,
   recording_date  date,
   source_video    text,
-  storage_path    text,            -- Supabase Storage path (bucket: reels)
+  storage_path    text,            -- object storage path (bucket: reels)
   stream_uid      text,            -- Cloudflare Stream UID
   status          text default 'published',  -- published | viewed | sold | expired
   token           text unique,     -- short share token

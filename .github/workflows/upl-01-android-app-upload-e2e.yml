@@ -1,12 +1,13 @@
 name: UPL-01 Android App Upload E2E
 
-# Disabled automatic triggers: legacy E2E still references Supabase URL/REST.
+# Disabled automatic triggers: needs the Google Cloud sign-in and an emulator.
 # Re-enable after migrating the harness to Firebase Identity Platform + Cloud SQL.
 on:
   workflow_dispatch:
 
 permissions:
   contents: read
+  id-token: write  # Workload Identity sign-in to Google Cloud
 
 # Separate workflow runs stay serialized against the production backend.
 # Scenarios inside one run use isolated emulators and unique fixture sizes.
@@ -16,7 +17,7 @@ concurrency:
 
 env:
   APP_ID: com.sportreel.app
-  API_BASE: https://video-editing-with-drone.vercel.app
+  API_BASE: https://video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app
   MAESTRO_VERSION: '2.10.0'
   CI: '1'
   EXPO_NO_TELEMETRY: '1'
@@ -71,9 +72,11 @@ jobs:
         working-directory: mobile
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
-          EXPO_PUBLIC_SUPABASE_URL: https://bcndgmymnismbxvdeetc.supabase.co
-          EXPO_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_mwAM5lvgulv3sCtrHm-OkA_4wMCpNZJ
-          EXPO_PUBLIC_API_BASE_URL: https://video-editing-with-drone.vercel.app
+          EXPO_PUBLIC_FIREBASE_API_KEY: ${{ vars.EXPO_PUBLIC_FIREBASE_API_KEY }}
+          EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+          EXPO_PUBLIC_FIREBASE_PROJECT_ID: ${{ vars.EXPO_PUBLIC_FIREBASE_PROJECT_ID }}
+          EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL: ${{ vars.EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL }}
+          EXPO_PUBLIC_API_BASE_URL: https://video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app
           EXPO_PUBLIC_UPL01_OPERATOR_BYPASS: '1'
         run: |
           npx expo prebuild --platform android --no-install
@@ -131,6 +134,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: ./.github/actions/gcp-database
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOYER_SA }}
+
       - name: Download prepared APK
         uses: actions/download-artifact@v4
         with:
@@ -171,9 +179,11 @@ jobs:
       - name: Start isolated Metro
         working-directory: mobile
         env:
-          EXPO_PUBLIC_SUPABASE_URL: https://bcndgmymnismbxvdeetc.supabase.co
-          EXPO_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_mwAM5lvgulv3sCtrHm-OkA_4wMCpNZJ
-          EXPO_PUBLIC_API_BASE_URL: https://video-editing-with-drone.vercel.app
+          EXPO_PUBLIC_FIREBASE_API_KEY: ${{ vars.EXPO_PUBLIC_FIREBASE_API_KEY }}
+          EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+          EXPO_PUBLIC_FIREBASE_PROJECT_ID: ${{ vars.EXPO_PUBLIC_FIREBASE_PROJECT_ID }}
+          EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL: ${{ vars.EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL }}
+          EXPO_PUBLIC_API_BASE_URL: https://video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app
           EXPO_PUBLIC_UPL01_OPERATOR_BYPASS: '1'
         run: |
           nohup npx expo start --localhost --non-interactive > "$RUNNER_TEMP/metro.log" 2>&1 &
@@ -217,11 +227,9 @@ jobs:
           UPL01_SCENARIO: ${{ matrix.scenario }}
           APK: ${{ runner.temp }}/sportreel-upl01.apk
           EVIDENCE_DIR: ${{ runner.temp }}/upl01-evidence-${{ matrix.scenario }}
-          SUPABASE_URL: https://bcndgmymnismbxvdeetc.supabase.co
           MAESTRO_CLI_NO_ANALYTICS: '1'
           OPERATOR_SECRET: ${{ secrets.PRODUCTION_OPERATOR_SECRET || secrets.OPERATOR_SECRET }}
           MAESTRO_OPERATOR_SECRET: ${{ secrets.PRODUCTION_OPERATOR_SECRET || secrets.OPERATOR_SECRET }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -294,8 +302,10 @@ jobs:
       - name: Start validation Metro against controlled API
         working-directory: mobile
         env:
-          EXPO_PUBLIC_SUPABASE_URL: https://bcndgmymnismbxvdeetc.supabase.co
-          EXPO_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_mwAM5lvgulv3sCtrHm-OkA_4wMCpNZJ
+          EXPO_PUBLIC_FIREBASE_API_KEY: ${{ vars.EXPO_PUBLIC_FIREBASE_API_KEY }}
+          EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+          EXPO_PUBLIC_FIREBASE_PROJECT_ID: ${{ vars.EXPO_PUBLIC_FIREBASE_PROJECT_ID }}
+          EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL: ${{ vars.EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL }}
           EXPO_PUBLIC_API_BASE_URL: http://127.0.0.1:8787
           EXPO_PUBLIC_API_TIMEOUT_MS: '750'
           EXPO_PUBLIC_UPL01_OPERATOR_BYPASS: '1'

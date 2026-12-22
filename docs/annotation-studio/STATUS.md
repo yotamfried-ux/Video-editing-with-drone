@@ -1,6 +1,6 @@
 # Annotation Studio — milestone status (evidence-based)
 
-Branch: `ccr-5ce1d535-e7mo2b`. Nothing here touches production storage, credentials, Supabase, the pipeline, or deployments.
+Branch: `ccr-5ce1d535-e7mo2b`. Nothing here touches production storage, credentials, the database, the pipeline, or deployments.
 
 PASS/PARTIAL/NOT DONE are stated per item. "PASS" means executed with the evidence listed.
 
@@ -14,7 +14,7 @@ Precision Studio workbench (video, frame-exact stepping, zoomable multitrack tim
 inspector, shortcuts, speeds 0.25–2x, save-state pill, revision list, approval) + Library, Athletes, Datasets, Evaluations, Editing Review.
 Evidence: `npm run test:e2e` -> Playwright scenarios (list below), screenshots in `docs/annotation-studio/screenshots/`.
 
-## M2 — Durable catalog: PASS (local archive adapter) / NOT DONE (real R2 + Supabase)
+## M2 — Durable catalog: PASS (local archive adapter) / NOT DONE (real R2 + database)
 13 tests in `tests/catalog.test.mjs`: identity by sha256+size, duplicate bytes -> one source + occurrences, same name/different bytes -> distinct,
 generated prefixes refused, raw->processed move and full operational wipe keep identity and playable archive, 50-file batch w/ 10 duplicates,
 truncated upload fails visibly then recovers, lost event discovered by reconcile, archive outage -> `archive_error` then repaired, hash-mismatch
@@ -38,7 +38,7 @@ output+source frame, crop jump, identity swap, missing/visual-match EDL -> `NOT_
 Heuristic "wave context" scoring is intentionally NOT implemented (spec: do not present unvalidated heuristics as truth).
 
 ## Known gaps / decisions needing the operator
-1. Real protected R2 bucket + separate Supabase project (cost + credentials) — not created.
+1. Real protected R2 bucket + separate database project (cost + credentials) — not created.
 2. Pipeline EDL emission + prediction export — pipeline change, not made.
 3. CV tracking proposals: only linear interpolation between manual keyframes (visually distinct, never auto-approved). Real detector/tracker proposals not wired.
 4. Variable-frame-rate sources: frames are indexed by nominal constant fps; VFR PTS table not implemented (flagged, not silently handled).

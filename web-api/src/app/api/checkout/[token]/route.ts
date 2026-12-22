@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
 import { enforceRateLimit } from '@/lib/ratelimit';
 import { activeProvider } from '@/lib/payments/registry';
 import { PaymentProviderNotConfiguredError } from '@/lib/payments/types';
@@ -33,7 +33,7 @@ export async function POST(
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
 
-  const { data: reel, error } = await supabaseAdmin
+  const { data: reel, error } = await dbClient
     .from('reels')
     .select('id, token, sport, athlete_desc, status, expires_at, storage_path')
     .eq('token', token)
@@ -68,7 +68,7 @@ export async function POST(
     return NextResponse.json({ error: 'This clip cannot be bought right now' }, { status: 503 });
   }
   const buyerId = await userIdFromRequest(req);
-  const { data: purchase, error: purchaseError } = await supabaseAdmin
+  const { data: purchase, error: purchaseError } = await dbClient
     .from('purchases')
     .insert({
       reel_id: reel.id,
@@ -105,19 +105,19 @@ export async function POST(
     });
   } catch {
     // The customer never saw a payment page: close the row so it is not left pending.
-    await supabaseAdmin.from('purchases').update({ status: 'failed' }).eq('id', purchase.id);
+    await dbClient.from('purchases').update({ status: 'failed' }).eq('id', purchase.id);
     return NextResponse.json({ error: 'Could not start checkout' }, { status: 502 });
   }
 
   // The session-id column predates the plugin layer; it holds the active provider's session id.
-  const { error: updateError } = await supabaseAdmin
+  const { error: updateError } = await dbClient
     .from('purchases')
     .update({ stripe_checkout_session_id: session.sessionId })
     .eq('id', purchase.id);
 
   if (updateError) return NextResponse.json({ error: updateError.message }, { status: 500 });
 
-  const { error: eventError } = await supabaseAdmin.from('analytics_events').insert({
+  const { error: eventError } = await dbClient.from('analytics_events').insert({
     event_type: 'checkout_started',
     reel_id: reel.id,
     payment_id: purchase.id,

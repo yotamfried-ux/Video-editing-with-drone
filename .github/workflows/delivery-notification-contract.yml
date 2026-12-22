@@ -47,7 +47,7 @@ jobs:
         env:
           OPERATOR_SECRET: contract-secret
           RESEND_API_KEY: re_intentionally_invalid_contract_key
-          RATE_LIMIT_BACKEND: supabase
+          RATE_LIMIT_BACKEND:
         run: |
           npm run dev > "$RUNNER_TEMP/sportreel-web-api.log" 2>&1 &
           server_pid=$!

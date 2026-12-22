@@ -36,7 +36,7 @@ It dispatches the existing workflow with these fixed inputs and no user-controll
 
 - `confirm_release=RELEASE`;
 - `confirm_biometric_removal=REMOVE_BIOMETRICS`;
-- `production_domain=video-editing-with-drone.vercel.app`;
+- `production_domain=<service>.run.app`;
 - `browser_upload_origin=` (empty, native Android only).
 
 No PAT, new secret family, secret value, bypass, or alternate workflow is introduced.
@@ -66,7 +66,7 @@ Every command attempt on the control issue that reaches validation writes a 30-d
 
 ## Audit state
 
-This control surface is foundation and operational-access work only. **GAP-023 remains open** until the resulting protected production release passes Vercel, Supabase, runtime biometric scan, R2, production API, and EAS stages with retained evidence, and the exact APK is installed on the target Android device. GAP-013, GAP-014, GAP-015, and GAP-016 remain open pending their required live/device evidence.
+This control surface is foundation and operational-access work only. **GAP-023 remains open** until the resulting protected production release passes the web host, the database, runtime biometric scan, R2, production API, and EAS stages with retained evidence, and the exact APK is installed on the target Android device. GAP-013, GAP-014, GAP-015, and GAP-016 remain open pending their required live/device evidence.
 
 ## Official implementation basis
 

@@ -38,7 +38,7 @@ object BackgroundUploadStores {
 /**
  * Keeps the operator secret the worker needs to call the authenticated API while the JS runtime is
  * dead. It is encrypted with a non-exportable Android Keystore key; it is the same operator secret
- * already held in the device keychain, never an R2 or Supabase service credential.
+ * already held in the device keychain, never an R2 or database service credential.
  */
 class OperatorSecretVault(context: Context) {
   private val prefs = context.applicationContext.getSharedPreferences("sportreel_background_vault", Context.MODE_PRIVATE)

@@ -4,8 +4,8 @@
 
 
 > **Plan change 2026-10-30 (zero extra cost):** see [`phase-b/INFRASTRUCTURE-DECISION.md`](phase-b/INFRASTRUCTURE-DECISION.md). Rows 2–4 below now read: archive = local write-once + independent encrypted backups
-> (R2 lock prefix and/or Hetzner append-only, subject to the read-only audits); database = local SQLite by default, Supabase `ground_truth` schema prepared and tested but **not deployed**.
-> New evidence: 8 PostgreSQL isolation tests incl. a Supabase-faithful replay (non-superuser migration, live role/ACL configuration read from the catalog), `db/verify-isolation.sql`, a guard that the inference workflow holds no database-admin credential.
+> (R2 lock prefix and/or Hetzner append-only, subject to the read-only audits); database = local SQLite by default, database `ground_truth` schema prepared and tested but **not deployed**.
+> New evidence: 8 PostgreSQL isolation tests incl. the database-faithful replay (non-superuser migration, live role/ACL configuration read from the catalog), `db/verify-isolation.sql`, a guard that the inference workflow holds no database-admin credential.
 
 ## Open items (as of the last CI run)
 | # | Item | Status |
@@ -42,10 +42,10 @@ Legend: IMPLEMENTED = code exists · VERIFIED = executed with the evidence shown
 ## Deliverable matrix
 | # | Deliverable | Implemented | Verified (evidence) | Not verified / blocked |
 |---|---|---|---|---|
-| 1 | Architecture + gap analysis | yes — `phase-b/ARCHITECTURE-GAP-MATRIX.md` | repo + read-only Supabase metadata inspection | Cloudflare account not inspected (no access) |
+| 1 | Architecture + gap analysis | yes — `phase-b/ARCHITECTURE-GAP-MATRIX.md` | repo + read-only database metadata inspection | Cloudflare account not inspected (no access) |
 | 2 | Protected archive | `R2Archive` (SigV4, checksums, multipart, no delete method), `mirrorArchive`, `probe-archive-protection.mjs` | 10 tests vs S3 stub: published AWS SigV4 vector, corruption in transit/at rest, multipart abort+retry, outage, credential hygiene, no object DELETE ever issued, mirror skips corrupt sources | **real R2**: NOT TESTED; **bucket+tokens**: BLOCKED (A1); retention-lock behavior unverified |
-| 3 | GT database schema/migrations | `db/migrations/0001`, `db/roles.sql`, runner, `PgDb` adapter | applied to local **PostgreSQL 16**; 62 tests pass on SQLite, 61 (+1 intentionally skipped) on Postgres; idempotent migration + dry-run | **Supabase**: NOT TESTED; project/schema choice BLOCKED (A2) |
-| 4 | Authorization/isolation tests | `tests/pg/isolation.test.mjs` | `anon`/`authenticated`/`service_role` (BYPASSRLS) denied on every GT table/view/function; Studio role: no DELETE/TRUNCATE/DDL, no UPDATE on history, no production tables; owner blocked by triggers; evaluator reads frozen views only; static scan: no production file references Studio | live role grants/Supabase default privileges: NOT TESTED |
+| 3 | GT database schema/migrations | `db/migrations/0001`, `db/roles.sql`, runner, `PgDb` adapter | applied to local **PostgreSQL 16**; 62 tests pass on SQLite, 61 (+1 intentionally skipped) on Postgres; idempotent migration + dry-run | **the database**: NOT TESTED; project/schema choice BLOCKED (A2) |
+| 4 | Authorization/isolation tests | `tests/pg/isolation.test.mjs` | `anon`/`authenticated`/`service_role` (BYPASSRLS) denied on every GT table/view/function; Studio role: no DELETE/TRUNCATE/DDL, no UPDATE on history, no production tables; owner blocked by triggers; evaluator reads frozen views only; static scan: no production file references Studio | live role grants/database default privileges: NOT TESTED |
 | 5 | Persistent Studio integration | backend selection (SQLite / Postgres, local / R2), importers, backup/restore/audit | qualification + backup tests on both backends | multi-user/RLS-per-user not in scope |
 | 6 | Pipeline EDL export | `pipeline/edl_export.py` + additive hook | **EDL ↔ real ffmpeg pixels** for contain, fixed crop, follow crop (6 tests); rendering args identical on/off; failure isolation; multi-source reel offsets match `editor._events_with_rendered_timeline`; blends listed | a real pipeline run: NOT RUN (A3); reused clip-cache flows record `clip_not_recorded` (incomplete EDL is flagged, never guessed) |
 | 7 | Pipeline prediction export | `pipeline/prediction_export.py` + `scripts/export_pipeline_predictions.py` + diagnostics hook | 4 tests driven by the real ledger builder: sha/frame mapping, rejected decisions + reasons, output lineage, determinism, commit/run traceability | ledger quality on real runs (`recall_status`) depends on upstream selector |
@@ -65,8 +65,8 @@ Legend: IMPLEMENTED = code exists · VERIFIED = executed with the evidence shown
 1. In the real pipeline, a `contain` decision is frequently **upgraded to follow-crop** by the existing `follow_crop` logic ("full_frame_readable+following_bound_track"). The EDL now makes that measurable; it is a product-contract question (contain-first), not changed here.
 2. The prior single-source EDL assumption was wrong for production: reels combine clips from several sources, so `edl/v1` gained per-shot `source`, `mode`, `keyframes`, and `blends` (backward compatible; old tests unchanged).
 3. R2 cannot grant an Object Read & Write token that excludes delete; deletion protection must come from a bucket-lock rule (verified live by a probe before use) plus an independent second copy (see R1).
-4. Supabase direct connections are IPv6-only unless a paid add-on is bought; the free route is the shared pooler in **session mode** (port 5432). (An earlier draft wrongly said the transaction pooler breaks multi-statement transactions; it is simply untested with this adapter and not recommended.)
-5. In the live Supabase project the `postgres` role is a member of `pg_read_all_data`; anything holding its password (the `SUPABASE_DB_URL` secret, the dashboard) can read a same-project Ground Truth schema. The inference workflow holds no such secret (enforced by a test).
+4. Database direct connections are IPv6-only unless a paid add-on is bought; the free route is the shared pooler in **session mode** (port 5432). (An earlier draft wrongly said the transaction pooler breaks multi-statement transactions; it is simply untested with this adapter and not recommended.)
+5. In the live database project the `postgres` role is a member of `pg_read_all_data`; anything holding its password (the `DATABASE_URL` secret, the dashboard) can read a same-project Ground Truth schema. The inference workflow holds no such secret (enforced by a test).
 
 ## Remaining work / limitations
 EDL covers geometry only (logo overlay and reel fades are listed, not modeled); xfade frames are excluded rather than approximated; follow-crop keyframes are sampled at integer output frames; perception/source dimension mismatch is flagged in `notes`; variable-frame-rate and rotated sources unverified; athlete-key mapping in the evaluator is co-occurrence based.

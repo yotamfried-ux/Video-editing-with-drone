@@ -75,7 +75,7 @@ def enforce(root: Path, *, prepare: bool = False) -> None:
             raise RuntimeError(f"Previous-run analysis cache remains: {relative}")
 
     # Important: this checks local fixture and cache access only. Operational
-    # storage (R2/Supabase) and model prompts require separate provenance audits.
+    # storage (R2/database) and model prompts require separate provenance audits.
     print("COLD_INFERENCE_LOCAL_GATE_PASS: per-source cache disabled; no old local evaluation data")
 
 

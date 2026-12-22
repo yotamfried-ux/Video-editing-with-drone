@@ -98,9 +98,9 @@ def configure() -> str:
         server = postgrest_shim.start(db_url, int(_env("POSTGREST_SHIM_PORT") or 0))
         # The pipeline's own client reads these; the driver rejects Prisma's connection parameters.
         os.environ["CLOUD_SQL_DATABASE_URL"] = os.environ["DATABASE_URL"] = db_url
-        os.environ["SUPABASE_URL"] = f"http://127.0.0.1:{server.server_address[1]}"
-        os.environ["SUPABASE_SERVICE_KEY"] = "cloud-sql-local"
-        _log(f"Cloud SQL REST endpoint on {os.environ['SUPABASE_URL']}")
+        os.environ["DB_REST_URL"] = f"http://127.0.0.1:{server.server_address[1]}"
+        os.environ["DB_REST_KEY"] = "cloud-sql-local"
+        _log(f"Cloud SQL REST endpoint on {os.environ['DB_REST_URL']}")
     if _env("R2_ACCOUNT_ID"):
         os.environ.setdefault("STORAGE_BACKEND", "r2")
         if not _env("R2_ENDPOINT_URL"):

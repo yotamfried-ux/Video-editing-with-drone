@@ -119,7 +119,7 @@ browser/device before a live qualification claim can be made.
 These tools improve agent navigation, context efficiency and test execution;
 they are not evidence that SportReel itself works. Application claims still
 need exact-revision deterministic tests plus authoritative downstream evidence
-(Supabase/R2/API, deployment state, and real-device/real-footage evidence where
+(the database/R2/API, deployment state, and real-device/real-footage evidence where
 the capability requires it).
 
 The pinned host-tool baseline comes from the live Engineering-OS Claude Code

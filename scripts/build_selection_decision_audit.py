@@ -11,7 +11,7 @@ answer questions such as:
 - Are similar person descriptions likely fragments of the same athlete identity?
 
 The output is intentionally JSON-first so it can be stored with every pipeline
-artifact and later loaded into Supabase/BI/Obsidian without scraping logs.
+artifact and later loaded into the database/BI/Obsidian without scraping logs.
 """
 from __future__ import annotations
 

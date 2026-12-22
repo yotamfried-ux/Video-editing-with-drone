@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
 import { requireOperator } from '@/lib/operator-auth';
 import { enforceRateLimit } from '@/lib/ratelimit';
 import {
@@ -73,7 +73,7 @@ export async function POST(req: NextRequest) {
   const valueLabels = sanitizeValueLabels(body.value_labels);
   const note = (body.note ?? '').trim().slice(0, 2000);
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from('draft_feedback')
     .insert({
       draft_name: draftName,

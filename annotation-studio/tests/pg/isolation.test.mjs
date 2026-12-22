@@ -1,5 +1,5 @@
 // Authorization-denial and isolation proof on REAL PostgreSQL (skipped unless STUDIO_TEST_DB_URL is set).
-// Simulates Supabase's production roles (anon / authenticated / service_role[BYPASSRLS]) and shows the pipeline side
+// Simulates managed-PostgreSQL production roles (anon / authenticated / service_role[BYPASSRLS]) and shows the pipeline side
 // cannot read or write Ground Truth, that the Studio role cannot delete or rewrite history, and that the evaluator
 // role sees frozen data only.
 import test from 'node:test';
@@ -32,7 +32,7 @@ async function setup() {
   const admin = new pg.Client({ connectionString: ADMIN }); await admin.connect();
   await admin.query(`create database ${db}`);
   const a = new pg.Client({ connectionString: withDb(ADMIN)(db) }); await a.connect();
-  // stand-ins for Supabase platform roles + a production-like public table they can use
+  // stand-ins for the platform roles + a production-like public table they can use
   for (const r of ['anon', 'authenticated']) await a.query(`do $$ begin if not exists (select 1 from pg_roles where rolname='${r}') then create role ${r} nologin; end if; end $$`);
   await a.query(`do $$ begin if not exists (select 1 from pg_roles where rolname='service_role') then create role service_role login bypassrls; end if; end $$`);
   await a.query(`alter role anon login; alter role authenticated login;`);
@@ -156,13 +156,13 @@ test('migrations are idempotent, versioned, and a dry run changes nothing', { sk
 
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Supabase-faithful replay. The role attributes, memberships and default privileges below were read (catalog SELECTs only,
+// Hosted-faithful replay. The role attributes, memberships and default privileges below were read (catalog SELECTs only,
 // no data, no DDL) from the live production project on 2026-10-30 and replayed here, so the migration is applied exactly as
 // it would be there: by a NON-superuser `postgres`-like role that has CREATEROLE, BYPASSRLS and membership in pg_read_all_data.
 //   postgres: member of anon, authenticated, authenticator, service_role, pg_read_all_data; no global default ACLs;
 //   default ACLs only for specific schemas (public, storage, ...), never <ALL SCHEMAS>.
 // ---------------------------------------------------------------------------------------------------------------------
-async function setupSupabaseLike() {
+async function setupHostedLike() {
   const { default: pg } = await import('pg');
   const db = `gt_sb_${Math.random().toString(36).slice(2, 8)}`;
   const admin = new pg.Client({ connectionString: ADMIN }); await admin.connect();
@@ -197,10 +197,10 @@ const asRoleSql = async (client, roles, sql) => {      // run `sql` after SET RO
   catch (e) { return e.code; } finally { await client.query('reset role').catch(() => {}); }
 };
 
-test('Supabase-faithful: migration runs as a NON-superuser postgres; pipeline-side roles are denied (schema, tables, views, functions, sequences)', { skip }, async () => {
-  const w = await setupSupabaseLike();
+test('Hosted-faithful: migration runs as a NON-superuser postgres; pipeline-side roles are denied (schema, tables, views, functions, sequences)', { skip }, async () => {
+  const w = await setupHostedLike();
   try {
-    assert.equal((await w.a.query("select rolsuper from pg_roles where rolname='sb_postgres'")).rows[0].rolsuper, false, 'migration role is not a superuser, as on Supabase');
+    assert.equal((await w.a.query("select rolsuper from pg_roles where rolname='sb_postgres'")).rows[0].rolsuper, false, 'migration role is not a superuser, as on a managed host');
     const owners = (await w.a.query("select distinct pg_get_userbyid(c.relowner) o from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='ground_truth' and c.relkind in ('r','v')")).rows.map(r => r.o);
     assert.deepEqual(owners, ['sb_postgres'], 'objects are owned by the migration role (no extra owner role)');
     const chains = { anon: ['anon'], authenticated: ['authenticated'], service_role: ['service_role'], 'authenticator -> service_role': ['authenticator', 'service_role'], 'authenticator -> anon': ['authenticator', 'anon'] };
@@ -226,13 +226,13 @@ test('Supabase-faithful: migration runs as a NON-superuser postgres; pipeline-si
   } finally { await w.cleanup(); }
 });
 
-test('Supabase-faithful: documents the residual boundary — the postgres role CAN read (pg_read_all_data) but still cannot rewrite history', { skip }, async () => {
-  const w = await setupSupabaseLike();
+test('Hosted-faithful: documents the residual boundary — the postgres role CAN read (pg_read_all_data) but still cannot rewrite history', { skip }, async () => {
+  const w = await setupHostedLike();
   try {
     await w.a.query(`insert into ground_truth.sources(id,sha256,byte_size,display_name,created_at) values ('s1','${'a'.repeat(64)}',1,'n','t')`);
     await w.a.query(`insert into ground_truth.annotation_revisions(id,source_id,seq,content,digest,author,schema_version,scope,created_at,approved_at) values ('r1','s1',1,'{}','d','op',1,'source','t','t')`);
     assert.equal(await asRoleSql(w.a, ['sb_postgres'], 'select * from ground_truth.annotation_revisions'), 'allowed',
-      'KNOWN RESIDUAL: Supabase makes postgres a member of pg_read_all_data, so anything holding the postgres password (SUPABASE_DB_URL, dashboard SQL editor) can read Ground Truth');
+      'KNOWN RESIDUAL: the managed host makes postgres a member of pg_read_all_data, so anything holding the postgres password (DATABASE_URL, dashboard SQL editor) can read Ground Truth');
     for (const sql of ["update ground_truth.annotation_revisions set content='{\"x\":1}'", 'delete from ground_truth.annotation_revisions', `update ground_truth.sources set sha256='${'b'.repeat(64)}'`]) {
       await w.a.query('set role sb_postgres');
       await assert.rejects(w.a.query(sql), /IMMUTABLE|PROTECTED/, `even postgres cannot: ${sql}`);
@@ -241,8 +241,8 @@ test('Supabase-faithful: documents the residual boundary — the postgres role C
   } finally { await w.cleanup(); }
 });
 
-test('Supabase-faithful: Studio and evaluator roles work end to end after a non-superuser migration', { skip, timeout: 120000 }, async () => {
-  const w = await setupSupabaseLike();
+test('Hosted-faithful: Studio and evaluator roles work end to end after a non-superuser migration', { skip, timeout: 120000 }, async () => {
+  const w = await setupHostedLike();
   const raw = path.join(tmp('ops-'), 'raw'); const open = [];
   try {
     for (const r of ['gt_studio', 'gt_evaluator']) await w.a.query(`alter role ${r} password 'pw_${r}'`);
@@ -264,7 +264,7 @@ test('Supabase-faithful: Studio and evaluator roles work end to end after a non-
 
 test('db/verify-isolation.sql passes on a correct deployment and FAILS on every kind of pipeline-side grant (safe to rely on live)', { skip, timeout: 120000 }, async () => {
   const verify = readFileSync(new URL('../../db/verify-isolation.sql', import.meta.url), 'utf8');
-  const clean = await setupSupabaseLike();
+  const clean = await setupHostedLike();
   try { await clean.a.query(verify); } finally { await clean.cleanup(); }          // a correct deployment raises nothing
   const bad = [
     ['grant select on ground_truth.sources to service_role', /relation sources: service_role has SELECT/],
@@ -275,7 +275,7 @@ test('db/verify-isolation.sql passes on a correct deployment and FAILS on every 
     ['grant gt_studio to service_role', /service_role is a member of gt_studio/],
   ];
   for (const [grant, expected] of bad) {
-    const w = await setupSupabaseLike();                                              // fresh deployment per violation: nothing to undo
+    const w = await setupHostedLike();                                              // fresh deployment per violation: nothing to undo
     try {
       await w.a.query(grant);
       await assert.rejects(w.a.query(verify), expected, grant);

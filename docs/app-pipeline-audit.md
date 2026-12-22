@@ -3,9 +3,9 @@
 Date: 2026-07-24  
 Repository: `yotamfried-ux/Video-editing-with-drone`  
 Validated baseline: `main` at `5408818ac2fa6615ae54ebe6073fa792f998f2f7` (merged PR #197), containing PR #196 merge commit `9a686ee1d1a13d658d20123d455bc39674c11ce0`.  
-Status: **open — production-release gate hardening is under review; no live Supabase/R2/Vercel/EAS/device evidence has been claimed**
+Status: **open — production-release gate hardening is under review; no the live database/R2/the web host/EAS/device evidence has been claimed**
 
-This file is the authoritative, consolidated readiness audit for the operator app, R2 upload path, GitHub Actions pipeline, Supabase state, perception/tracking, 4K rendering, QA, Review, Delivery, Discover, payments, ground-truth evaluation, and the real-footage evidence required by the product vision.
+This file is the authoritative, consolidated readiness audit for the operator app, R2 upload path, GitHub Actions pipeline, database state, perception/tracking, 4K rendering, QA, Review, Delivery, Discover, payments, ground-truth evaluation, and the real-footage evidence required by the product vision.
 
 Historical implementation details remain in focused files under `docs/audit/` and in Git history. When a focused audit conflicts with this file about whether a gap is still open, this file controls until both are reconciled in the same PR.
 
@@ -31,9 +31,9 @@ Acceptable evidence includes:
 
 - PR number and exact commit SHA;
 - final-head CI workflow/run URL and conclusion;
-- Vercel Production deployment tied to the exact commit;
+- web host production deployment tied to the exact commit;
 - EAS build/upload ID and the exact APK installed on the tested Android device;
-- Supabase migration output plus read-only schema/data verification;
+- database migration output plus read-only schema/data verification;
 - R2 key, multipart upload metadata, exact part ledger, `HEAD` result, hash, size, retry, abort, and deletion evidence;
 - durable `source_uploads`, `upload_batches`, `pipeline_runs`, `delivery_runs`, QA, feedback, evaluation, or purchase row identifiers without secrets;
 - Android physical-test record including storage before/after, network interruption, app restart, and SD/USB behavior;
@@ -60,7 +60,7 @@ The following statements are supported by code and deterministic checks in merge
 - Android SD/USB upload no longer requires a complete phone-cache copy. A focused Expo SDK 52 local module reads bounded ranges from a seekable `content://` descriptor.
 - Multipart upload records exact R2 part ETags, retries only missing parts, completes in ascending part order, and verifies final `HEAD Content-Length` before `verified`.
 - A stable `client_upload_id` is persisted before multipart start, making lost-response and concurrent-retry recovery idempotent.
-- AsyncStorage and Supabase preserve source identity, upload ID, batch ID, part size, completed parts, ETags, retry state, and cleanup state.
+- AsyncStorage and database preserve source identity, upload ID, batch ID, part size, completed parts, ETags, retry state, and cleanup state.
 - App-owned temporary upload artifacts are removed only after durable R2 verification. The application refuses to delete the original SD/USB URI, verifies absence of deleted artifacts, and records reclaimed bytes and cleanup errors.
 - `upload_batches` calculates readiness from durable server state. Pipeline admission is rejected until every intended source is present, size-matched `verified`, and any required local cleanup is confirmed.
 - Gallery uploads send a stable local size where available. The legacy single-PUT fallback records weaker size evidence explicitly as `r2_head_adopted` instead of treating it as client-declared evidence.
@@ -68,7 +68,7 @@ The following statements are supported by code and deterministic checks in merge
 - TypeScript checks, Expo module autolinking, Android prebuild, and Kotlin compilation cover the native upload foundation.
 - `.github/workflows/upload-foundation-release.yml` is fail-closed: migrations and schema verification must pass, then a real R2 multipart/hash/cleanup probe must pass, and only then may the installable Android preview APK be built.
 
-These statements prove **foundation implemented**. They do not yet prove the exact live Supabase/R2/Vercel/EAS/device stack.
+These statements prove **foundation implemented**. They do not yet prove the exact the live database/R2/the web host/EAS/device stack.
 
 ## 4. Readiness summary
 
@@ -95,7 +95,7 @@ The user may begin a controlled real upload only after all items below are evide
 
 - [x] PR #196 is merged and the exact merge commit `9a686ee1d1a13d658d20123d455bc39674c11ce0` is recorded.
 - [x] PR #197 is merged at `5408818ac2fa6615ae54ebe6073fa792f998f2f7`; it closes design only and leaves GAP-027 open.
-- [ ] The approved production-release head is merged to `main`, Vercel Production contains that exact SHA, and the production domain resolves to the same deployment.
+- [ ] The approved production-release head is merged to `main`, web host production contains that exact SHA, and the production domain resolves to the same deployment.
 - [ ] `Upload Foundation Release` applies all upload migrations in dependency order and the schema-verification artifact contains no `false` result.
 - [ ] The real R2 multipart probe succeeds: create, upload parts, repeat one part, complete with exact ETags, verify size/hash, delete, and prove absence.
 - [ ] The Android preview APK containing `SportReelSourceReader` is built and published only after the database and R2 jobs pass.
@@ -110,11 +110,11 @@ The first large upload is itself an evidence-producing test for GAP-013/GAP-014.
 ### GAP-013 — Resumable multipart R2 upload
 
 **Priority:** P0  
-**Area:** mobile upload, Vercel web-api, Cloudflare R2, retry/abort/verification.
+**Area:** mobile upload, web host web-api, Cloudflare R2, retry/abort/verification.
 
 **Foundation implemented**
 
-- [x] Tracked Supabase schema stores multipart protocol, upload ID, part size/count, exact part ETags, errors, and completion state.
+- [x] Tracked database schema stores multipart protocol, upload ID, part size/count, exact part ETags, errors, and completion state.
 - [x] Web API implements create, part URL, part record, status, complete, abort, and cleanup-confirmation endpoints.
 - [x] Part URLs are limited to one raw key, upload ID, and part number and use short expiry.
 - [x] Part size and count enforce R2's 5 MiB non-final minimum and 10,000-part maximum.
@@ -165,7 +165,7 @@ The first large upload is itself an evidence-producing test for GAP-013/GAP-014.
 ### GAP-015 — Durable batch/session/athlete manifest and verified-run gate
 
 **Priority:** P0  
-**Area:** upload model, Supabase, mobile session state, R2 keys, pipeline admission.
+**Area:** upload model, the database, mobile session state, R2 keys, pipeline admission.
 
 **Foundation implemented**
 
@@ -196,7 +196,7 @@ The first large upload is itself an evidence-producing test for GAP-013/GAP-014.
 ### GAP-016 — Dispatch, workflow, run, and operator-status correlation
 
 **Priority:** P0  
-**Area:** Vercel endpoint, GitHub API/Actions, Supabase `pipeline_runs`, mobile status.
+**Area:** web host endpoint, GitHub API/Actions, database `pipeline_runs`, mobile status.
 
 **Current state**
 
@@ -205,7 +205,7 @@ The first large upload is itself an evidence-producing test for GAP-013/GAP-014.
 
 **Remaining closure bar**
 
-- [ ] Vercel Production has the required repository/token variable names and minimum permissions.
+- [ ] web host production has the required repository/token variable names and minimum permissions.
 - [ ] One controlled app action correlates app response → API → `pipeline_runs` → exact GitHub run ID/URL/attempt/commit → running/progress → terminal state → app status.
 - [ ] Queueing is represented as queued, not processing.
 - [ ] Forced dispatch failure and forced workflow failure surface durably and recoverably in the app.
@@ -334,29 +334,29 @@ The first large upload is itself an evidence-producing test for GAP-013/GAP-014.
 ### GAP-023 — Production deployment, database migration, and environment parity
 
 **Priority:** P0  
-**Area:** Vercel Production, EAS, GitHub Actions, Supabase, configuration.
+**Area:** web host production, EAS, GitHub Actions, the database, configuration.
 
 **Foundation implemented**
 
 - [x] Upload release workflow enforces migration → schema verification → real R2 probe → Android build order.
 - [x] Required upload tables use RLS and server-only service-role writes.
 - [x] The workflow records schema/R2/APK artifacts without exposing secret values.
-- [x] Release-gate hardening under review adds exact Vercel commit/alias verification, protected secret-name preflight, a checksum migration ledger, comprehensive schema/RLS/grant verification, biometric-removal execution and runtime scans, exact R2 retry/ETag/hash/delete evidence, production API lifecycle smoke, and authoritative EAS cloud-build metadata.
+- [x] Release-gate hardening under review adds exact web host commit/alias verification, protected secret-name preflight, a checksum migration ledger, comprehensive schema/RLS/grant verification, biometric-removal execution and runtime scans, exact R2 retry/ETag/hash/delete evidence, production API lifecycle smoke, and authoritative EAS cloud-build metadata.
 - [x] The batch-membership migration under review fixes reserved-capacity double counting so the first source does not inflate a pre-created one-file batch from one expected file to two.
 - [x] Focused implementation and blocked-state evidence is maintained in `docs/audit/production-release-gate-20260724.md`.
 
 **Still required for experiment entry/closure**
 
 - [ ] The release-gate PR is approved and merged; the protected workflow runs from the resulting exact `main` SHA.
-- [ ] Vercel Production is `READY`, contains that exact approved SHA, and the production domain aliases the same deployment ID.
+- [ ] web host production is `READY`, contains that exact approved SHA, and the production domain aliases the same deployment ID.
 - [ ] Production API smoke passes against that domain with correlated batch/source/session/database state and negative authorization/scope cases.
-- [ ] Required Vercel variable names and independent GitHub Actions secret names exist and preflight passes without revealing values.
+- [ ] Required web host variable names and independent GitHub Actions secret names exist and preflight passes without revealing values.
 - [ ] Every release migration is applied in order, the checksum ledger matches, an idempotent rerun passes, and comprehensive schema/RLS/policy/grant verification contains no `false`.
 - [ ] The biometric-removal migration and live no-biometric schema/runtime verification pass; registration, login, profile, Discover, checkout, support, and delivery remain operational.
 - [ ] Both real R2 probes pass with exact ETags, retry, ascending completion, size/SHA-256 checks, non-MD5 multipart ETag proof, deletion, and post-delete absence.
 - [ ] The exact EAS cloud build ID, commit, profile, runtime version, channel, distribution, APK SHA-256, and artifact identity are retained.
 - [ ] That exact APK is installed on the target Android phone; installation and SD/USB behavior remain GAP-014/device evidence.
-- [ ] Rollback steps are documented; destructive database recovery remains unverified until the actual Supabase backup/PITR path is dry-validated.
+- [ ] Rollback steps are documented; destructive database recovery remains unverified until the actual database backup/PITR path is dry-validated.
 
 ### GAP-024 — Durable feedback/evaluation/learning loop
 
@@ -439,7 +439,7 @@ Create a SportReel-specific, mobile-first human annotation system that establish
 - [x] Official Google Vertex AI Data Labeling, dataset-versioning, HITL/deprecation, and evaluation-isolation guidance was reviewed.
 - [x] Official AWS Ground Truth video, verification/adjustment, save/resume, worker-instruction, and A2I guidance was reviewed.
 - [x] Official Azure Machine Learning project, queue, review, consensus, uncertainty, export, and access guidance was reviewed.
-- [x] Official Android touch-target, Supabase RLS/secret, and Cloudflare R2 signed-read guidance was reviewed.
+- [x] Official Android touch-target, database RLS/secret, and Cloudflare R2 signed-read guidance was reviewed.
 - [x] Architecture, logical data model, mobile UX, operator workflow, security model, blind contract, metrics, phases, and migration plan are documented.
 
 **Future implementation checklist**
@@ -502,14 +502,14 @@ The complete official-source list and decision mapping are maintained in `docs/g
 - AWS A2I workflow, instructions, monitoring, workforce, and security;
 - Azure Machine Learning labeling projects, queues, review, uncertainty, consensus, export, and labeler access;
 - Android mobile accessibility;
-- Supabase RLS/secret/API security;
+- database RLS/secret/API security;
 - Cloudflare R2 exact-object presigned access.
 
 ## 7. Required experiment artifact bundle
 
 Every production-style experiment must retain one correlated bundle containing:
 
-- repository commit, Vercel deployment, EAS build/upload, installed-app build identity, workflow run, pipeline run, and batch IDs;
+- repository commit, web host deployment, EAS build/upload, installed-app build identity, workflow run, pipeline run, and batch IDs;
 - durable upload batch/source rows, source-size evidence, SHA-256, exact-duplicate audit, multipart part ledger, R2 keys, final size/hash, retry, abort, and cleanup evidence;
 - frozen expected athlete/action/wave inventory;
 - for quality-closure experiments: frozen GAP-027 dataset version, manifest hash, accepted revision IDs, taxonomy/instruction versions, and blind-boundary proof;
@@ -529,7 +529,7 @@ The experiment is invalid for closure claims if required artifacts are missing, 
 1. Complete GAP-023's post-merge release evidence and install the generated APK.
 2. Execute the small controlled upload smoke, then the real GAP-013/GAP-014 interruption/restart/storage test.
 3. Prove GAP-015 with exact duplicate and two-to-three-file batch/isolation evidence; add explicit session/athlete grouping metadata.
-4. Prove GAP-016 with one correlated app → API → Actions → Supabase → app transition.
+4. Prove GAP-016 with one correlated app → API → Actions → the database → app transition.
 5. Implement GAP-027 only after those infrastructure/upload dependencies close; validate the mobile workflow and freeze a pilot dataset version.
 6. Measure/tune GAP-017, GAP-018, and GAP-019 on separate development footage without exposing the frozen holdout truth to the pipeline.
 7. Execute GAP-020 against the frozen GAP-027 version, then run the separate post-run evaluator and review every video/artifact.

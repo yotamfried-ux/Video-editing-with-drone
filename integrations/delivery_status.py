@@ -27,7 +27,7 @@ def mark_delivery_run(**fields) -> None:
         return
 
     try:
-        from integrations.supabase_uploader import _supabase
+        from integrations.reel_store import _db
 
         now = datetime.now(timezone.utc).isoformat()
         stage = fields.get("stage")
@@ -37,6 +37,6 @@ def mark_delivery_run(**fields) -> None:
         if status in _TERMINAL_STATUSES and stage in _TERMINAL_STAGES:
             fields.setdefault("finished_at", now)
 
-        _supabase().table("delivery_runs").update(fields).eq("id", run_id).execute()
+        _db().table("delivery_runs").update(fields).eq("id", run_id).execute()
     except Exception as exc:  # pragma: no cover - telemetry must not break delivery
         logger.warning("Failed to update delivery run %s: %s", run_id, exc)

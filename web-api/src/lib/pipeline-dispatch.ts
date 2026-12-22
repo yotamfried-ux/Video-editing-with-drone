@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
 import { githubDispatchError } from '@/lib/github-dispatch-error';
 import { cloudRunToken, dispatchRef, isRunnerConfigured, jobTarget, RUNNER_NOT_CONFIGURED } from '@/lib/job-dispatch';
 import {
@@ -14,17 +14,17 @@ import {
 
 const runStore: RunStore = {
   async insertRun(row) {
-    const { data, error } = await supabaseAdmin.from('pipeline_runs').insert(row).select('id, queued_at').single();
+    const { data, error } = await dbClient.from('pipeline_runs').insert(row).select('id, queued_at').single();
     return { data: (data as RunRecord | null) ?? null, error: error?.message ?? null };
   },
   async listActiveRuns(cutoffIso, excludeId) {
-    const { data, error } = await supabaseAdmin.from('pipeline_runs')
+    const { data, error } = await dbClient.from('pipeline_runs')
       .select('id, queued_at, status, stage, github_run_id')
       .in('status', ['queued', 'running']).gte('queued_at', cutoffIso).neq('id', excludeId);
     return { data: (data as ActiveRun[] | null) ?? null, error: error?.message ?? null };
   },
   async updateRun(id, patch, onlyIfStage) {
-    let query = supabaseAdmin.from('pipeline_runs').update(patch).eq('id', id);
+    let query = dbClient.from('pipeline_runs').update(patch).eq('id', id);
     if (onlyIfStage) query = query.eq('stage', onlyIfStage);
     const { error } = await query;
     return { error: error?.message ?? null };

@@ -4,7 +4,7 @@
 Maestro/adb prove what the device did. This tool proves what the backend and R2
 recorded, without trusting any UI text, plus parses device-side durable state,
 the part log and the foreground notification. Pure check functions are unit
-tested (test_background_upload_evidence.py); the CLI wires them to Supabase REST,
+tested (test_background_upload_evidence.py); the CLI wires them to the database REST endpoint,
 the production operator API and R2. Secrets come from the environment only and are
 never written to evidence files.
 """
@@ -237,9 +237,9 @@ def _http(method: str, url: str, headers: dict[str, str], body: Any | None = Non
             return e.code, {"error": raw[:300].decode("utf-8", "replace")}
 
 
-def _supabase(path: str, method: str = "GET", body: Any | None = None) -> tuple[int, Any]:
-    key = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
-    base = os.environ["SUPABASE_URL"].rstrip("/")
+def _db(path: str, method: str = "GET", body: Any | None = None) -> tuple[int, Any]:
+    key = os.environ["DB_REST_KEY"]
+    base = os.environ["DB_REST_URL"].rstrip("/")
     return _http(method, f"{base}/rest/v1/{path}", {"apikey": key, "Authorization": f"Bearer {key}", "Content-Type": "application/json", "Prefer": "return=representation"}, body)
 
 
@@ -262,15 +262,15 @@ def _write(path: str | None, payload: dict[str, Any]) -> None:
 
 def cmd_final(a: argparse.Namespace) -> int:
     q = urllib.parse.urlencode({"select": ROW_COLUMNS, "batch_id": f"eq.{a.batch_id}", "order": "created_at.asc"})
-    status, rows = _supabase(f"source_uploads?{q}")
+    status, rows = _db(f"source_uploads?{q}")
     if status != 200:
-        raise SystemExit(f"Supabase source_uploads read failed with HTTP {status}")
+        raise SystemExit(f"database source_uploads read failed with HTTP {status}")
     parts: dict[str, list[dict[str, Any]]] = {}
     if rows:
         ids = ",".join(r["id"] for r in rows)
-        status, plist = _supabase(f"source_upload_parts?select=source_upload_id,part_number&source_upload_id=in.({ids})")
+        status, plist = _db(f"source_upload_parts?select=source_upload_id,part_number&source_upload_id=in.({ids})")
         if status != 200:
-            raise SystemExit(f"Supabase source_upload_parts read failed with HTTP {status}")
+            raise SystemExit(f"database source_upload_parts read failed with HTTP {status}")
         for p in plist:
             parts.setdefault(p["source_upload_id"], []).append(p)
     client, bucket = _r2()
@@ -314,7 +314,7 @@ def cmd_gate_incomplete(a: argparse.Namespace) -> int:
 def cmd_gate_ready(a: argparse.Namespace) -> int:
     # The route's own predicate (assert_upload_batch_ready) is evaluated read-only. A real pipeline dispatch is
     # intentionally not performed: it would launch a production pipeline run on test footage.
-    status, body = _supabase("rpc/assert_upload_batch_ready", "POST", {"p_batch_id": a.batch_id})
+    status, body = _db("rpc/assert_upload_batch_ready", "POST", {"p_batch_id": a.batch_id})
     result = body[0] if isinstance(body, list) and body else body
     errors = [f"assert_upload_batch_ready HTTP {status}: {(result or {}).get('message') if isinstance(result, dict) else result}"] if status != 200 or not isinstance(result, dict) else check_gate_ready(result, expected_count=a.expected)
     _write(a.out, {"check": "gate-ready", "result": "PASS" if not errors else "FAIL", "failures": errors, "http_status": status,
@@ -329,7 +329,7 @@ def cmd_gate_ready(a: argparse.Namespace) -> int:
 
 def cmd_cancel_batch(a: argparse.Namespace) -> int:
     """Teardown only: stop a qualification batch from lingering as a 'ready' batch in production."""
-    status, _ = _supabase(f"upload_batches?batch_id=eq.{urllib.parse.quote(a.batch_id)}&pipeline_run_id=is.null", "PATCH", {"state": "cancelled"})
+    status, _ = _db(f"upload_batches?batch_id=eq.{urllib.parse.quote(a.batch_id)}&pipeline_run_id=is.null", "PATCH", {"state": "cancelled"})
     print(f"cancel-batch HTTP {status}")
     return 0
 
@@ -337,7 +337,7 @@ def cmd_cancel_batch(a: argparse.Namespace) -> int:
 def cmd_purge_batch(a: argparse.Namespace) -> int:
     """Remove only this qualification batch's R2 objects and rows (after evidence is captured)."""
     q = urllib.parse.urlencode({"select": ROW_COLUMNS, "batch_id": f"eq.{a.batch_id}"})
-    status, rows = _supabase(f"source_uploads?{q}")
+    status, rows = _db(f"source_uploads?{q}")
     if status != 200:
         print(f"purge skipped: read failed HTTP {status}")
         return 0
@@ -354,8 +354,8 @@ def cmd_purge_batch(a: argparse.Namespace) -> int:
         client.abort_multipart_upload(Bucket=bucket, Key=u["Key"], UploadId=u["UploadId"])
     if rows:
         ids = ",".join(r["id"] for r in rows)
-        _supabase(f"source_uploads?id=in.({ids})", "DELETE")
-    _supabase(f"upload_batches?batch_id=eq.{urllib.parse.quote(a.batch_id)}&pipeline_run_id=is.null", "DELETE")
+        _db(f"source_uploads?id=in.({ids})", "DELETE")
+    _db(f"upload_batches?batch_id=eq.{urllib.parse.quote(a.batch_id)}&pipeline_run_id=is.null", "DELETE")
     print(f"purged qualification batch {a.batch_id}: r2_objects={deleted} rows={len(rows)}")
     return 0
 

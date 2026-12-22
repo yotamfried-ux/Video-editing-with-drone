@@ -12,7 +12,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { PaperProvider } from 'react-native-paper';
 import { paperTheme } from '@/shared/constants/paperTheme';
-import { supabase } from '@/shared/lib/supabase';
+import { sessionClient } from '@/shared/lib/session';
 import { useAuthStore } from '@/shared/hooks/useAuth';
 import { setCrashContext, installJsCrashReporter } from '@/shared/lib/crashReporter';
 import { initSplashScreen, hideSplashScreen } from '@/shared/lib/splash';
@@ -46,13 +46,13 @@ export default function RootLayout() {
   });
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    sessionClient.auth.getSession().then(({ data: { session } }) => {
       setSession(session);
       if (session) syncPushToken(session.user.id).catch(() => {});
     });
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_, session) => {
+    } = sessionClient.auth.onAuthStateChange((_, session) => {
       setSession(session);
       if (session) syncPushToken(session.user.id).catch(() => {});
     });

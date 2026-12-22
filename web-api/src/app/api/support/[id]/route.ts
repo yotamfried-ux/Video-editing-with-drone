@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
 import { requireOperator } from '@/lib/operator-auth';
 import { enforceRateLimit } from '@/lib/ratelimit';
 
@@ -25,7 +25,7 @@ export async function PATCH(
     return NextResponse.json({ error: 'Reply text required' }, { status: 400 });
   }
 
-  const { data: ticket } = await supabaseAdmin
+  const { data: ticket } = await dbClient
     .from('support_tickets')
     .update({
       operator_reply: reply,
@@ -40,7 +40,7 @@ export async function PATCH(
 
   // Push notification to every device the athlete registered (see /api/push-token).
   const { data: devices } = ticket.user_id
-    ? await supabaseAdmin.from('push_tokens').select('token').eq('user_id', ticket.user_id)
+    ? await dbClient.from('push_tokens').select('token').eq('user_id', ticket.user_id)
     : { data: [] };
   const messages = (devices ?? []).map((device) => ({
     to: device.token as string,

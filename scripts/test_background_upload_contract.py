@@ -49,7 +49,7 @@ def main() -> int:
         'foregroundServiceType="dataSync"', "FOREGROUND_SERVICE_DATA_SYNC", "SystemForegroundService",
     ])
 
-    # No R2 / Supabase service credentials anywhere in the native or JS upload path.
+    # No R2 / database service credentials anywhere in the native or JS upload path.
     for name in ("HttpUploadApi.kt", "AndroidAdapters.kt", "BackgroundUploadWorker.kt", "SportReelSourceReaderModule.kt"):
         forbid(f"native {name}", read(KT / name), [r"R2_SECRET", r"R2_ACCESS", r"SERVICE_ROLE", r"aws_secret", r"accountid"])
     forbid("backgroundUploadRuntime", read("mobile/src/features/operator/lib/backgroundUploadRuntime.ts"),
