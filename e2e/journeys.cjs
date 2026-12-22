@@ -42,8 +42,10 @@ const api = async (url, init = {}) => {
 };
 const approve = (body) => api('/api/operator/drafts/approve', { method: 'POST', body: JSON.stringify(body) });
 const jobs = () => fs.readFileSync(process.env.E2E_JOBS_LOG, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
+// Waits for the message first: it opens a moment after the server answers, and one left open covers the next screen.
 async function closeMessages() {
   const ok = page.getByText('OK', { exact: true });
+  await ok.first().waitFor();
   while (await ok.count()) await ok.first().click();
 }
 async function choose(files) {
