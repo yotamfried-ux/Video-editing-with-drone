@@ -426,6 +426,31 @@ def test_opt05_adaptive_inference_window_escalation() -> None:
     assert after_stitch["track_stitching"]["canonical_track_count"] == 1
 
 
+def test_one_athlete_seen_by_both_passes_keeps_one_track_id() -> None:
+    """The passes sample different frames; the same rider must not end up as two tracks, nor two riders as one."""
+    from pipeline.perception.adaptive_inference import merge_escalated_detections
+
+    def det(frame: int, x: float, track: int) -> dict:
+        return {"frame_index": frame, "time_sec": frame / 60.0, "bbox_xyxy": [x, 300.0, x + 60.0, 420.0],
+                "frame_width": 1920, "frame_height": 1080, "confidence": 0.8, "class_id": 0, "track_id": track}
+
+    window = [{"start_sec": 0.0, "end_sec": 2.0, "reasons": ["low_confidence_track"]}]
+    # Rider A moves right, rider B stays 200 px away; the primary pass sees both on every 5th frame.
+    primary = [det(f, 400.0 + f, 1) for f in range(0, 101, 5)] + [det(f, 900.0, 2) for f in range(0, 101, 5)]
+    fine = [det(f, 402.0 + f, 7) for f in range(0, 101, 2)] + [det(f, 902.0, 8) for f in range(0, 101, 2)]
+    merged, stats = merge_escalated_detections(primary, fine, window)
+    riders = {t: {round(d["bbox_xyxy"][0]) > 700 for d in merged if d["track_id"] == t} for t in {d["track_id"] for d in merged}}
+    assert stats["cross_pass_tracks_joined"] == 2
+    assert sorted(map(sorted, riders.values())) == [[False], [True]]  # two tracks, each following one rider only
+
+    # A primary track that jumps from A to B must not weld the two high-resolution tracks together.
+    switched = [det(f, 400.0 + f if f <= 50 else 900.0, 1) for f in range(0, 101, 5)]
+    merged, stats = merge_escalated_detections(switched, fine, window)
+    on_a = {d["track_id"] for d in merged if d["frame_index"] == 52 and d["bbox_xyxy"][0] < 700}
+    on_b = {d["track_id"] for d in merged if d["frame_index"] == 52 and d["bbox_xyxy"][0] > 700}
+    assert on_a and on_b and not on_a & on_b
+
+
 def test_opt06_internal_activity_windows_and_remapping() -> None:
     """OPT-06: Internal activity window slicing, exact piecewise timestamp remap, and low-confidence fallback."""
     from pipeline.activity_window import compute_internal_activity_windows
@@ -527,6 +552,7 @@ def main() -> int:
     test_opt04_and_opt07_tiered_qa_and_render_qa_cache()
     print("ok  OPT-04 & OPT-07 tiered QA gate and deterministic render/QA cache invalidation")
     test_opt05_adaptive_inference_window_escalation()
+    test_one_athlete_seen_by_both_passes_keeps_one_track_id()
     print("ok  OPT-05 adaptive window-level high-res escalation and track bridging")
     test_opt06_internal_activity_windows_and_remapping()
     print("ok  OPT-06 internal activity window slicing and piecewise timestamp remapping")

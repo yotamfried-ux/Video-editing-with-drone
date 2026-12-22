@@ -730,3 +730,22 @@ All actionable gaps across `§1–§18` (`PQ-01..41`, `PA-01..16`, `MEM-01..06`,
 
 
 Do not delete historical evidence, code commit history, model weights, or operator-approved media to enforce the rule. Quarantine per-source decision data only from the *inference execution plane*. Keep the evaluator independent.
+
+---
+
+## 20. One athlete under two track ids (`PQ-04`) — 2026-12-22
+
+**Cause.** Perception runs twice on most clips: every 5th frame at 640 px, then every 2nd frame at 1280 px inside weak windows. `merge_escalated_detections` matched the two passes frame by frame, so on frames that only one pass sampled the same rider kept two ids (for example `2` and `10001`). Each id covered only part of the ride, which feeds the continuity, runner-up, framing and tail gates.
+
+**Fix.** `unify_cross_pass_tracks` joins a primary track to the high-resolution track whose path it lies on at the times in between. Tracks seen in the same frame are never joined.
+
+| Measured on (no model call) | Before | After |
+|---|---|---|
+| 6 sidecars from the October cloud runs (4K): share of frames with the main rider on one id | 0.50–0.68 | 0.83–1.00 |
+| 13 real 720p proxies, 12 of them split: same measure | 0.38–0.78 | 0.85–0.99 |
+| Proxy 0131 (one id already): same measure | 0.86 | 0.86 |
+| Box overlap between passes, about 2,000 track pairs | about 0 for 1,728 pairs, 0.6 or more for 275 | — |
+
+Main-rider crops from 9 proxies were viewed across the whole clip: the box stays on the same person in all 9.
+
+**State: PATCHED (REPLAYED).** Reel-level effect on GT-v1 is not measured yet; it needs a run with the real model.
