@@ -16,7 +16,7 @@ from pathlib import Path
 from langsmith import traceable
 
 import config
-from pipeline.event_length import action_length
+from pipeline.event_length import active_source_duration, is_fragment
 from integrations import llm_cache as _llm_cache
 from integrations.gemini import genai, upload_video as _upload_video, delete_video as _delete_video
 from integrations.ffmpeg import get_reel_specs
@@ -828,6 +828,13 @@ If no action moments exist at all: {"activity": "unknown", "persons": []}
 """
 
 
+def _padded_end(start: float, end: float) -> float:
+    """Default-length end for an event without precise timing, never past the end of the recording."""
+    duration = active_source_duration()
+    padded = start + _MIN_CLIP_SEC
+    return padded if duration is None else max(end, min(padded, duration))
+
+
 def _optional_phase_time(value) -> float | None:
     """Parse an optional setup_start/peak_time/outcome_end field.
 
@@ -889,13 +896,13 @@ def _parse_session(raw_text: str) -> dict:
             end    = float(ev.get("end", start + 10))
             # Drop fragments below MIN_EVENT_SEC instead of padding them out:
             # a 2s ripple padded to 6s is 4s of nothing — it kills the hook.
-            if action_length(start, end) < config.MIN_EVENT_SEC:
+            if is_fragment(start, end, config.MIN_EVENT_SEC, setup_start=ev.get("setup_start")):
                 logger.info("Dropping %.1fs fragment '%s' @%.1fs (< %.0fs min)",
                             end - start, ev.get("type", "?"), start, config.MIN_EVENT_SEC)
                 continue
             timing = _timing_fields(ev)
             if end - start < _MIN_CLIP_SEC and not timing["timing_precise"]:
-                end = start + _MIN_CLIP_SEC
+                end = _padded_end(start, end)
             crop_x = float(ev.get("crop_x", 0.5))
             crop_x = max(0.0, min(1.0, crop_x))
             crop_y = float(ev.get("crop_y", 0.65))
@@ -1182,13 +1189,13 @@ def _parse_analysis(raw_text: str) -> dict:
         start  = float(ev.get("start", 0))
         end    = float(ev.get("end", start + 10))
         # Drop fragments below MIN_EVENT_SEC instead of padding them out (see _parse_session)
-        if action_length(start, end) < config.MIN_EVENT_SEC:
+        if is_fragment(start, end, config.MIN_EVENT_SEC, setup_start=ev.get("setup_start")):
             logger.info("Dropping %.1fs fragment '%s' @%.1fs (< %.0fs min)",
                         end - start, ev.get("type", "?"), start, config.MIN_EVENT_SEC)
             continue
         timing = _timing_fields(ev)
         if end - start < _MIN_CLIP_SEC and not timing["timing_precise"]:
-            end = start + _MIN_CLIP_SEC
+            end = _padded_end(start, end)
         crop_x = max(0.0, min(1.0, float(ev.get("crop_x", 0.5))))
         crop_y = max(0.0, min(1.0, float(ev.get("crop_y", 0.65))))
         raw_edit = ev.get("edit") or {}

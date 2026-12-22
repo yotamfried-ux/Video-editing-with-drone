@@ -13,7 +13,7 @@ import math
 import re
 from typing import Any
 
-from pipeline.event_length import action_length
+from pipeline.event_length import is_fragment
 
 _INSTALL_FLAG = "_sportreel_raw_timestamp_recovery_installed"
 _CHUNK_BRIDGE_FLAG = "_sportreel_raw_timestamp_chunk_bridge_installed"
@@ -91,7 +91,8 @@ def recover_event_timestamp(
     interpreted_start = raw_start
     interpreted_end = raw_end
     used_recovery = False
-    if action_length(raw_start, raw_end) < min_event_sec:
+    if is_fragment(raw_start, raw_end, min_event_sec, setup_start=event.get("setup_start"),
+                   source_duration=max_duration_sec):
         minute_start = _minute_second_value(raw_start)
         minute_end = _minute_second_value(raw_end)
         within_source = (

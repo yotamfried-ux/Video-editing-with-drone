@@ -13,11 +13,9 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
+from pipeline.event_length import MIN_RECORDING_EDGE_RIDE_SEC, RECORDING_EDGE_SEC
+
 _MIN_USABLE_EVENT_SEC = 4.0
-# A ride the camera cut short (it touches the first or last frame of the recording) may be shorter than a usable
-# clip. It is real, so the window takes the missing time from the recorded seconds next to it instead of being lost.
-_MIN_RECORDING_EDGE_RIDE_SEC = 2.5
-_RECORDING_EDGE_SEC = 0.5
 _BOUNDARY_TOLERANCE_SEC = 1.0
 _ACTIVE_SOURCE: ContextVar[tuple[str, float] | None] = ContextVar("sportreel_chunk_source", default=None)
 _INSTALL_FLAG = "_sportreel_chunk_timeline_runtime_installed"
@@ -167,13 +165,17 @@ def _resolve_interpretation(
 
 def _widen_at_recording_edge(start: float, end: float, *, offset: float, duration: float,
                              spec: dict[str, Any], min_duration_sec: float) -> tuple[float, float] | None:
-    """Real footage that brings a ride cut by the recording to the minimum length, or None."""
-    if end - start < _MIN_RECORDING_EDGE_RIDE_SEC or duration < min_duration_sec:
+    """Real footage that brings a ride cut by the recording to the minimum length, or None.
+
+    A ride the camera cut short is real, so it takes the missing time from the recorded seconds next to it.
+    """
+    if end - start < MIN_RECORDING_EDGE_RIDE_SEC or duration < min_duration_sec:
         return None
-    if spec.get("is_last_chunk") and duration - end <= _RECORDING_EDGE_SEC:
+    min_duration_sec = min(duration, min_duration_sec + 0.1)   # the editor re-checks the minimum after rounding
+    if spec.get("is_last_chunk") and duration - end <= RECORDING_EDGE_SEC:
         end = duration
         return max(0.0, min(start, end - min_duration_sec)), end
-    if offset <= 0.0 and start <= _RECORDING_EDGE_SEC:
+    if offset <= 0.0 and start <= RECORDING_EDGE_SEC:
         return 0.0, min(duration, max(end, min_duration_sec))
     return None
 

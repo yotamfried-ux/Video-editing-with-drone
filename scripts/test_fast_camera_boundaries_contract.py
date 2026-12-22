@@ -80,15 +80,34 @@ def test_sparse_track_never_trims_one_side() -> None:
 def test_ride_cut_by_the_recording_is_kept() -> None:
     spec = build_chunk_specs(5.421, 480.0, 1)[0]
     kept = normalize_chunk_window(1.5, 5.2, spec)
-    assert kept["valid"] and kept["source_start"] == 1.42 and kept["source_end"] == 5.42, kept
+    assert kept["valid"] and kept["source_start"] == 1.32 and kept["source_end"] == 5.42, kept
     assert kept["recording_edge_widened"] is True
     head = normalize_chunk_window(0.0, 3.4, build_chunk_specs(20.0, 480.0, 1)[0])
-    assert head["valid"] and (head["source_start"], head["source_end"]) == (0.0, 4.0), head
+    assert head["valid"] and (head["source_start"], head["source_end"]) == (0.0, 4.1), head
     long = build_chunk_specs(20.0, 480.0, 1)[0]
     assert not normalize_chunk_window(8.0, 11.5, long)["valid"], "a short event in mid-recording stays out"
     assert not normalize_chunk_window(18.0, 20.0, long)["valid"], "under 2.5 s is not a ride"
     first = build_chunk_specs(900.0, 480.0, 2)[0]
     assert not normalize_chunk_window(476.5, 479.9, first)["valid"], "the end of a chunk is not the end of the recording"
+
+
+def test_short_rides_are_measured_on_what_the_cut_shows() -> None:
+    from pipeline.event_length import is_fragment
+    from pipeline.raw_timestamp_recovery import recover_event_timestamp
+    from pipeline.stages.selector_candidates import build_selector_candidate_events
+    assert is_fragment(5.5, 10.0, 5.0), "4.5 s without a reported build-up stays out"
+    assert not is_fragment(5.5, 10.0, 5.0, setup_start=3.5), "its paddle-in belongs to the clip"
+    assert is_fragment(5.5, 7.5, 5.0, setup_start=0.0), "a 2 s ripple stays out, however long the wait before it"
+    assert not is_fragment(1.5, 5.2, 5.0, source_duration=5.42), "the recording ended mid-ride"
+    assert is_fragment(1.5, 5.2, 5.0, source_duration=60.0), "the same length in mid-recording"
+    assert is_fragment(3.6, 5.2, 5.0, source_duration=5.42), "under 2.5 s is not a ride"
+    # Compact MM.SS answers are still recovered (7.05-7.39 is 34 s, not a 0.34 s fragment).
+    fixed = recover_event_timestamp({"start": 7.05, "end": 7.39}, 5.0, max_duration_sec=480.0)
+    assert (fixed["start"], fixed["end"]) == (425.0, 459.0), fixed
+    rows = build_selector_candidate_events(
+        [{"id": "a", "events": [{"start": 5.5, "end": 10.0, "setup_start": 3.5, "score": 7}]}],
+        source_video="x.mp4", min_event_sec=5.0)
+    assert rows["candidates"][0]["selected"] is True, rows
 
 
 def test_event_dropped_for_missing_track_has_a_recorded_reason() -> None:
