@@ -167,6 +167,37 @@ def test_partial_mode_does_not_forgive_integrity_errors() -> None:
     assert any("athlete E: eligible athlete has no primary publishable reel" in e for e in errs), errs
 
 
+def test_an_athlete_whose_every_event_was_left_out_for_a_reason_is_explained() -> None:
+    # Real case 0235: the whole recording is 3.8 s, so its one ride was left out, and the run failed on it.
+    def explained(*others: dict[str, Any]) -> dict[str, Any]:
+        data = manifest(*others, {**athlete("E", []), "explicit_hard_reject_reason": "insufficient_time_inside_chunk"})
+        data["summary"]["coverage_gap_count"] -= 1
+        return contract.evaluate_gate(data, mode="partial")
+
+    assert explained(athlete("A", [part(1, "A1.mp4")]))["passed"]
+    assert not explained()["passed"], "a run without any reel is never a success"
+
+    from integrations import event_funnel
+    with tempfile.TemporaryDirectory() as tmp:
+        previous = os.environ.get("TMP_DIR")
+        os.environ["TMP_DIR"] = tmp
+        kept, dropped = {"event_uid": "ev2_kept"}, {"event_uid": "ev2_dropped"}
+        event_funnel.record_left_out("a.mp4", dropped, "insufficient_time_inside_chunk")
+        assert event_funnel.all_left_out_reason([dropped]) == "insufficient_time_inside_chunk"
+        for lost in ([dropped, kept], [{}], []):
+            assert event_funnel.all_left_out_reason(lost) is None, "an event that vanished must still fail the run"
+
+        from pipeline import publishable_reel_policy as policy
+        policy.initialize_manifest()
+        for event in (dropped, kept):
+            row = policy.record_athlete_outcome(
+                sport="surfing", athlete_label=event["event_uid"], final_reels=[],
+                events_by_reel={"__eligible_input__": [event]}, flagged_paths=set())
+            assert bool(row.get("explicit_hard_reject_reason")) is (event is dropped), row
+        assert policy._read_manifest()["summary"]["coverage_gap_count"] == 1
+        os.environ.pop("TMP_DIR") if previous is None else os.environ.update(TMP_DIR=previous)
+
+
 def test_a_published_part_must_still_satisfy_every_check() -> None:
     data = mixed()
     data["athletes"][0]["parts"][0]["has_audio"] = True  # A1 is published and carries audio

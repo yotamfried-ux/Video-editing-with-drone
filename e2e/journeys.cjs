@@ -196,9 +196,9 @@ async function operator(browser, signedIn) {
 
   const mixed = 'review/surf_two_videos_part1.mp4';
   await step('a draft is refused when it failed QA or its athlete was not confirmed', async () => {
-    check((await approve({ file_id: 'review/surf_dan_part1.mp4', same_athlete_confirmed_for: 'r3' })).status === 409, 'a failed draft was approved');
+    check((await approve({ file_id: 'review/surf_dan_part1.mp4', confirmed_for: 'r3' })).status === 409, 'a failed draft was approved');
     check((await approve({ file_id: mixed })).status === 409, 'approved without an answer');
-    check((await approve({ file_id: mixed, same_athlete_confirmed_for: 'older' })).status === 409, 'approved with an answer about another version');
+    check((await approve({ file_id: mixed, confirmed_for: 'older' })).status === 409, 'approved with an answer about another version');
   });
   await step('the operator approves a draft', async () => {
     await open('review');
@@ -210,13 +210,18 @@ async function operator(browser, signedIn) {
   });
   await step('the operator confirms that one athlete is in both videos', async () => {
     await shot('review-desktop');
-    await page.getByText('Confirm athlete and approve').first().click();
+    await page.getByTestId('review-approve-surf_two_videos_part1_mp4').click();
     const approved = page.waitForResponse((r) => r.url().includes('/drafts/approve'));
-    await page.getByText('Same athlete, approve').last().click();
+    await page.getByText('Yes, approve').last().click();
     check((await approved).ok(), 'the approval was refused');
     await closeMessages();
     const delivered = jobs().filter((job) => job.PIPELINE_MODE === 'deliver').map((job) => job.DELIVERY_APPROVED_FILE_NAME);
     check(delivered.length === 2, `delivery was requested for ${JSON.stringify(delivered)}`);
+  });
+  await step('the operator confirms a ride the tracker lost for a moment', async () => {
+    const id = 'review/surf_lost_track_part1.mp4';
+    check((await approve({ file_id: id })).status === 409, 'approved without an answer');
+    check((await approve({ file_id: id, confirmed_for: 'r4' })).status === 200, 'the approval was refused');
   });
   await step('a failed request is shown, and trying again works', async () => {
     await page.route('**/api/analytics', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"boom"}' }));

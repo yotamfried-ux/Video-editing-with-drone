@@ -73,6 +73,9 @@ with psycopg.connect(DATABASE_URL, autocommit=True) as conn, conn.cursor() as cu
           issues=[UNCONFIRMED, "qa_gate_review_required"],
           reasons=["qa_gate:IDENTITY_UNCONFIRMED: the same athlete across these sources was not independently confirmed (x)",
                    f"{UNCONFIRMED}:a.mp4"])
+    lost = "qualification:lead_before_verified_actor:ev2_1"
+    draft(cur, "surf_lost_track_part1.mp4", publishable=False, verdict="PASS", revision="r4",
+          issues=[lost], reasons=[f"{lost}:b.mp4"])
     draft(cur, "surf_dan_part1.mp4", publishable=False, verdict="FAIL", revision="r3",
           issues=["actor continuity below threshold"], reasons=["Athlete leaves the frame for 2.1s"])
     cur.execute("INSERT INTO support_tickets(message, status) VALUES ('I paid but cannot find the download button', 'open')")

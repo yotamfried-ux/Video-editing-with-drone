@@ -1,5 +1,5 @@
 import { dbClient } from '@/lib/database';
-import { needsOnlyAthleteConfirmation } from '@/lib/draft-review-policy';
+import { operatorQuestions } from '@/lib/draft-review-policy';
 
 export type DraftPublishabilityAuthority = {
   storage_object_id: string;
@@ -93,8 +93,8 @@ export async function loadAuthoritativeDraftPublishability(
 export async function requireAuthoritativeDraftPublishability(input: {
   storageObjectId: string;
   draftName: string;
-  /** The operator watched exactly this version of the reel and says every clip shows the same athlete. */
-  sameAthleteConfirmedFor?: string | null;
+  /** The operator watched exactly this version of the reel and answered its open questions with yes. */
+  confirmedFor?: string | null;
 }): Promise<DraftPublishabilityAuthority> {
   const authorities = await loadAuthoritativeDraftPublishability([
     { id: input.storageObjectId },
@@ -118,9 +118,9 @@ export async function requireAuthoritativeDraftPublishability(input: {
     && authority.qa_verdict === 'PASS'
     && authority.qa_passed
     && authority.technical_issues.length === 0;
-  const confirmed = Boolean(input.sameAthleteConfirmedFor)
-    && input.sameAthleteConfirmedFor === authority.manifest_revision
-    && needsOnlyAthleteConfirmation(authority);
+  const confirmed = Boolean(input.confirmedFor)
+    && input.confirmedFor === authority.manifest_revision
+    && operatorQuestions(authority).length > 0;
   if (!valid && !confirmed) {
     throw new DraftPublishabilityError(
       'The authoritative pipeline result does not allow this draft to be published.',

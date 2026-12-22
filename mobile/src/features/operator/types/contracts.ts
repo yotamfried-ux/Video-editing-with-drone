@@ -127,7 +127,7 @@ export type DraftRow = {
   approval_blocked?: boolean;
   approval_blocked_reasons?: string[];
   approval_policy_version?: string;
-  needs_athlete_confirmation?: boolean;
+  operator_questions?: ('same_athlete' | 'footage')[];
   authoritative_publishability?: DraftPublishabilityAuthority | null;
   reedit_task?: ReprocessRow | null;
 };

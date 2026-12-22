@@ -4,7 +4,7 @@ import { getFile, moveFile } from '@/lib/google-drive';
 import { moveR2Object, r2Basename, shouldUseR2Storage } from '@/lib/r2-storage';
 import { dbClient } from '@/lib/database';
 import { deliveryJob, isRunnerConfigured, RUNNER_NOT_CONFIGURED, runnerUrl, startJob } from '@/lib/job-dispatch';
-import { evaluateDraftReviewPolicy } from '@/lib/draft-review-policy';
+import { evaluateDraftReviewPolicy, operatorQuestions } from '@/lib/draft-review-policy';
 import {
   DraftPublishabilityError,
   requireAuthoritativeDraftPublishability,
@@ -26,7 +26,7 @@ async function activeReeditTask(draftName: string) {
 }
 
 type DeliveryRunPatch = { status?: string; stage?: string; error?: string; finished_at?: string };
-type ApproveBody = { file_id?: string; same_athlete_confirmed_for?: string };
+type ApproveBody = { file_id?: string; confirmed_for?: string };
 
 export async function approveDraftPost(req: NextRequest) {
   const limited = await enforceRateLimit(req, 'draft-approve', 20, 60);
@@ -53,7 +53,7 @@ export async function approveDraftPost(req: NextRequest) {
     authority = await requireAuthoritativeDraftPublishability({
       storageObjectId: fileId,
       draftName: fileName,
-      sameAthleteConfirmedFor: typeof body.same_athlete_confirmed_for === 'string' ? body.same_athlete_confirmed_for : null,
+      confirmedFor: typeof body.confirmed_for === 'string' ? body.confirmed_for : null,
     });
   } catch (e) {
     if (e instanceof DraftPublishabilityError) {
@@ -129,8 +129,8 @@ export async function approveDraftPost(req: NextRequest) {
         approved_file_name: fileName,
         storage_backend: storageBackend,
         publishability_manifest_revision: authority.manifest_revision,
-        // Only reachable on an unpublishable reel through the operator's own answer (see needsOnlyAthleteConfirmation).
-        same_athlete_confirmed_by_operator: !authority.publishable,
+        // What the operator confirmed by approving; empty for a reel the pipeline passed by itself.
+        confirmed_by_operator: operatorQuestions(authority),
       },
     })
     .select('id')

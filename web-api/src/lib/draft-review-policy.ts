@@ -18,32 +18,50 @@ type PublishabilityEvidence = {
   approval_blocked_reasons: string[];
 };
 
-// The same open question in two situations: clips from different videos, and several rides in one video that the
-// tracker could not connect.
-const SAME_ATHLETE_ISSUES = [
-  'qualification:identity_identity_gate_kept_together_unconfirmed',
-  'qualification:identity_several_people_in_one_source_reel',
-];
-const isSameAthleteIssue = (issue: string) => SAME_ATHLETE_ISSUES.includes(issue);
+/** What only a person who watched the reel can settle: the pipeline is not sure, and QA found nothing wrong. */
+export type OperatorQuestion = 'same_athlete' | 'footage';
+
+// Exact issue, or the issue with the event it is about: `<issue>:<event_uid>`.
+const QUESTION_ISSUES: Record<OperatorQuestion, string[]> = {
+  // Clips from different videos, and several rides in one video that the tracker could not connect.
+  same_athlete: [
+    'qualification:identity_identity_gate_kept_together_unconfirmed',
+    'qualification:identity_several_people_in_one_source_reel',
+  ],
+  // The tracker lost the athlete for part of the clip, or could not measure whether they are really riding.
+  footage: [
+    'qualification:action_uncertain',
+    'qualification:lead_before_verified_actor',
+    'qualification:tail_beyond_verified_actor',
+    'qualification:tail_after_actor_lost_to_recording_end',
+  ],
+};
+
+const isAbout = (text: string, issue: string) => text === issue || text.startsWith(`${issue}:`);
+const questionOf = (text: string) => (Object.keys(QUESTION_ISSUES) as OperatorQuestion[])
+  .find((question) => QUESTION_ISSUES[question].some((issue) => isAbout(text, issue)));
 
 /**
- * True when final QA passed and the one open question is whether every clip shows the same athlete. The pipeline never
- * answers that by itself for clips it could not connect (it once matched two different surfers), so a person who
- * watched the reel does. Any other finding keeps the reel blocked.
+ * The questions a person has to answer before this reel may be sold, or none when watching it cannot settle it: final QA
+ * did not pass, or something else is open. The pipeline never answers them by itself (it once matched two different
+ * surfers).
  */
-export function needsOnlyAthleteConfirmation(evidence: PublishabilityEvidence | null | undefined): boolean {
-  if (!evidence || evidence.publishable || !evidence.qa_evidence_recorded || evidence.qa_verdict !== 'PASS') return false;
-  const issues = evidence.technical_issues;
-  if (!issues.some(isSameAthleteIssue)) return false;
-  if (!issues.every((issue) => isSameAthleteIssue(issue) || issue === 'qa_gate_review_required')) return false;
-  return evidence.approval_blocked_reasons.every((reason) => (
-    reason.startsWith('qa_gate:IDENTITY_UNCONFIRMED:')
-      || reason.startsWith('qa_gate_review_required:')
-      || SAME_ATHLETE_ISSUES.some((issue) => reason.startsWith(`${issue}:`))
+export function operatorQuestions(evidence: PublishabilityEvidence | null | undefined): OperatorQuestion[] {
+  if (!evidence || evidence.publishable || !evidence.qa_evidence_recorded || evidence.qa_verdict !== 'PASS') return [];
+  const asked = evidence.technical_issues.map(questionOf);
+  if (!evidence.technical_issues.every((issue, i) => asked[i] || issue === 'qa_gate_review_required')) return [];
+  const questions = (Object.keys(QUESTION_ISSUES) as OperatorQuestion[]).filter((question) => asked.includes(question));
+  const settled = evidence.approval_blocked_reasons.every((reason) => (
+    questionOf(reason)
+      || (questions.includes('same_athlete') && reason.startsWith('qa_gate:IDENTITY_UNCONFIRMED:'))
+      || (questions.includes('same_athlete') && reason.startsWith('qa_gate_review_required:'))
       // Notes that final QA itself did not count against the reel.
       || reason.startsWith('qa_minor:')
       || reason.startsWith('qa_info:')
   ));
+  // The QA gate asks for a review for its own reasons too; only the open athlete question explains that by itself.
+  if (evidence.technical_issues.includes('qa_gate_review_required') && !questions.includes('same_athlete')) return [];
+  return settled ? questions : [];
 }
 
 export type DraftReviewPolicy = {

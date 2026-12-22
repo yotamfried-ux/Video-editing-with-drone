@@ -150,7 +150,7 @@ export type DraftRow = {
   approval_blocked_reasons: string[];
   approval_policy_version: string;
   /** Final QA passed; only a person can say that all clips show one athlete. Approvable with that answer. */
-  needs_athlete_confirmation: boolean;
+  operator_questions: ('same_athlete' | 'footage')[];
   authoritative_publishability: DraftPublishabilityAuthority | null;
   reedit_task: ReprocessRow | null;
 };

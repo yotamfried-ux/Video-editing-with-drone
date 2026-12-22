@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { evaluateDraftReviewPolicy, needsOnlyAthleteConfirmation } from '../src/lib/draft-review-policy.ts';
+import { evaluateDraftReviewPolicy, operatorQuestions } from '../src/lib/draft-review-policy.ts';
 
 const name = 'DRAFT_surfer QA-FLAGGED_20261222.mp4';
 
@@ -32,19 +32,19 @@ const oneAthleteQuestion = {
 };
 
 test('a reel that passed QA and only waits for "is it one athlete" can be settled by the operator', () => {
-  assert.equal(needsOnlyAthleteConfirmation(oneAthleteQuestion), true);
+  assert.deepEqual(operatorQuestions(oneAthleteQuestion), ['same_athlete']);
 });
 
 test('the operator answer never covers another finding', () => {
-  const change = (patch) => needsOnlyAthleteConfirmation({ ...oneAthleteQuestion, ...patch });
-  assert.equal(needsOnlyAthleteConfirmation(null), false);
-  assert.equal(change({ publishable: true }), false);
-  assert.equal(change({ qa_verdict: 'FAIL' }), false);
-  assert.equal(change({ qa_evidence_recorded: false }), false);
-  assert.equal(change({ technical_issues: ['qa_gate_review_required'] }), false);
-  assert.equal(change({ technical_issues: [...oneAthleteQuestion.technical_issues, 'final_qa_failed'] }), false);
+  const change = (patch) => operatorQuestions({ ...oneAthleteQuestion, ...patch });
+  assert.deepEqual(operatorQuestions(null), []);
+  assert.deepEqual(change({ publishable: true }), []);
+  assert.deepEqual(change({ qa_verdict: 'FAIL' }), []);
+  assert.deepEqual(change({ qa_evidence_recorded: false }), []);
+  assert.deepEqual(change({ technical_issues: ['qa_gate_review_required'] }), []);
+  assert.deepEqual(change({ technical_issues: [...oneAthleteQuestion.technical_issues, 'final_qa_failed'] }), []);
   for (const reason of ['qa_gate:PRIMARY_ACTOR_UNCLEAR: x', 'qa_critical:DUPLICATE_MOMENT: x', 'review_object_replaced']) {
-    assert.equal(change({ approval_blocked_reasons: [...oneAthleteQuestion.approval_blocked_reasons, reason] }), false);
+    assert.deepEqual(change({ approval_blocked_reasons: [...oneAthleteQuestion.approval_blocked_reasons, reason] }), []);
   }
 });
 
@@ -55,10 +55,37 @@ test('two rides in one video that the tracker could not connect are the same que
     technical_issues: [issue],
     approval_blocked_reasons: [`${issue}:MULTI_a.mp4`],
   };
-  assert.equal(needsOnlyAthleteConfirmation(oneVideo), true);
+  assert.deepEqual(operatorQuestions(oneVideo), ['same_athlete']);
   // The mixed reel a real run withheld: QA saw another surfer, so an answer must not release it.
-  assert.equal(needsOnlyAthleteConfirmation({ ...oneVideo, qa_verdict: 'FAIL', technical_issues: [issue, 'final_qa_failed'] }), false);
-  assert.equal(needsOnlyAthleteConfirmation({
+  assert.deepEqual(operatorQuestions({ ...oneVideo, qa_verdict: 'FAIL', technical_issues: [issue, 'final_qa_failed'] }), []);
+  assert.deepEqual(operatorQuestions({
     ...oneVideo, approval_blocked_reasons: [...oneVideo.approval_blocked_reasons, 'qa_gate:IDENTITY_MISMATCH: x'],
-  }), false);
+  }), []);
+});
+
+test('a correct ride the tracker lost for a moment can be settled by the operator', () => {
+  // The rows a real run wrote for correct reels of clips 0220 and 0225.
+  const lead = 'qualification:lead_before_verified_actor';
+  const evidence = (issues) => ({
+    ...oneAthleteQuestion, technical_issues: issues.map((issue) => `${issue}:ev2_1`),
+    approval_blocked_reasons: issues.map((issue) => `${issue}:ev2_1:MULTI_a.mp4`),
+  });
+  assert.deepEqual(operatorQuestions(evidence([lead])), ['footage']);
+  assert.deepEqual(operatorQuestions(evidence([lead, 'qualification:action_uncertain'])), ['footage']);
+  // Measured not to be a ride, or refused by final QA: no answer releases it.
+  assert.deepEqual(operatorQuestions(evidence([lead, 'qualification:action_invalid_action'])), []);
+  assert.deepEqual(operatorQuestions({ ...evidence([lead]), qa_verdict: 'FAIL' }), []);
+  // The QA gate stopped it for a reason of its own (0232: cut before the ride ended).
+  const gated = evidence([lead]);
+  gated.technical_issues.push('qa_gate_review_required');
+  assert.deepEqual(operatorQuestions(gated), []);
+});
+
+test('a reel can have both questions, and both are asked', () => {
+  const extra = 'qualification:tail_beyond_verified_actor:ev2_1';
+  assert.deepEqual(operatorQuestions({
+    ...oneAthleteQuestion,
+    technical_issues: [...oneAthleteQuestion.technical_issues, extra],
+    approval_blocked_reasons: [...oneAthleteQuestion.approval_blocked_reasons, `${extra}:MULTI_a.mp4`],
+  }), ['same_athlete', 'footage']);
 });

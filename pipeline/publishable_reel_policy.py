@@ -510,7 +510,8 @@ def _recompute_summary(payload: dict[str, Any]) -> None:
         "supplemental_publishable_reel_count": sum(
             len(row.get("supplemental_publishable_reels") or []) for row in athletes
         ),
-        "coverage_gap_count": sum(1 for row in athletes if not row.get("primary_publishable_reel")),
+        "coverage_gap_count": sum(1 for row in athletes if not row.get("primary_publishable_reel")
+                                  and not row.get("explicit_hard_reject_reason")),
     }
 
 
@@ -878,6 +879,12 @@ def record_athlete_outcome(
         "blocking_reasons": sorted(set(blocking_reasons)),
         "business_outcome": "render_ready_pending_upload" if any(part["render_ready"] for part in parts) else "no_publishable_variant",
     }
+    if not parts:
+        # Every event was left out for a recorded reason (0235: a 3.8 s recording): explained, not lost.
+        from integrations.event_funnel import all_left_out_reason
+        left_out = all_left_out_reason([event for events in events_by_reel.values() for event in events])
+        if left_out:
+            row["explicit_hard_reject_reason"] = left_out
     _refresh_row_publishability(row)
 
     with _MANIFEST_LOCK:
@@ -920,6 +927,9 @@ def record_athlete_outcome(
             row["blocking_reasons"] = sorted(set(
                 [*(prior.get("blocking_reasons") or []), *row["blocking_reasons"]]
             ))
+            # An athlete with a reel, or whose earlier batch lost an event without a reason, is not "explained".
+            if row["parts"] or not prior.get("explicit_hard_reject_reason"):
+                row.pop("explicit_hard_reject_reason", None)
             _refresh_row_publishability(row)
         existing = [item for item in athletes if item.get("athlete_key") != row["athlete_key"]]
         payload["athletes"] = [*existing, row]
