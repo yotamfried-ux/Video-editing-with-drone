@@ -1,7 +1,8 @@
 .gcloudignore
 .git
 .gitignore
-node_modules/
+# Only the root folder: public/assets/node_modules holds the web app's icon and text fonts.
+/node_modules/
 .next/
 .env*
 *.log
