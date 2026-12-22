@@ -110,6 +110,18 @@ def test_short_rides_are_measured_on_what_the_cut_shows() -> None:
     assert rows["candidates"][0]["selected"] is True, rows
 
 
+def test_unsplit_recording_reaches_the_editor_long_enough() -> None:
+    from pipeline.chunk_timeline_runtime import widen_recording_edge_events
+    session = {"persons": [{"events": [{"start": 2.0, "end": 5.2}, {"start": 0.0, "end": 5.4}]}]}
+    events = widen_recording_edge_events(session, 5.421)["persons"][0]["events"]
+    assert (events[0]["start"], events[0]["end"]) == (1.32, 5.42) and events[0]["end"] - events[0]["start"] >= 4.0, events
+    assert events[1] == {"start": 0.0, "end": 5.4}, "a usable ride is not touched"
+    middle = {"persons": [{"events": [{"start": 8.0, "end": 11.5}]}]}
+    assert widen_recording_edge_events(middle, 20.0)["persons"][0]["events"] == [{"start": 8.0, "end": 11.5}]
+    analyzer = (ROOT / "pipeline/stages/analyzer.py").read_text(encoding="utf-8")
+    assert "widen_recording_edge_events(_analyze_one(video_path)" in analyzer
+
+
 def test_every_event_left_out_has_a_recorded_reason() -> None:
     import build_athlete_coverage_report as coverage
     import build_selection_decision_audit as audit

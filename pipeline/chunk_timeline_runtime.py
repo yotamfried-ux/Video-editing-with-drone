@@ -180,6 +180,24 @@ def _widen_at_recording_edge(start: float, end: float, *, offset: float, duratio
     return None
 
 
+def widen_recording_edge_events(result: dict[str, Any], duration: float | None) -> dict[str, Any]:
+    """The same rule for a recording analysed in one piece, whose events never pass through normalize_chunk_window."""
+    if not duration:
+        return result
+    spec = {"is_last_chunk": True}
+    for person in result.get("persons", []) or []:
+        for event in person.get("events", []) or []:
+            start, end = _num(event.get("start")), _num(event.get("end"))
+            if start is None or end is None or start < 0 or end > duration or end - start >= _MIN_USABLE_EVENT_SEC:
+                continue
+            widened = _widen_at_recording_edge(start, end, offset=0.0, duration=duration, spec=spec,
+                                               min_duration_sec=_MIN_USABLE_EVENT_SEC)
+            if widened is not None:
+                event["start"], event["end"] = round(widened[0], 2), min(duration, round(widened[1], 2))
+                event["recording_edge_widened"] = True
+    return result
+
+
 def normalize_chunk_window(
     start_value: Any,
     end_value: Any,
