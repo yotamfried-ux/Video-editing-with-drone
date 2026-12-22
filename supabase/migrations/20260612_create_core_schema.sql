@@ -99,20 +99,21 @@ drop policy if exists "public_read_pricing" on public.pricing;
 create policy "public_read_pricing" on public.pricing
   for select using (true);
 
--- Seed default prices (no-op if rows already exist).
+-- Seed default prices in agorot (7900 = ₪79; no-op if rows already exist).
 insert into public.pricing (sport, price_ils) values
-  ('surfing',        79),
-  ('swimming',       79),
-  ('skateboarding',  79),
-  ('skiing',         89),
-  ('snowboarding',   89),
-  ('football',       79),
-  ('soccer',         79),
-  ('basketball',     79),
-  ('cycling',        79),
-  ('motocross',      89),
-  ('parkour',        79),
-  ('sport',          79)
+  ('surfing',        7900),
+  ('swimming',       7900),
+  ('skateboarding',  7900),
+  ('skiing',         8900),
+  ('snowboarding',   8900),
+  ('football',       7900),
+  ('soccer',         7900),
+  ('basketball',     7900),
+  ('cycling',        7900),
+  ('motocross',      8900),
+  ('parkour',        7900),
+  ('sport',          7900),
+  ('default',        7900)
 on conflict (sport) do nothing;
 
 -- ─────────────────────────────────────────────

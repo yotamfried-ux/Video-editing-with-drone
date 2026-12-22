@@ -9,7 +9,7 @@ import { FormField } from '@/shared/components/FormField';
 import { useRegistration } from '@/features/auth/hooks/useRegistration';
 import { Colors, Spacing } from '@/shared/constants/theme';
 
-const STEPS = ['Account', 'Profile'] as const;
+const STEPS = ['credentials', 'verify', 'profile'] as const;
 
 export default function RegisterScreen() {
   const router = useRouter();
@@ -20,10 +20,10 @@ export default function RegisterScreen() {
     if (reg.step === 'done') router.replace('/(tabs)/discover');
   }, [reg.step, router]);
 
-  const stepIndex = reg.step === 'credentials' ? 0 : 1;
+  const stepIndex = Math.max(0, STEPS.findIndex((s) => s === reg.step));
 
   return (
-    <SafeArea>
+    <SafeArea width="form">
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.container}
@@ -44,7 +44,7 @@ export default function RegisterScreen() {
         {reg.step === 'credentials' && (
           <View style={styles.form}>
             <Text variant="display" style={{ textAlign: 'center' }}>Create Account</Text>
-            <Text variant="body" color={Colors.textSecondary} style={{ textAlign: 'center' }}>Step 1 of 2 · your sign-in details</Text>
+            <Text variant="body" color={Colors.textSecondary} style={{ textAlign: 'center' }}>Step 1 of 3 · your sign-in details</Text>
             <Spacer size={Spacing.xl} />
             <FormField
               testID="register-email"
@@ -90,10 +90,28 @@ export default function RegisterScreen() {
           </View>
         )}
 
+        {reg.step === 'verify' && (
+          <View style={styles.form}>
+            <Text variant="display" style={{ textAlign: 'center' }}>Check your email</Text>
+            <Text variant="body" color={Colors.textSecondary} style={{ textAlign: 'center' }}>
+              Step 2 of 3 · open the link we sent to {reg.email || 'your email'}
+            </Text>
+            <Spacer size={Spacing.xl} />
+            {reg.error ? <Text testID="register-verify-error" variant="body" color={Colors.danger} style={{ textAlign: 'center' }}>{reg.error}</Text> : null}
+            {reg.notice ? <Text variant="body" color={Colors.success} style={{ textAlign: 'center' }}>{reg.notice}</Text> : null}
+            <Button testID="register-verified" label="I opened the link" onPress={() => reg.checkVerified()} loading={reg.loading} />
+            <Button testID="register-resend" label="Send the email again" onPress={reg.resendVerification} variant="secondary" />
+            <Button testID="register-other-email" label="Use another email" onPress={reg.useAnotherEmail} variant="ghost" />
+            <Text variant="caption" color={Colors.textSecondary} style={{ textAlign: 'center' }}>
+              No email? Look in the spam folder. This page continues by itself once the link is opened.
+            </Text>
+          </View>
+        )}
+
         {reg.step === 'profile' && (
           <View style={styles.form}>
             <Text variant="display" style={{ textAlign: 'center' }}>Your Name</Text>
-            <Text variant="body" color={Colors.textSecondary} style={{ textAlign: 'center' }}>Step 2 of 2 · shown on your profile</Text>
+            <Text variant="body" color={Colors.textSecondary} style={{ textAlign: 'center' }}>Step 3 of 3 · shown on your profile</Text>
             <Spacer size={Spacing.xl} />
             <FormField
               testID="register-name"

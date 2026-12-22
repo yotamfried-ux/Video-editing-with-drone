@@ -5,6 +5,8 @@ import { Text } from '@/shared/components/Text';
 import { Card } from '@/shared/components/Card';
 import { Spacer } from '@/shared/components/Spacer';
 import { OperatorNav } from '@/features/operator/components/OperatorNav';
+import { OperatorHeader } from '@/features/operator/components/OperatorHeader';
+import { LoadErrorCard } from '@/features/operator/components/LoadErrorCard';
 import { RevenueChart } from '@/features/operator/components/RevenueChart';
 import { useOperatorAnalytics } from '@/features/operator/hooks/useAnalytics';
 import { Colors, Spacing, Radius } from '@/shared/constants/theme';
@@ -25,14 +27,16 @@ function FunnelBar({ label, value, max }: { label: string; value: number; max: n
 }
 
 export default function AnalyticsScreen() {
-  const data = useOperatorAnalytics();
+  const { data, error, loading, refresh } = useOperatorAnalytics();
 
   if (!data) {
     return (
-      <SafeArea>
+      <SafeArea width="operator">
         <View style={styles.container}>
           <OperatorNav />
-          <Text variant="body" color={Colors.textSecondary}>Loading analytics…</Text>
+          {error
+            ? <LoadErrorCard title="Could not load analytics" message={error} onRetry={refresh} />
+            : <Text variant="body" color={Colors.textSecondary}>Loading analytics…</Text>}
         </View>
       </SafeArea>
     );
@@ -46,11 +50,12 @@ export default function AnalyticsScreen() {
     : '0';
 
   return (
-    <SafeArea>
+    <SafeArea width="operator">
       <View style={styles.container}>
         <OperatorNav />
         <ScrollView contentContainerStyle={{ gap: Spacing.md, paddingBottom: Spacing.xl }}>
-          <Text variant="display">Analytics</Text>
+          <OperatorHeader title="Analytics" subtitle="Sales and views" onRefresh={refresh} refreshing={loading} />
+          {error ? <LoadErrorCard title="Could not update analytics" message={error} onRetry={refresh} /> : null}
 
           <RevenueChart
             todayRevenue={data.todayRevenue}

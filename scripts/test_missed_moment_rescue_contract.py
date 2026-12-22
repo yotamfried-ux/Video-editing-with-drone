@@ -164,7 +164,7 @@ def main() -> int:
         fail("one named boundary is not enough for exact timing")
     if "tandem" not in rescued[0]["description"]:
         fail("the description carries 'tandem' so identity treats the pair as one subject, never as a solo surfer")
-    if len(CALLS) != 1 or CALLS[0]["model"] != "gemini-2.5-flash":
+    if len(CALLS) != 1 or CALLS[0]["model"] != "gemini-3.8-flash":
         fail(f"one cheap model call for one window: {CALLS}")
     prompt = CALLS[0]["prompt"]
     for needle in ("black tank top on a white longboard", "3.5-12.5s", "light blue top", "two people riding one board",

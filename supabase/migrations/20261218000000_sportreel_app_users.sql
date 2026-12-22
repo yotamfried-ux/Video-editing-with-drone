@@ -49,6 +49,17 @@ BEGIN
 END
 $$;
 
+-- push_tokens was created by hand on the original database and had no migration.
+CREATE TABLE IF NOT EXISTS public.push_tokens (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL,
+  token text NOT NULL,
+  platform text NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (user_id, platform)
+);
+ALTER TABLE public.push_tokens ENABLE ROW LEVEL SECURITY;
+
 -- Re-add the 4 foreign keys previously pointing at auth.users, now referencing public.app_users(id).
 -- Added NOT VALID first to avoid long locks, then validated.
 DO $$
@@ -168,5 +179,11 @@ END
 $$;
 
 -- Required when imported as postgres so the application role can access public.app_users.
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.app_users TO sportreel_app;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sportreel_app') THEN
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.app_users TO sportreel_app;
+  END IF;
+END
+$$;
 

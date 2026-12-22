@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, StyleSheet, TouchableOpacity, useWindowDimensions } from 'react-native';
 import { ActivityIndicator, Switch } from 'react-native-paper';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -14,7 +14,8 @@ import { previewExplanation, previewLabel } from '@/features/reel/previewInfo';
 import { useReelOwnership } from '@/features/reel/useReelOwnership';
 import { isSafeCheckoutUrl } from '@/features/payment/lib/checkout';
 import { openDownloadUrl } from '@/shared/lib/browserActions';
-import { Colors, Spacing } from '@/shared/constants/theme';
+import { formatIls } from '@/features/payment/lib/checkout';
+import { Colors, Spacing, WIDE_BREAKPOINT } from '@/shared/constants/theme';
 
 export default function ReelScreen() {
   const { token } = useLocalSearchParams<{ token: string }>();
@@ -24,6 +25,7 @@ export default function ReelScreen() {
   const [ended, setEnded] = useState(false);
   // Android 16 draws under the system bars: keep the controls clear of them on every device.
   const insets = useSafeAreaInsets();
+  const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
   const goBack = () => (router.canGoBack() ? router.back() : router.replace('/(tabs)/discover'));
 
   if (loading) {
@@ -59,12 +61,13 @@ export default function ReelScreen() {
   const soldToSomeoneElse = Boolean(data.sold) && !purchased;
 
   return (
-    <View style={styles.fullscreen}>
-      <ProtectedPlayer
-        streamUrl={data.streamUrl}
-        watermarkSuffix={data.watermarkSuffix}
-        onEnd={() => setEnded(true)}
-      />
+    <View style={[styles.fullscreen, wide && styles.wide]}>
+      <View style={styles.stage}>
+        <ProtectedPlayer
+          streamUrl={data.streamUrl}
+          watermarkSuffix={data.watermarkSuffix}
+          onEnd={() => setEnded(true)}
+        />
 
       <TouchableOpacity
         testID="reel-back"
@@ -84,8 +87,9 @@ export default function ReelScreen() {
           {previewLabel(data.previewSeconds, data.fullSeconds)}
         </Text>
       </View>
+      </View>
 
-      <View style={[styles.panel, { paddingBottom: insets.bottom + Spacing.lg }]}>
+      <View style={[styles.panel, wide && styles.panelWide, { paddingBottom: insets.bottom + Spacing.lg }]}>
         {purchased ? (
           <>
             <View style={styles.ownedRow}>
@@ -146,13 +150,21 @@ export default function ReelScreen() {
             {soldToSomeoneElse ? (
               <Text testID="reel-sold" variant="title" color={Colors.textSecondary}>This clip was already sold</Text>
             ) : (
-              <Button
+              <>
+                {data.priceIls ? (
+                  <View style={styles.priceRow}>
+                    <Text testID="reel-price" variant="display">{formatIls(data.priceIls)}</Text>
+                    <Text variant="caption" color={Colors.textSecondary}>One-time payment</Text>
+                  </View>
+                ) : null}
+                <Button
                 testID="reel-buy"
                 icon="lock-open-variant-outline"
                 label={ownershipStatus === 'unknown_loading' ? 'Checking ownership…' : 'Buy the full clip'}
                 disabled={ownershipStatus === 'unknown_loading'}
                 onPress={() => router.push(`/checkout/${token}`)}
-              />
+                />
+              </>
             )}
           </>
         )}
@@ -163,6 +175,9 @@ export default function ReelScreen() {
 
 const styles = StyleSheet.create({
   fullscreen: { flex: 1, backgroundColor: '#000' },
+  wide: { flexDirection: 'row' },
+  stage: { flex: 1 },
+  priceRow: { flexDirection: 'row', alignItems: 'baseline', gap: Spacing.sm },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: Spacing.sm },
   back: {
     position: 'absolute', left: Spacing.md,
@@ -177,9 +192,12 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: 14,
   },
   panel: {
-    position: 'absolute', bottom: 0, left: 0, right: 0,
     padding: Spacing.lg, gap: Spacing.sm,
-    backgroundColor: 'rgba(10,14,26,0.86)',
+    backgroundColor: Colors.background,
+  },
+  panelWide: {
+    width: 380, justifyContent: 'center', gap: Spacing.md,
+    borderLeftWidth: 1, borderLeftColor: Colors.cardBorder,
   },
   followRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, marginTop: Spacing.xs },
 });

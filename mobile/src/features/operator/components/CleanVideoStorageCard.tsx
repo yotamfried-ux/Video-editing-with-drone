@@ -62,10 +62,11 @@ export function CleanVideoStorageCard() {
       <Button
         testID="clean-video-storage-open"
         label="Clean Video Storage / נקה חומר וידאו"
-        variant="danger"
+        // Outlined, not filled: it opens a confirmation and must not be the loudest thing on the screen.
+        variant="secondary"
         onPress={open}
         disabled={phase.name === 'running' || phase.name === 'loading_preview'}
-        style={{ height: 44 }}
+        style={{ minHeight: 44, borderColor: Colors.danger }}
       />
 
       <Modal visible={modalVisible} transparent animationType="fade" onRequestClose={close}>
@@ -188,6 +189,7 @@ const styles = StyleSheet.create({
   sheet: {
     backgroundColor: Colors.card, borderRadius: Radius.lg, padding: Spacing.lg,
     borderWidth: 1, borderColor: Colors.cardBorder, maxHeight: '90%',
+    width: '100%', maxWidth: 560, alignSelf: 'center',
   },
   checkRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, paddingVertical: Spacing.sm },
   box: { width: 22, height: 22, borderRadius: 4, borderWidth: 2, borderColor: Colors.accent },

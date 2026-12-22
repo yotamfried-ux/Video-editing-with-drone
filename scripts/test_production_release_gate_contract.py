@@ -219,7 +219,8 @@ def main() -> int:
         [
             'BUCKET = "athlete-photos"',
             'CONFIRMATION = "REMOVE_BIOMETRICS"',
-            "from supabase import create_client",
+            # Supabase is retired: the script must refuse to run instead of contacting it.
+            "NOT_MIGRATED: Supabase client removed",
             "client.storage.list_buckets()",
             "client.storage.empty_bucket(BUCKET)",
             "client.storage.delete_bucket(BUCKET)",
@@ -283,9 +284,9 @@ def main() -> int:
     require(
         rate_limit,
         [
-            "RATE_LIMIT_BACKEND ?? 'supabase'",
+            "RATE_LIMIT_BACKEND ?? 'database'",
             "consume_api_rate_limit",
-            "falling back to Supabase",
+            "falling back to the database",
             "Rate limit service unavailable",
             "{ status: 503 }",
             "{ status: 429 }",

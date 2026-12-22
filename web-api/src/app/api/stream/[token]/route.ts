@@ -2,10 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createR2SignedGetUrl } from '@/lib/r2-storage';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { enforceRateLimit } from '@/lib/ratelimit';
+import { priceForSport } from '@/lib/pricing';
 
 type ReelRow = {
   id: string;
   storage_path: string | null;
+  sport: string | null;
   status: string | null;
   expires_at: string;
   token: string;
@@ -29,14 +31,14 @@ export async function GET(
   // (full_storage_path) is never returned here; it is signed only after a verified payment.
   let { data: reel } = await supabaseAdmin
     .from('reels')
-    .select('id, storage_path, status, expires_at, token, preview_duration_sec, full_duration_sec')
+    .select('id, storage_path, sport, status, expires_at, token, preview_duration_sec, full_duration_sec')
     .eq('token', token)
     .maybeSingle<ReelRow>();
   if (!reel) {
     // Before the preview/full migration is applied the duration columns do not exist.
     ({ data: reel } = await supabaseAdmin
       .from('reels')
-      .select('id, storage_path, status, expires_at, token')
+      .select('id, storage_path, sport, status, expires_at, token')
       .eq('token', token)
       .maybeSingle<ReelRow>());
   }
@@ -64,6 +66,9 @@ export async function GET(
     return NextResponse.json({ error: 'Could not generate preview URL' }, { status: 500 });
   }
 
+  // Shown before the customer commits to the payment page. A missing price must not block the preview.
+  const priceIls = reel.status === 'sold' ? null : await priceForSport(reel.sport).catch(() => null);
+
   const watermarkSuffix = (reel.token as string).slice(-4).toUpperCase();
 
   return NextResponse.json({
@@ -74,5 +79,6 @@ export async function GET(
     previewSeconds: reel.preview_duration_sec ?? null,
     fullSeconds: reel.full_duration_sec ?? null,
     sold: reel.status === 'sold',
+    priceIls,
   });
 }

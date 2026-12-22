@@ -79,7 +79,8 @@ export function Button({ label, onPress, variant = 'primary', loading, disabled,
 
 const styles = StyleSheet.create({
   base: {
-    height: 52,
+    minHeight: 52,
+    paddingVertical: Spacing.sm,
     borderRadius: Radius.lg,
     flexDirection: 'row',
     gap: Spacing.sm,
@@ -90,6 +91,8 @@ const styles = StyleSheet.create({
   label: {
     ...Typography.title,
     letterSpacing: 0.2,
+    textAlign: 'center',
+    flexShrink: 1,
   },
   disabled: { opacity: 0.45 },
 });

@@ -1,15 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Ratelimit } from '@upstash/ratelimit';
 import { Redis } from '@upstash/redis';
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { getDatabaseUrl, supabaseAdmin } from '@/lib/supabase-admin';
 
 /**
- * Centralized rate limiting for Vercel serverless functions.
+ * Centralized rate limiting for the web-api.
  *
- * Production defaults to Supabase, which is already a required shared backend
- * for the API. Upstash remains an optional backend for explicit opt-in via
- * RATE_LIMIT_BACKEND=upstash. If that backend fails and Supabase is available,
- * enforcement falls back to the Supabase RPC rather than returning an opaque 500.
+ * Production uses the application database (Cloud SQL, `consume_api_rate_limit`), which every
+ * instance already shares. Upstash remains reachable only by explicit opt-in via
+ * RATE_LIMIT_BACKEND=upstash; if it fails, enforcement falls back to the database.
  *
  * Local development may omit all central backend configuration; in that case
  * limiting is disabled as before.
@@ -36,11 +35,8 @@ function getUpstashLimiter(name: string, limit: number, windowSec: number): Rate
   return limiter;
 }
 
-function hasSupabaseRateLimitBackend(): boolean {
-  return Boolean(
-    process.env.SUPABASE_URL?.trim()
-      && process.env.SUPABASE_SERVICE_KEY?.trim(),
-  );
+function hasDatabaseRateLimitBackend(): boolean {
+  return Boolean(getDatabaseUrl());
 }
 
 function clientIp(req: NextRequest): string {
@@ -49,7 +45,7 @@ function clientIp(req: NextRequest): string {
   return req.headers.get('x-real-ip') ?? 'unknown';
 }
 
-async function enforceViaSupabase(
+async function enforceViaDatabase(
   key: string,
   limit: number,
   windowSec: number,
@@ -61,12 +57,12 @@ async function enforceViaSupabase(
   });
 
   if (error) {
-    throw new Error(`Supabase rate-limit RPC failed: ${error.message}`);
+    throw new Error(`Database rate-limit RPC failed: ${error.message}`);
   }
 
   const row = Array.isArray(data) ? data[0] : data;
   if (!row || typeof (row as { allowed?: unknown }).allowed !== 'boolean') {
-    throw new Error('Supabase rate-limit RPC returned an invalid payload');
+    throw new Error('Database rate-limit RPC returned an invalid payload');
   }
 
   return (row as { allowed: boolean }).allowed;
@@ -100,7 +96,7 @@ export async function enforceRateLimit(
 ): Promise<NextResponse | null> {
   const identity = subject?.trim() || clientIp(req);
   const key = `${name}:${identity}`;
-  const backend = (process.env.RATE_LIMIT_BACKEND ?? 'supabase').trim().toLowerCase();
+  const backend = (process.env.RATE_LIMIT_BACKEND ?? 'database').trim().toLowerCase();
 
   try {
     let allowed: boolean;
@@ -109,12 +105,12 @@ export async function enforceRateLimit(
       try {
         allowed = await enforceViaUpstash(name, identity, limit, windowSec);
       } catch (upstashError) {
-        if (!hasSupabaseRateLimitBackend()) throw upstashError;
-        console.warn('Upstash rate limiting failed; falling back to Supabase.');
-        allowed = await enforceViaSupabase(key, limit, windowSec);
+        if (!hasDatabaseRateLimitBackend()) throw upstashError;
+        console.warn('Upstash rate limiting failed; falling back to the database.');
+        allowed = await enforceViaDatabase(key, limit, windowSec);
       }
-    } else if (hasSupabaseRateLimitBackend()) {
-      allowed = await enforceViaSupabase(key, limit, windowSec);
+    } else if (hasDatabaseRateLimitBackend()) {
+      allowed = await enforceViaDatabase(key, limit, windowSec);
     } else {
       // Preserve local-development behavior when no shared backend is configured.
       return null;

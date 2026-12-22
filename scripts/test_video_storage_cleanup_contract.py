@@ -49,7 +49,8 @@ def main() -> int:
     require("isInScopeR2VideoKey" in svc and svc.count("isInScopeR2VideoKey(key)") >= 1, "delete path must use scope gate")
     require("'metadata/'" in svc and "athlete_photos" in svc, "protected prefixes/buckets missing")
     require("abortR2MultipartUpload" in rt and "deleteR2Object" in rt, "must use R2 delete/abort APIs")
-    require("storage.from(bucket).remove" in rt, "must use Supabase Storage API")
+    require("storage.from(" not in rt, "Supabase Storage is retired; reel files live in R2")
+    require("await deleteR2Object(key)" in rt, "reel files must be deleted through the guarded R2 delete")
 
     # Fail-closed success derivation + single-runner lock + audit.
     require("verifyClean" in svc and "phase: verification.ok ? 'succeeded' : 'failed'" in svc, "success must derive from verification")

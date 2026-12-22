@@ -74,7 +74,7 @@ export default function ProfileScreen() {
 
   if (!user) {
     return (
-      <SafeArea>
+      <SafeArea width="page">
         <View style={styles.center}>
           <EmptyState
             icon="account-circle-outline"
@@ -94,7 +94,7 @@ export default function ProfileScreen() {
   }
 
   return (
-    <SafeArea>
+    <SafeArea width="page">
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         <TouchableOpacity testID="profile-operator-entry" onPress={handleLogoTap} activeOpacity={1} style={styles.avatarWrap}>
           <View style={styles.avatar}>
@@ -120,7 +120,10 @@ export default function ProfileScreen() {
           <Button
             testID="profile-save-name"
             label="Save Name"
-            onPress={() => updateName(currentName)}
+            onPress={async () => {
+              if (await updateName(currentName)) setName(null);
+              else showAlert('Could not save your name', 'Check your connection and try again.');
+            }}
             variant="secondary"
             disabled={!currentName.trim() || currentName === savedName}
           />

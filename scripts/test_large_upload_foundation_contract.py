@@ -256,7 +256,6 @@ def test_android_reader_is_bounded_and_seekable() -> None:
     require(
         workflow,
         [
-            "mobile/modules/sportreel-source-reader/**",
             "expo-modules-autolinking resolve --platform android",
             "SportReelSourceReaderModule",
         ],

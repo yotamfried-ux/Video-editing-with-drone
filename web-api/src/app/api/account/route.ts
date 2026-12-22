@@ -20,6 +20,8 @@ export async function DELETE(req: NextRequest) {
   if (!verified) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   try {
+    // Explicit as well as by cascade: a database without the foreign key must not keep notifying.
+    await pgQuery('DELETE FROM public.athlete_follows WHERE user_id = $1', [verified.userId]);
     await pgQuery('DELETE FROM public.app_users WHERE id = $1 AND tenant_id = $2', [
       verified.userId,
       verified.tenantId,

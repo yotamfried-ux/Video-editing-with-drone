@@ -7,10 +7,8 @@ export async function openCheckoutUrl(url: string): Promise<void> {
 
 export async function openDownloadUrl(url: string): Promise<void> {
   if (typeof window !== 'undefined') {
-    const opened = window.open(url, '_blank', 'noopener,noreferrer');
-    if (!opened) {
-      window.location.assign(url);
-    }
+    // The server signs the link as an attachment, so the browser saves the file and stays on this page.
+    window.location.assign(url);
   }
 }
 

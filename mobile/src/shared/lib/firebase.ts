@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
   TotpMultiFactorGenerator,
+  connectAuthEmulator,
   createUserWithEmailAndPassword,
   getAuth,
   getMultiFactorResolver,
@@ -52,11 +53,23 @@ try {
   authInstance = getAuth(app);
 }
 authInstance.tenantId = getTenantId();
+// Local end-to-end runs only: production builds never set this variable.
+const emulatorUrl = process.env.EXPO_PUBLIC_FIREBASE_AUTH_EMULATOR_URL?.trim();
+if (emulatorUrl) connectAuthEmulator(authInstance, emulatorUrl, { disableWarnings: true });
 
 export const firebaseAuth: Auth = authInstance;
 export { onAuthStateChanged, type FirebaseUser, type MultiFactorResolver, type TotpSecret };
 
+/**
+ * Resolves once the persisted sign-in was restored. Until then `currentUser` is null for a signed-in user,
+ * so reading it on a fresh page load looks exactly like being signed out.
+ */
+export function authReady(): Promise<void> {
+  return firebaseAuth.authStateReady();
+}
+
 export async function getCurrentIdToken(forceRefresh = false): Promise<string | null> {
+  await authReady();
   const user = firebaseAuth.currentUser;
   if (!user) return null;
   return user.getIdToken(forceRefresh);
@@ -76,6 +89,18 @@ export async function sendVerificationEmail(user?: FirebaseUser | null) {
   const target = user ?? firebaseAuth.currentUser;
   if (!target) throw new Error('Not signed in');
   await sendEmailVerification(target);
+}
+
+/** Re-reads the account after the user opened the link in the verification email. */
+export async function refreshEmailVerified(): Promise<boolean> {
+  await authReady();
+  const user = firebaseAuth.currentUser;
+  if (!user) return false;
+  await user.reload();
+  if (!user.emailVerified) return false;
+  // The API reads `email_verified` from the token, so the old token must be replaced.
+  await user.getIdToken(true);
+  return true;
 }
 
 export async function sendResetEmail(email: string) {

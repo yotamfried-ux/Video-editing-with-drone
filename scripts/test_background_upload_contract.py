@@ -37,7 +37,9 @@ def forbid(label: str, source: str, patterns: list[str]) -> None:
 def main() -> int:
     worker = read(KT / "BackgroundUploadWorker.kt")
     require("worker", worker, [
-        "CoroutineWorker", "setForeground", "NetworkType.CONNECTED", "BackoffPolicy.EXPONENTIAL",
+        "CoroutineWorker", "setForeground", "NetworkType.CONNECTED",
+        # Linear is what the qualified Android build shipped with: a dropped link in the field retries within minutes.
+        "BackoffPolicy.LINEAR",
         "enqueueUniqueWork", "uniqueName(localId)", "ExistingWorkPolicy.KEEP", "resumeEligible",
     ])
     require("notification", read(KT / "UploadNotification.kt"), [
@@ -69,7 +71,8 @@ def main() -> int:
         "/api/operator/pipeline/start",
     ])
     start_route = read("web-api/src/app/api/operator/pipeline/start/route.ts")
-    require("server pipeline gate", start_route, ["assertUploadBatchReady", "resolveReadyUploadBatchId"])
+    # The batch is always named by the operator app; the server never picks one on its own.
+    require("server pipeline gate", start_route, ["assertUploadBatchReady(batchId)", "batch_id is required"])
 
     # Qualification workflow exercises every lifecycle + network transition with backend evidence.
     wf = read(".github/workflows/android-background-upload-qualification.yml")

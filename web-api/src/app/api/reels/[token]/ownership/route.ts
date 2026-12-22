@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createR2SignedGetUrl } from '@/lib/r2-storage';
+import { createR2SignedDownloadUrl } from '@/lib/r2-storage';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { enforceRateLimit } from '@/lib/ratelimit';
 import { userIdFromRequest } from '@/lib/user-auth';
@@ -43,7 +43,7 @@ export async function GET(
   let downloadUrl: string | null = null;
   if (purchased && reel.full_storage_path) {
     try {
-      downloadUrl = createR2SignedGetUrl(reel.full_storage_path, 900);
+      downloadUrl = createR2SignedDownloadUrl(reel.full_storage_path, 'sportreel-clip.mp4', 900);
     } catch {
       downloadUrl = null;
     }

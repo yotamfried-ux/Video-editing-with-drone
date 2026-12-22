@@ -14,6 +14,14 @@ export const Spacing = {
   xs: 4, sm: 8, md: 16, lg: 24, xl: 32, xxl: 48,
 } as const;
 
+/** Maximum content width per kind of screen, for tablets and desktop browsers. */
+export const ContentWidth = {
+  form: 480, page: 720, operator: 1120, grid: 1280,
+} as const;
+
+/** From this window width a screen may use side-by-side layouts. */
+export const WIDE_BREAKPOINT = 900;
+
 export const Radius = {
   sm: 8, md: 12, lg: 16, xl: 24, full: 9999,
 } as const;

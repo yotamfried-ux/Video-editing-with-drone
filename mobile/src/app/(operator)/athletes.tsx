@@ -85,7 +85,7 @@ export default function OperatorAthletesScreen() {
   };
 
   return (
-    <SafeArea>
+    <SafeArea width="operator">
       <ScrollView contentContainerStyle={styles.content}>
         <OperatorNav />
         <Text variant="display">Athletes</Text>

@@ -14,12 +14,16 @@ function formatCountdown(expiresAt: string): string {
   if (diff <= 0) return 'Expired';
   const h = Math.floor(diff / 3600000);
   const m = Math.floor((diff % 3600000) / 60000);
-  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+  // Days for a clip that is on sale for days; hours and minutes only when the end is near.
+  const days = Math.floor(h / 24);
+  if (days >= 1) return `${days} day${days === 1 ? '' : 's'} left`;
+  return h > 0 ? `${h}h ${m}m left` : `${m}m left`;
 }
 
 export function Badge({ type, expiresAt }: Props) {
+  const endingSoon = Boolean(expiresAt) && new Date(expiresAt as string).getTime() - Date.now() < 24 * 3600000;
   const configs = {
-    live:    { bg: Colors.danger,   text: expiresAt ? formatCountdown(expiresAt) : 'LIVE', label: '● ' },
+    live:    { bg: endingSoon ? Colors.danger : 'rgba(10,14,26,0.78)', text: expiresAt ? formatCountdown(expiresAt) : 'LIVE', label: '' },
     sold:    { bg: Colors.cardBorder, text: 'Sold', label: '' },
     expired: { bg: Colors.card,     text: 'Expired',   label: '' },
   };

@@ -9,9 +9,6 @@ const ALLOWED_STATUSES = new Set(['not_required', 'confirmed', 'failed']);
 export async function POST(req: NextRequest) {
   if (!requireOperator(req)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const limited = await enforceRateLimit(req, 'operator-multipart-cleanup', 60, 3600);
-  if (limited) return limited;
-
   let body: {
     upload_id?: string;
     cleanup_status?: string;
@@ -32,6 +29,9 @@ export async function POST(req: NextRequest) {
   const reclaimedBytes = Number(body.reclaimed_bytes);
 
   if (!uploadId) return NextResponse.json({ error: 'upload_id required' }, { status: 400 });
+  // Per upload, not per caller: a day of 4K footage is thousands of parts and dozens of files.
+  const limited = await enforceRateLimit(req, 'operator-multipart-cleanup', 60, 3600, uploadId);
+  if (limited) return limited;
   if (!ALLOWED_STATUSES.has(cleanupStatus)) {
     return NextResponse.json({ error: 'cleanup_status must be not_required, confirmed, or failed' }, { status: 400 });
   }

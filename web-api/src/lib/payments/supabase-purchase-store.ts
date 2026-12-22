@@ -72,10 +72,19 @@ export const supabasePurchaseStore: PurchaseStore = {
   },
 
   async recordPurchaseEvent({ purchaseId, reelId, sessionId, provider }) {
-    await supabaseAdmin.from('analytics_events').insert({
-      event_type: 'reel_purchased',
+    // `payment_completed` with the amount (agorot) is what /api/analytics sums as revenue.
+    const { data: purchase } = await supabaseAdmin
+      .from('purchases')
+      .select('amount_ils')
+      .eq('id', purchaseId)
+      .maybeSingle();
+    const { error } = await supabaseAdmin.from('analytics_events').insert({
+      event_type: 'payment_completed',
       reel_id: reelId,
-      meta: { purchase_id: purchaseId, session_id: sessionId, provider },
+      payment_id: purchaseId,
+      revenue_ils: purchase?.amount_ils ?? null,
     });
+    // The payment itself is already recorded; losing a statistic must not fail the webhook.
+    if (error) console.error('Could not record payment_completed', { provider, sessionId, message: error.message });
   },
 };

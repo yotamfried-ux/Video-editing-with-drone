@@ -14,7 +14,7 @@ export default function LegalScreen() {
   const text = doc === 'terms' ? TERMS_OF_SERVICE : PRIVACY_POLICY;
 
   return (
-    <SafeArea>
+    <SafeArea width="page">
       <ScreenHeader
         backTestID="legal-back"
         title={doc === 'terms' ? 'Terms of Service' : 'Privacy Policy'}

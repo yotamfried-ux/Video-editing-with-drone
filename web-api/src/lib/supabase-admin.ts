@@ -6,7 +6,7 @@
  */
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { Pool, type QueryResult } from 'pg';
+import { Pool, types as pgTypes, type QueryResult } from 'pg';
 
 export interface DbError {
   message: string;
@@ -51,6 +51,25 @@ export interface SupabaseClient {
   from: (relation: string) => DbQueryBuilder<any[]>;
   rpc: (fn: string, params?: Record<string, any>) => DbQueryBuilder<any>;
 }
+
+// Rows must look the way PostgREST returned them: every caller (and the mobile app) was written against
+// that JSON. node-pg's defaults turn DATE into a Date at local midnight (a different calendar day once it is
+// serialised), and int8/numeric into strings.
+const toIsoTimestamp = (raw: string): string => {
+  const date = new Date(/[+-]\d{2}(:?\d{2})?$/.test(raw) ? raw.replace(/([+-]\d{2})$/, '$1:00') : `${raw}Z`);
+  return Number.isNaN(date.getTime()) ? raw : date.toISOString();
+};
+const TYPE_PARSERS = new Map<number, (raw: string) => unknown>([
+  [1082, (raw) => raw], // date
+  [1114, toIsoTimestamp], // timestamp
+  [1184, toIsoTimestamp], // timestamptz
+  [20, Number], // int8
+  [1700, Number], // numeric
+]);
+const postgrestTypes = {
+  getTypeParser: (oid: number, format?: any) =>
+    (format !== 'binary' && TYPE_PARSERS.get(oid)) || pgTypes.getTypeParser(oid, format),
+};
 
 const IDENT_RE = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 
@@ -100,6 +119,7 @@ export function getPgPool(): Pool {
   if (!pool) {
     pool = new Pool({
       connectionString,
+      types: postgrestTypes as any,
       max: Number(process.env.PG_POOL_MAX ?? 10),
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 5_000,
@@ -123,10 +143,13 @@ export async function pingDatabase(): Promise<boolean> {
 
 function parseSelectList(columns?: string): string {
   if (!columns || columns.trim() === '' || columns.trim() === '*') return '*';
+  // Embedded relations (`reels(sport)`) were a PostgREST feature. Refuse them: dropping them silently
+  // returned rows without the data the caller asked for.
+  if (/[()]/.test(columns)) throw new Error(`Embedded selects are not supported: ${columns}`);
   const parts = columns
     .split(',')
     .map((p) => p.trim())
-    .filter((p) => p.length > 0 && !p.includes('(') && !p.includes(')'));
+    .filter(Boolean);
   if (parts.length === 0) return '*';
   return parts.map(quoteCol).join(', ');
 }
@@ -166,6 +189,78 @@ function parseOrExpression(expr: string, addParam: (v: unknown) => string): stri
   });
   return `(${sqlBranches.join(' OR ')})`;
 }
+
+interface TableMeta {
+  jsonColumns: Set<string>;
+  primaryKey: string[];
+}
+const tableMeta = new Map<string, Promise<TableMeta>>();
+
+/** Column facts the SQL needs (json columns, primary key), read once per table and process. */
+function getTableMeta(qualifiedTable: string): Promise<TableMeta> {
+  let meta = tableMeta.get(qualifiedTable);
+  if (!meta) {
+    meta = pgQuery<{ name: string; json: boolean; pk: number | null }>(
+      `SELECT a.attname AS name,
+              a.atttypid IN ('json'::regtype, 'jsonb'::regtype) AS json,
+              array_position(i.indkey::int2[], a.attnum)::int AS pk
+         FROM pg_attribute a
+         LEFT JOIN pg_index i ON i.indrelid = a.attrelid AND i.indisprimary
+        WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped`,
+      [qualifiedTable],
+    ).then(({ rows }) => ({
+      jsonColumns: new Set(rows.filter((row) => row.json).map((row) => row.name)),
+      primaryKey: rows
+        .filter((row) => row.pk !== null)
+        .sort((a, b) => Number(a.pk) - Number(b.pk))
+        .map((row) => row.name),
+    }));
+    // A failed lookup must not poison later requests.
+    meta.catch(() => tableMeta.delete(qualifiedTable));
+    tableMeta.set(qualifiedTable, meta);
+  }
+  return meta;
+}
+
+interface FunctionMeta {
+  returnsSet: boolean;
+  returnsRow: boolean;
+  jsonArgs: Set<string>;
+}
+const functionMeta = new Map<string, Promise<FunctionMeta>>();
+
+function getFunctionMeta(fn: string): Promise<FunctionMeta> {
+  let meta = functionMeta.get(fn);
+  if (!meta) {
+    meta = pgQuery<{ returns_set: boolean; returns_row: boolean; json_args: string[] | null }>(
+      `SELECT p.proretset AS returns_set,
+              (t.typtype = 'c' OR p.prorettype = 'record'::regtype) AS returns_row,
+              ARRAY(SELECT p.proargnames[i]
+                      FROM generate_subscripts(p.proargtypes::oid[], 1) WITH ORDINALITY AS g(sub, i)
+                     WHERE (p.proargtypes::oid[])[g.sub] IN ('json'::regtype, 'jsonb'::regtype)) AS json_args
+         FROM pg_proc p JOIN pg_type t ON t.oid = p.prorettype
+        WHERE p.proname = $1 AND p.pronamespace = 'public'::regnamespace`,
+      [fn],
+    ).then(({ rows }) => ({
+      returnsSet: rows[0]?.returns_set ?? false,
+      returnsRow: rows[0]?.returns_row ?? false,
+      jsonArgs: new Set(rows.flatMap((row) => row.json_args ?? [])),
+    }));
+    meta.catch(() => functionMeta.delete(fn));
+    functionMeta.set(fn, meta);
+  }
+  return meta;
+}
+
+// node-pg writes a JS array as a Postgres array literal, which a jsonb column rejects.
+const toJsonParam = (value: unknown): unknown => (value === null ? null : JSON.stringify(value));
+
+const multipleRowsError = (count: number): DbError => ({
+  message: 'JSON object requested, multiple (or no) rows returned',
+  code: 'PGRST116',
+  details: `${count} rows`,
+  status: 406,
+});
 
 interface FilterClause {
   sql: (addParam: (v: unknown) => string) => string;
@@ -377,14 +472,15 @@ class PgTableQueryBuilder<T = any[]> implements DbQueryBuilder<T> {
       } else if (this.action === 'insert' || this.action === 'upsert') {
         const rows = Array.isArray(this.payload) ? this.payload : this.payload ? [this.payload] : [];
         if (rows.length === 0) return { data: [], error: null };
+        const { jsonColumns, primaryKey } = await getTableMeta(this.qualifiedTable);
         const cols = Array.from(new Set(rows.flatMap((r) => Object.keys(r))));
         const colList = cols.map(quoteIdent).join(', ');
         const tuples = rows
-          .map((r) => `(${cols.map((c) => (r[c] === undefined ? 'DEFAULT' : addParam(r[c]))).join(', ')})`)
+          .map((r) => `(${cols.map((c) => (r[c] === undefined ? 'DEFAULT' : addParam(jsonColumns.has(c) ? toJsonParam(r[c]) : r[c]))).join(', ')})`)
           .join(', ');
         sql = `INSERT INTO ${this.qualifiedTable} (${colList}) VALUES ${tuples}`;
         if (this.action === 'upsert') {
-          const conflictCols = (this.upsertOpts?.onConflict ?? 'id')
+          const conflictCols = (this.upsertOpts?.onConflict ?? (primaryKey.join(',') || 'id'))
             .split(',')
             .map((c) => quoteIdent(c.trim()))
             .join(', ');
@@ -401,12 +497,13 @@ class PgTableQueryBuilder<T = any[]> implements DbQueryBuilder<T> {
       } else if (this.action === 'update') {
         const entries = Object.entries((this.payload ?? {}) as Record<string, unknown>).filter(([, v]) => v !== undefined);
         if (entries.length === 0) return { data: null, error: null };
+        const { jsonColumns } = await getTableMeta(this.qualifiedTable);
         const updParams: unknown[] = [];
         const addUpd = (v: unknown) => {
           updParams.push(v);
           return `$${updParams.length}`;
         };
-        const setParts = entries.map(([k, v]) => `${quoteIdent(k)} = ${addUpd(v)}`);
+        const setParts = entries.map(([k, v]) => `${quoteIdent(k)} = ${addUpd(jsonColumns.has(k) ? toJsonParam(v) : v)}`);
         const updWhere =
           this.filters.length > 0
             ? ` WHERE ${this.filters.map((f) => f.sql(addUpd)).join(' AND ')}`
@@ -425,6 +522,9 @@ class PgTableQueryBuilder<T = any[]> implements DbQueryBuilder<T> {
       }
 
       const res = await pgQuery(sql, params);
+      if (this.mode !== 'many' && res.rows.length > 1) {
+        return { data: null, error: multipleRowsError(res.rows.length), count };
+      }
       if (this.mode === 'single') {
         if (res.rows.length === 0) {
           return { data: null, error: { message: 'No rows returned', code: 'PGRST116', status: 406 }, count };
@@ -491,7 +591,10 @@ class PgRpcQueryBuilder<T = any> implements DbQueryBuilder<T> {
 
   private async execute(): Promise<DbResult<any>> {
     try {
-      const entries = Object.entries(this.args).filter(([, v]) => v !== undefined);
+      const meta = await getFunctionMeta(this.fn);
+      const entries = Object.entries(this.args)
+        .filter(([, v]) => v !== undefined)
+        .map(([k, v]) => [k, meta.jsonArgs.has(k) ? toJsonParam(v) : v] as const);
       const values: unknown[] = [];
       const named = entries.map(([k, v]) => {
         values.push(v);
@@ -509,8 +612,10 @@ class PgRpcQueryBuilder<T = any> implements DbQueryBuilder<T> {
       if (this.mode === 'maybeSingle') {
         return { data: rows[0] ?? null, error: null };
       }
-      if (rows.length === 1 && Object.keys(rows[0]).length === 1 && this.fn in rows[0]) {
-        return { data: rows[0][this.fn], error: null };
+      if (!meta.returnsSet) {
+        // PostgREST returned a bare value for scalars and an object for a single composite row.
+        const row = rows[0] ?? null;
+        return { data: meta.returnsRow ? row : (row?.[this.fn] ?? null), error: null };
       }
       return { data: rows, error: null };
     } catch (err) {

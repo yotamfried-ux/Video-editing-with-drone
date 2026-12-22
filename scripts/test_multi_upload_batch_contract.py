@@ -82,7 +82,9 @@ def main() -> int:
             "clientUploadId",
             "requestUploadSession",
             "sourceSizeBytes",
-            "batch_id: item.batch_id ?? activeBatchId",
+            # Each selection reserves its own batch; the previous one is sealed once verified.
+            "reserveUploadBatch(",
+            "batch_id: item.batch_id,",
             "uploadInit.uploads?.[0] ?? uploadInit",
             "uploadAssetToSession",
             "runUploadQueue",

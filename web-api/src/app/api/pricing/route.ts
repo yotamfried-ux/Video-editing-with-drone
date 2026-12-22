@@ -28,8 +28,8 @@ export async function POST(req: NextRequest) {
   if (typeof sport !== 'string' || !sport.trim()) {
     return NextResponse.json({ error: 'sport required' }, { status: 400 });
   }
-  if (!Number.isInteger(price_ils) || price_ils < 0) {
-    return NextResponse.json({ error: 'price_ils must be a non-negative integer (agorot)' }, { status: 400 });
+  if (!Number.isInteger(price_ils) || price_ils < 200) {
+    return NextResponse.json({ error: 'The price must be at least ₪2' }, { status: 400 });
   }
 
   const { error } = await supabaseAdmin

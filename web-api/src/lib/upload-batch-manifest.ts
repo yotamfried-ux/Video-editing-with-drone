@@ -17,6 +17,24 @@ function statusForRpcError(message: string): number {
   return 503;
 }
 
+/**
+ * The batch a client that names none is still filling. Ready batches are sealed and must never be picked
+ * here, and an upload abandoned earlier must not block new ones, so the most recently active batch wins.
+ */
+async function newestOpenBatchId(): Promise<string | null> {
+  const { data, error } = await supabaseAdmin
+    .from('upload_batches')
+    .select('batch_id')
+    .in('state', ['collecting', 'uploading'])
+    .is('pipeline_run_id', null)
+    .order('updated_at', { ascending: false })
+    .limit(1);
+  if (error) {
+    throw new SourceUploadManifestError(`Could not resolve durable upload batch: ${error.message}`, 503);
+  }
+  return data?.length ? String(data[0].batch_id) : null;
+}
+
 async function uniqueBatchIdForStates(states: string[]): Promise<string | null> {
   const { data, error } = await supabaseAdmin
     .from('upload_batches')
@@ -74,7 +92,7 @@ export async function resolveUploadBatchId(
 ): Promise<string | null> {
   const requested = (requestedBatchId ?? '').trim();
   if (requested) return requested;
-  return uniqueBatchIdForStates(['collecting', 'uploading', 'ready']);
+  return newestOpenBatchId();
 }
 
 export async function resolveReadyUploadBatchId(

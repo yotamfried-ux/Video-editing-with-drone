@@ -60,7 +60,8 @@ export function usePricing() {
     setError(null);
     try {
       await writePrice(sport, priceIls);
-      setRows((prev) => [...prev, { sport, price_ils: priceIls }]);
+      // Adding a sport that exists is an update on the server; show one row, not two.
+      setRows((prev) => [...prev.filter((r) => r.sport !== sport), { sport, price_ils: priceIls }]);
       await hapticLight();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Add failed');

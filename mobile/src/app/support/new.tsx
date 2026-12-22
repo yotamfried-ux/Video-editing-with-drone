@@ -45,7 +45,7 @@ export default function NewSupportTicketScreen() {
   };
 
   return (
-    <SafeArea>
+    <SafeArea width="form">
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.container}

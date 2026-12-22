@@ -43,9 +43,20 @@ them through `src/shared/constants/paperTheme.ts`.
 | Legal | The same header and back button as every other screen, with the document's title | Consistency; users always know where they are |
 | Operator navigation | 44 pt tabs, the selected tab announced to screen readers, a named exit button. Icons were tried and removed: they widened the tab strip and the Android navigation flow, which swipes it a fixed distance, could no longer reach the last tabs | Touch targets |
 
+## Third pass (2026-12-22): the web app
+
+Reviewed in a real browser (390 px and 1280 px) against a local Postgres, the Firebase Auth emulator and a fake R2.
+
+| Area | Change | Principle |
+|---|---|---|
+| First visit | Web visitors land on the clips, not on a sign-in form | Show value before asking for an account |
+| Wide screens (900 px and up) | Side navigation rail, a grid of clips, content width limits, player and purchase panel side by side | Use the space; keep line lengths readable |
+| Clip cards | A real frame from the clip as the picture; time left in words, red only in the last 24 hours | Truthful copy, no fake urgency |
+| Player | Seek bar, mute, muted start when the browser blocks sound, a visible error | Standard controls behave as expected |
+| Purchase | Price shown on the clip and again before paying; the result page keeps checking until the video is ready | No surprises on the critical path |
+| Operator screens | Failed loads say so and offer a retry instead of showing zeros; prices are validated (at least 2 shekels) and saved only when changed; Pipeline has one filled button | Errors in context; one primary action |
+
 ## Not done
 
-The body of the operator screens (pipeline, review, reels, pricing, analytics, athletes, support, settings) keeps
-its layout: it is an internal tool whose texts the Android end-to-end flows assert on. RTL and Hebrew copy, a
-dynamic-type audit and a screen-reader pass on a device are also open. How the screens look was not reviewed
-visually from here: the CI screenshots are stored on a host this environment cannot reach.
+RTL and Hebrew copy, a dynamic-type audit and a screen-reader pass on a device. The Android layout of the changed
+operator screens was type-checked and unit-tested but not seen on a device.

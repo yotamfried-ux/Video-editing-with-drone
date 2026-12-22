@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { DEFAULT_PROVIDER_ID, findProvider } from '@/lib/payments/registry';
-import { createR2SignedGetUrl } from '@/lib/r2-storage';
+import { createR2SignedDownloadUrl } from '@/lib/r2-storage';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { enforceRateLimit } from '@/lib/ratelimit';
 
@@ -55,7 +55,7 @@ export async function GET(req: NextRequest) {
 
   let signedUrl: string;
   try {
-    signedUrl = createR2SignedGetUrl(reel.full_storage_path, 900);
+    signedUrl = createR2SignedDownloadUrl(reel.full_storage_path, 'sportreel-clip.mp4', 900);
   } catch {
     return NextResponse.json({ error: 'Could not generate download URL' }, { status: 500 });
   }

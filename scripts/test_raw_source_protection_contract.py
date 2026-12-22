@@ -43,6 +43,9 @@ ALLOWED: dict[str, tuple[str, list[str]]] = {
     "web-api/src/lib/video-storage-cleanup.ts": (
         "cleanup scope is derived outputs only; raw/ and processed/ are reported, never deleted",
         ["R2_SOURCE_PREFIXES", "isSourceR2Key", "Refusing to delete an original source video"]),
+    "web-api/src/lib/video-storage-cleanup-runtime.ts": (
+        "deletes only through deleteR2Object, which refuses raw/ and processed/ keys",
+        ["deleteR2Object, listR2AllObjects", "await deleteR2Object(key)", "from './r2-storage'"]),
     "scripts/reset_and_rerun.py": (
         "_r2_delete_prefix is only ever called for approved/ and review/ (derived outputs); the guard also applies",
         ["_r2_delete_prefix(r2_storage.APPROVED_PREFIX", "_r2_delete_prefix(r2_storage.REVIEW_PREFIX"]),

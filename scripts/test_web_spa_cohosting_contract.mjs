@@ -2,7 +2,7 @@
 /**
  * W1 / W3 / W4 / W8 live Next.js co-hosting verification:
  * Boots production `next start` against built `web-api` + synced `public/_spa.html` and verifies:
- * 1. `/` preserves Email confirmed landing + Continue to SportReel Web link.
+ * 1. `/` opens the app (SPA shell).
  * 2. `/login`, `/discover`, `/reel/demo_token_1234`, `/review`, `/pipeline` serve SPA shell 200 with security headers.
  * 3. `/_expo/static/js/web/*.js` serves compiled Expo Router bundle 200.
  * 4. `/operator/review` redirects to `/review`.
@@ -64,8 +64,8 @@ async function main() {
       ...process.env,
       NODE_ENV: 'production',
       OPERATOR_SECRET: 'test-operator-secret-cohost-check',
-      NEXT_PUBLIC_SUPABASE_URL: 'https://bcndgmymnismbxvdeetc.supabase.co',
-      SUPABASE_URL: 'https://bcndgmymnismbxvdeetc.supabase.co',
+      NEXT_PUBLIC_SUPABASE_URL: 'https://retired-backend.invalid',
+      SUPABASE_URL: 'https://retired-backend.invalid',
       SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-placeholder',
     },
     stdio: 'pipe',
@@ -78,8 +78,8 @@ async function main() {
     const homeHtml = await home.text();
     assert.equal(home.status, 200);
     assert.equal(home.headers.get('x-content-type-options'), 'nosniff');
-    assert.ok(homeHtml.includes('Email confirmed') && homeHtml.includes('/discover'));
-    console.log('PASS W1/W3 / preserves Email confirmed landing + web link');
+    assert.ok(homeHtml.includes('id="root"') && homeHtml.includes('/_expo/'));
+    console.log('PASS W1/W3 / opens the app shell');
 
     for (const route of ['/login', '/discover', '/reel/demo_token_12345678', '/review', '/pipeline']) {
       const res = await fetch(`${baseUrl}${route}`);

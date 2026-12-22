@@ -3,11 +3,10 @@ import { supabaseAdmin } from '@/lib/supabase-admin';
 import { enforceRateLimit } from '@/lib/ratelimit';
 import { activeProvider } from '@/lib/payments/registry';
 import { PaymentProviderNotConfiguredError } from '@/lib/payments/types';
+import { priceForSport } from '@/lib/pricing';
 import { userIdFromRequest } from '@/lib/user-auth';
 
 const PUBLIC_ID_RE = /^[A-Za-z0-9_-]{8,80}$/;
-
-type PricingRow = { sport: string; price_ils: number };
 
 function baseUrl(req: NextRequest): string {
   const configured = process.env.NEXT_PUBLIC_APP_DOMAIN || process.env.APP_DOMAIN;
@@ -20,24 +19,6 @@ function baseUrl(req: NextRequest): string {
     if (new URL(normalized).host === req.nextUrl.host) return normalized;
   }
   return req.nextUrl.origin.replace(/\/$/, '');
-}
-
-async function getPrice(sport: string | null): Promise<number> {
-  const normalized = (sport || 'default').toLowerCase();
-  const { data, error } = await supabaseAdmin
-    .from('pricing')
-    .select('sport, price_ils')
-    .in('sport', [normalized, 'default'])
-    .returns<PricingRow[]>();
-
-  if (error) throw new Error(error.message);
-  const exact = data?.find((row) => row.sport === normalized);
-  const fallback = data?.find((row) => row.sport === 'default');
-  const amount = exact?.price_ils ?? fallback?.price_ils;
-  if (typeof amount !== 'number' || !Number.isInteger(amount) || amount <= 0) {
-    throw new Error(`No positive price configured for ${normalized}`);
-  }
-  return amount;
 }
 
 export async function POST(
@@ -79,7 +60,13 @@ export async function POST(
     throw err;
   }
 
-  const amount = await getPrice(reel.sport);
+  let amount: number;
+  try {
+    amount = await priceForSport(reel.sport);
+  } catch (err) {
+    console.error('Checkout price unavailable', err instanceof Error ? err.message : String(err));
+    return NextResponse.json({ error: 'This clip cannot be bought right now' }, { status: 503 });
+  }
   const buyerId = await userIdFromRequest(req);
   const { data: purchase, error: purchaseError } = await supabaseAdmin
     .from('purchases')
@@ -129,6 +116,13 @@ export async function POST(
     .eq('id', purchase.id);
 
   if (updateError) return NextResponse.json({ error: updateError.message }, { status: 500 });
+
+  const { error: eventError } = await supabaseAdmin.from('analytics_events').insert({
+    event_type: 'checkout_started',
+    reel_id: reel.id,
+    payment_id: purchase.id,
+  });
+  if (eventError) console.error('Could not record checkout_started', eventError.message);
 
   return NextResponse.json({
     provider: provider.id,

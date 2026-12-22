@@ -9,6 +9,8 @@ export interface ReelItem {
   stream_uid: string;
   status: string;
   expires_at: string;
+  /** Signed link to the watermarked preview; null once the clip expired. */
+  preview_url?: string | null;
 }
 
 export interface Session {

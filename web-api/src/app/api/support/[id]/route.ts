@@ -33,28 +33,27 @@ export async function PATCH(
       replied_at: new Date().toISOString(),
     })
     .eq('id', id)
-    .select('user_id, reels(sport)')
+    .select('user_id')
     .single();
 
   if (!ticket) return NextResponse.json({ error: 'Ticket not found' }, { status: 404 });
 
-  // Push notification to athlete
-  const { data: profile } = await supabaseAdmin
-    .from('athlete_profiles')
-    .select('push_token')
-    .eq('user_id', ticket.user_id)
-    .single();
+  // Push notification to every device the athlete registered (see /api/push-token).
+  const { data: devices } = ticket.user_id
+    ? await supabaseAdmin.from('push_tokens').select('token').eq('user_id', ticket.user_id)
+    : { data: [] };
+  const messages = (devices ?? []).map((device) => ({
+    to: device.token as string,
+    title: 'Support reply from SportReel',
+    body: 'We replied to your support request. Tap to view.',
+    data: { screen: 'support' },
+  }));
 
-  if (profile?.push_token) {
+  if (messages.length > 0) {
     await fetch('https://exp.host/--/api/v2/push/send', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        to: profile.push_token,
-        title: 'Support reply from SportReel',
-        body: 'We replied to your support request. Tap to view.',
-        data: { screen: 'support' },
-      }),
+      body: JSON.stringify(messages),
     }).catch(() => {}); // non-critical
   }
 

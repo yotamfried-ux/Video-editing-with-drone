@@ -9,10 +9,10 @@ runner = (ROOT / "scripts/apply_upload_release_migrations.py").read_text(encodin
 schema = (ROOT / "scripts/verify_upload_release_schema.sql").read_text(encoding="utf-8")
 
 required_rate = [
-    "import { supabaseAdmin } from '@/lib/supabase-admin';",
-    "RATE_LIMIT_BACKEND ?? 'supabase'",
+    "import { getDatabaseUrl, supabaseAdmin } from '@/lib/supabase-admin';",
+    "RATE_LIMIT_BACKEND ?? 'database'",
     "consume_api_rate_limit",
-    "falling back to Supabase",
+    "falling back to the database",
     "Rate limit service unavailable",
     "{ status: 503 }",
     "{ status: 429 }",
@@ -42,4 +42,4 @@ for token in [
 ]:
     assert token in schema, f"schema verifier missing {token!r}"
 
-print("PASS: production rate limiting defaults to Supabase and fails closed with explicit 503")
+print("PASS: production rate limiting defaults to the application database and fails closed with explicit 503")

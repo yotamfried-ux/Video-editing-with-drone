@@ -132,6 +132,14 @@ export function createR2SignedGetUrl(key: string, expires = R2_MAX_SIGNED_URL_EX
   return presign('GET', key, ttl);
 }
 
+/** Like createR2SignedGetUrl, but the browser saves the file instead of playing it in a tab. */
+export function createR2SignedDownloadUrl(key: string, filename: string, expires: number): string {
+  const ttl = Math.max(1, Math.min(Math.floor(expires), R2_MAX_SIGNED_URL_EXPIRES));
+  return presign('GET', key, ttl, new URLSearchParams({
+    'response-content-disposition': `attachment; filename="${safeFilename(filename)}"`,
+  }));
+}
+
 export function createR2UploadTarget(
   filename: string,
   requestedBatchId?: string | null,

@@ -16,6 +16,8 @@ import { Text } from '@/shared/components/Text';
 import { Card } from '@/shared/components/Card';
 import { Button } from '@/shared/components/Button';
 import { OperatorNav } from '@/features/operator/components/OperatorNav';
+import { OperatorHeader } from '@/features/operator/components/OperatorHeader';
+import { LoadErrorCard } from '@/features/operator/components/LoadErrorCard';
 import { operatorFetch } from '@/features/operator/lib/operatorApi';
 import type {
   ApproveDraftResponse,
@@ -28,6 +30,7 @@ import { Colors, Spacing } from '@/shared/constants/theme';
 function formatSize(bytes: number | null): string {
   if (!bytes) return '';
   const mb = bytes / (1024 * 1024);
+  if (mb < 1) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`;
 }
 
@@ -224,7 +227,7 @@ export default function OperatorReviewScreen() {
   const blockedCount = drafts.filter(draftIsApprovalBlocked).length;
 
   return (
-    <SafeArea>
+    <SafeArea width="operator">
       <View style={styles.container}>
         <OperatorNav />
         <FlatList
@@ -239,10 +242,7 @@ export default function OperatorReviewScreen() {
           )}
           ListHeaderComponent={(
             <View style={styles.header}>
-              <Text variant="display">Review</Text>
-              <Text variant="caption" color={Colors.textSecondary}>
-                Performance reels waiting for review · pull to refresh
-              </Text>
+              <OperatorHeader title="Review" subtitle="Performance reels waiting for review" onRefresh={onRefresh} refreshing={refreshing} />
               {blockedCount > 0 && (
                 <Card bordered style={styles.operatorAlert}>
                   <Text variant="title">
@@ -259,10 +259,7 @@ export default function OperatorReviewScreen() {
             !loaded ? (
               <ActivityIndicator color={Colors.accent} style={styles.loading} />
             ) : loadError ? (
-              <Card bordered style={styles.errorCard}>
-                <Text variant="title">Could not load drafts</Text>
-                <Text variant="caption" color={Colors.textSecondary}>{loadError}</Text>
-              </Card>
+              <LoadErrorCard title="Could not load drafts" message={loadError} onRetry={onRefresh} />
             ) : (
               <Text variant="body" color={Colors.textSecondary}>
                 No performance reels are waiting for review.
@@ -299,7 +296,8 @@ export default function OperatorReviewScreen() {
                     label="Watch performance reel"
                     onPress={() => { void openExternalUrl(item.watch_url!); }}
                     variant="ghost"
-                    style={styles.fullButton}
+                    icon="play-circle-outline"
+                    style={styles.watchButton}
                   />
                 )}
                 <View style={styles.actions}>
@@ -379,10 +377,11 @@ const styles = StyleSheet.create({
   separator: { height: Spacing.sm },
   draftCard: { gap: Spacing.sm },
   blockedCard: { borderColor: Colors.danger },
-  actions: { gap: Spacing.sm },
-  fullButton: { width: '100%', minHeight: 48 },
+  // One column on a phone; side by side when the card is wide enough for both.
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
+  fullButton: { flexGrow: 1, flexBasis: 260, minHeight: 48 },
+  watchButton: { minHeight: 48 },
   operatorAlert: { borderColor: Colors.danger, gap: Spacing.xs },
-  errorCard: { gap: Spacing.sm, borderColor: Colors.danger },
   statusBox: {
     borderWidth: 1,
     borderRadius: 8,
@@ -397,7 +396,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: Spacing.lg,
   },
-  modalCard: { gap: Spacing.sm },
+  modalCard: { gap: Spacing.sm, width: '100%', maxWidth: 560, alignSelf: 'center' },
   notesInput: {
     borderWidth: 1,
     borderColor: Colors.cardBorder,

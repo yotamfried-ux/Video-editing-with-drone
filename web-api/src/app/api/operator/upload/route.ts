@@ -158,11 +158,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: `Too many files in one batch. Max is ${MAX_BATCH_FILES}.` }, { status: 413 });
   }
 
+  // One file per request: throttle retries of that file, not the phone or browser. A per-IP cap would stop a
+  // normal selection after its tenth clip. Several files in one request stay capped per caller.
+  const single = files.length === 1;
   const limited = await enforceRateLimit(
     req,
-    files.length > 1 ? 'operator-upload-batch' : 'operator-upload',
-    files.length > 1 ? 20 : 10,
+    single ? 'operator-upload' : 'operator-upload-batch',
+    20,
     3600,
+    (single && files[0].clientUploadId) || undefined,
   );
   if (limited) return limited;
 

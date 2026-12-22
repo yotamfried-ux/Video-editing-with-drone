@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { View, StyleSheet, ScrollView, Platform, Pressable, AppState } from 'react-native';
+import { View, StyleSheet, ScrollView, Platform, Pressable, AppState, useWindowDimensions } from 'react-native';
 import { showAlert } from '@/shared/lib/alert';
 import {
   getRegisteredBrowserFile,
@@ -24,6 +24,7 @@ import {
   uploadLargeExternalSource,
 } from '@/features/operator/lib/multipartUploadClient';
 import { isRetryableUploadError, runQueue, withRetry } from '@/features/operator/lib/uploadQueue';
+import { reserveUploadBatch } from '@/features/operator/lib/uploadBatch';
 import {
   hasIncompleteUploads,
   mapBackgroundJobToItemPatch,
@@ -42,7 +43,7 @@ import type {
   ReprocessRow,
   UploadVerifyResponse,
 } from '@/features/operator/types/contracts';
-import { Colors, Spacing } from '@/shared/constants/theme';
+import { Colors, Spacing, WIDE_BREAKPOINT } from '@/shared/constants/theme';
 
 const STAGES = ['idle', 'downloading', 'analyzing', 'editing', 'qa', 'uploading', 'done'];
 const UPLOAD_CONCURRENCY_LIMIT = 3;
@@ -209,6 +210,7 @@ function terminalStageForRun(run: PipelineRun | null): string {
 
 function displayProgressForRun(run: PipelineRun | null): number {
   if (!run) return 0;
+  if (run.status === 'succeeded') return 1;
   if (run.progress != null) return run.progress;
   if (['succeeded', 'failed', 'dispatch_failed', 'no_input', 'no_reviewable_drafts'].includes(run.status)) return 1;
   return 0;
@@ -317,6 +319,7 @@ function mimeTypeForFilename(filename: string): string {
 
 export default function PipelineScreen() {
   const router = useRouter();
+  const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
   const {
     status,
     latestRun,
@@ -622,7 +625,7 @@ export default function PipelineScreen() {
           filename: item.filename,
           mimeType: item.mimeType,
           size: sourceSizeBytes,
-          batch_id: item.batch_id ?? activeBatchId,
+          batch_id: item.batch_id,
         }),
       }
     );
@@ -640,7 +643,7 @@ export default function PipelineScreen() {
       sourceUri: item.uri,
       filename: item.filename,
       mimeType: item.mimeType,
-      batchId: item.batch_id ?? activeBatchId,
+      batchId: item.batch_id,
       onProgress: (progress) => {
         if (progress.batchId) {
           item.batch_id = progress.batchId;
@@ -741,6 +744,13 @@ export default function PipelineScreen() {
 
   const uploadSelectedItems = async (items: UploadFileState[]) => {
     setUploadItems(items);
+    const batchId = await reserveUploadBatch(
+      (body) => operatorFetch('/api/operator/upload/batch', { method: 'POST', body: JSON.stringify(body) }),
+      items.length,
+    );
+    for (const item of items) item.batch_id = batchId;
+    setActiveBatchId(batchId);
+    setUploadItems([...items]);
 
     try {
       // Persist gallery selections before the first network attempt so a
@@ -757,7 +767,7 @@ export default function PipelineScreen() {
       const completedBatchId = items.map((item) => item.batch_id).find(Boolean) ?? activeBatchId;
       showAlert(
         'Uploaded to queue',
-        `${items.length} file${items.length === 1 ? '' : 's'} verified in RAW batch ${completedBatchId?.slice(0, 16) ?? 'current'}. App-owned temporary upload data was removed. The original SD / USB files were preserved.`
+        `${items.length} video${items.length === 1 ? ' is' : 's are'} uploaded and verified. Press Run pipeline now when all your videos are in.`
       );
     } catch (e) {
       handleOperatorError(e);
@@ -803,7 +813,7 @@ export default function PipelineScreen() {
         clientUploadId: `web_${Date.now()}_${index}_${Math.random().toString(36).slice(2, 12)}`,
         progress: 0,
         status: 'queued',
-        batch_id: activeBatchId,
+        batch_id: null,
         error: null,
         uploadMode: isLarge ? 'multipart' : 'single_put',
       };
@@ -832,7 +842,7 @@ export default function PipelineScreen() {
       mimeType: c.mimeType,
       progress: 0,
       status: 'queued',
-      batch_id: activeBatchId,
+      batch_id: null,
       error: null,
       uploadMode: 'multipart',
     }));
@@ -857,7 +867,7 @@ export default function PipelineScreen() {
   const busy = triggering || resetting || selectingExternalStorage || uploadBusy;
 
   return (
-    <SafeArea>
+    <SafeArea width="operator">
       <View style={styles.container}>
         <OperatorNav />
         <ScrollView contentContainerStyle={{ gap: Spacing.md, paddingBottom: Spacing.xl }}>
@@ -870,13 +880,14 @@ export default function PipelineScreen() {
               : `Global live status · polls every 5s${status?.updated_at ? ` · updated ${new Date(status.updated_at).toLocaleTimeString()}` : ''}`}
           </Text>
 
-          <CleanVideoStorageCard />
-
+          {/* Actions on the left, history on the right; one column on a narrow window. */}
+          <View style={[styles.columns, wide && styles.columnsWide]}>
+          <View style={[styles.column, wide && styles.columnWide]}>
           <Card bordered style={{ gap: Spacing.md }}>
             <View style={{ gap: Spacing.xs }}>
               <Text variant="title">Global live progress</Text>
               <Text variant="caption" color={Colors.textSecondary}>
-                Run Pipeline processes videos in the RAW folder. Reset restores processed sources before rerunning.
+                Upload videos, then run the pipeline on them. Reset puts already processed videos back in the queue and runs again.
               </Text>
               {activeBatchId && <Text variant="caption" color={Colors.accent}>Current upload batch: {activeBatchId.slice(0, 24)}</Text>}
               {lastBatchId && !activeBatchId && <Text variant="caption" color={Colors.textSecondary}>Last completed batch: {lastBatchId.slice(0, 24)}</Text>}
@@ -898,14 +909,14 @@ export default function PipelineScreen() {
               </Text>
             )}
 
-            <Button testID="pipeline-run" label={triggering ? 'Triggering...' : 'Run pipeline now'} onPress={runPipeline} disabled={busy} variant="secondary" style={{ height: 44 }} />
+            <Button testID="pipeline-run" label={triggering ? 'Triggering...' : 'Run pipeline now'} onPress={runPipeline} disabled={busy} variant="primary" icon="play" style={{ minHeight: 44 }} />
             <Button
-              label={uploadBusy ? `Uploading ${verifiedUploads}/${uploadItems.length}...` : 'Select video files (auto-multipart ≥32 MB)'}
+              label={uploadBusy ? `Uploading ${verifiedUploads}/${uploadItems.length}...` : 'Select video files'}
               onPress={uploadFootage}
               testID="pipeline-upload-gallery"
               disabled={busy}
               variant="secondary"
-              style={{ height: 44 }}
+              style={{ minHeight: 44 }}
             />
             {Platform.OS === 'android' && (
               <>
@@ -915,7 +926,7 @@ export default function PipelineScreen() {
                   onPress={uploadExternalStorageFolder}
                   disabled={busy}
                   variant="secondary"
-                  style={{ height: 44 }}
+                  style={{ minHeight: 44 }}
                 />
                 <Text variant="caption" color={Colors.textSecondary}>
                   Large SD / USB videos upload in resumable parts without a full phone copy. The source remains on the card; only app-owned temporary upload data is cleaned after exact R2 verification.
@@ -931,7 +942,7 @@ export default function PipelineScreen() {
                         onPress={() => setExternalCandidates((candidates) => candidates.map((candidate) => ({ ...candidate, selected: false })))}
                         disabled={busy}
                         variant="ghost"
-                        style={{ height: 34 }}
+                        style={{ minHeight: 34 }}
                       />
                     </View>
                     <Button
@@ -940,7 +951,7 @@ export default function PipelineScreen() {
                       onPress={() => setExternalCandidates((candidates) => candidates.map((candidate) => ({ ...candidate, selected: true })))}
                       disabled={busy}
                       variant="ghost"
-                      style={{ height: 36 }}
+                      style={{ minHeight: 36 }}
                     />
                     {externalCandidates.map((candidate) => (
                       <Pressable
@@ -971,13 +982,13 @@ export default function PipelineScreen() {
                       onPress={uploadSelectedExternalVideos}
                       disabled={busy || !externalCandidates.some((candidate) => candidate.selected)}
                       variant="secondary"
-                      style={{ height: 44 }}
+                      style={{ minHeight: 44 }}
                     />
                   </View>
                 )}
               </>
             )}
-            <Button testID="pipeline-reset" label={resetting ? 'Resetting...' : 'Reset and rerun'} onPress={confirmReset} disabled={busy} variant="secondary" style={{ height: 44, borderColor: Colors.danger }} />
+            <Button testID="pipeline-reset" label={resetting ? 'Resetting...' : 'Reset and rerun'} onPress={confirmReset} disabled={busy} variant="secondary" style={{ minHeight: 44, borderColor: Colors.danger }} />
             {uploadItems.length > 0 && (
               <View style={{ gap: Spacing.sm }}>
                 <View style={styles.metaRow}>
@@ -989,7 +1000,7 @@ export default function PipelineScreen() {
                       onPress={retryAllFailedUploads}
                       disabled={busy}
                       variant="ghost"
-                      style={{ height: 34 }}
+                      style={{ minHeight: 34 }}
                     />
                   )}
                 </View>
@@ -1012,7 +1023,7 @@ export default function PipelineScreen() {
                         label="Retry"
                         onPress={() => retryUploadItem(item)}
                         variant="ghost"
-                        style={{ height: 36 }}
+                        style={{ minHeight: 36 }}
                       />
                     )}
                   </View>
@@ -1021,6 +1032,8 @@ export default function PipelineScreen() {
             )}
           </Card>
 
+          </View>
+          <View style={[styles.column, wide && styles.columnWide]}>
           <PipelineRunsCard refreshKey={runsRefreshKey} highlightRunId={lastRunId} />
           <DeliveryStatusCard />
 
@@ -1067,6 +1080,10 @@ export default function PipelineScreen() {
               ))}
             </Card>
           )}
+          </View>
+          </View>
+
+          <CleanVideoStorageCard />
         </ScrollView>
       </View>
     </SafeArea>
@@ -1075,6 +1092,10 @@ export default function PipelineScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, padding: Spacing.lg },
+  columns: { gap: Spacing.md },
+  columnsWide: { flexDirection: 'row', alignItems: 'flex-start' },
+  column: { gap: Spacing.md },
+  columnWide: { flex: 1, minWidth: 0 },
   stageRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
   dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: Colors.cardBorder },
   metaRow: { flexDirection: 'row', justifyContent: 'space-between', gap: Spacing.sm },

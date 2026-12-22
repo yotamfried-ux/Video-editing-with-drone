@@ -8,7 +8,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useScreenCapture } from '../hooks/useScreenCapture';
 import { WatermarkOverlay } from './WatermarkOverlay';
-import { Text } from '@/shared/components/Text';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 interface Props {
   streamUrl: string;
@@ -57,8 +57,10 @@ export function ProtectedPlayer({ streamUrl, watermarkSuffix, onEnd }: Props) {
         <TouchableOpacity
           style={styles.playBtn}
           onPress={() => setPaused(!paused)}
+          accessibilityRole="button"
+          accessibilityLabel={paused ? 'Play' : 'Pause'}
         >
-          <Text variant="headline">{paused ? '▶' : '⏸'}</Text>
+          <MaterialCommunityIcons name={paused ? 'play' : 'pause'} size={32} color="#fff" />
         </TouchableOpacity>
       </Animated.View>
     </View>

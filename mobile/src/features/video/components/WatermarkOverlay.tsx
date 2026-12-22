@@ -46,7 +46,7 @@ const styles = StyleSheet.create({
   },
   tokenContainer: {
     position: 'absolute',
-    bottom: 88,
+    bottom: 64,
     right: 16,
     backgroundColor: 'rgba(0,0,0,0.35)',
     paddingHorizontal: 8,

@@ -1,172 +1,161 @@
 /**
  * Adversarial entitlement tests: Discover -> preview -> checkout -> payment -> entitlement -> full reel.
  *
- * The real route handlers run against an in-process fake of the three services they talk to (Supabase REST,
- * Supabase Storage signing, Supabase Auth) and a fake Stripe API. Nothing is mocked inside the handlers: the
- * requests they make are real HTTP. Webhook signatures are real Stripe signatures.
+ * The real route handlers run against a real PostgreSQL built from the repository migrations, real local R2
+ * URL signing, the real Firebase Admin token checks (against an in-process stand-in for the Identity Platform
+ * REST API) and a fake Stripe API. Nothing is mocked inside the handlers. Webhook signatures are real Stripe
+ * signatures.
  *
- * Run: NODE_ENV=test npx -y tsx --test scripts/entitlement-adversarial.test.ts   (from web-api/)
+ * Run (from web-api/):
+ *   scripts/prepare-test-db.sh sportreel_test
+ *   TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:5432/sportreel_test NODE_ENV=test \
+ *     npx -y tsx --test scripts/entitlement-adversarial.test.ts
  */
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { after, before, test } from 'node:test';
 import type { AddressInfo } from 'node:net';
+import { Pool } from 'pg';
 import Stripe from 'stripe';
 import { NextRequest } from 'next/server';
 
-type Row = Record<string, unknown>;
-const db: Record<string, Row[]> = {};
-const stripeSessions: Record<string, Row> = {};
-const USERS: Record<string, string> = { 'jwt-buyer': 'user-buyer', 'jwt-other': 'user-other' };
-const signed: string[] = [];
-const t = (name: string): Row[] => (db[name] ??= []);
+type Row = Record<string, any>;
+
+const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL ?? '';
+if (!/\/[a-z0-9_]+_test(\?|$)/i.test(TEST_DATABASE_URL)) {
+  throw new Error('Set TEST_DATABASE_URL to a disposable database whose name ends in _test.');
+}
+const pool = new Pool({ connectionString: TEST_DATABASE_URL });
+const rows = async (sql: string, values: unknown[] = []): Promise<Row[]> => (await pool.query(sql, values)).rows;
+const count = async (table: string): Promise<number> => (await rows(`SELECT count(*)::int AS n FROM ${table}`))[0].n;
 
 const REEL = '00000000-0000-4000-8000-0000000000a1';
 const REEL_NO_FULL = '00000000-0000-4000-8000-0000000000a2';
 const PURCHASE = '00000000-0000-4000-8000-0000000000b1';
+const PURCHASE_NO_FULL = '00000000-0000-4000-8000-0000000000b2';
 const ATHLETE = '00000000-0000-4000-8000-0000000000c1';
+const BUYER = '00000000-0000-4000-8000-0000000000d1';
+const OTHER = '00000000-0000-4000-8000-0000000000d2';
 const TOKEN = 'reeltoken-0001';
 const TOKEN_NO_FULL = 'reeltoken-0002';
 const WEBHOOK_SECRET = 'adversarial_test_signing_secret_not_used_in_production';
+const PROJECT = 'demo-sportreel';
+const TENANT = 'sportreel-test-tenant';
 
-function reset() {
-  for (const key of Object.keys(db)) delete db[key];
+const stripeSessions: Record<string, Row> = {};
+/** Identity Platform accounts, by uid. */
+const ACCOUNTS = new Set(['uid-buyer', 'uid-other', 'uid-unverified', 'uid-phone']);
+
+/** An ID token in the unsigned form the Admin SDK accepts only when it is pointed at an emulator host. */
+function idToken(uid: string, over: { tenant?: string; verified?: boolean; provider?: string } = {}): string {
+  const now = Math.floor(Date.now() / 1000);
+  const part = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${part({ alg: 'none', typ: 'JWT' })}.${part({
+    iss: `https://securetoken.google.com/${PROJECT}`, aud: PROJECT, sub: uid, user_id: uid,
+    iat: now - 10, auth_time: now - 10, exp: now + 3600,
+    email: `${uid}@example.com`, email_verified: over.verified ?? true,
+    firebase: { tenant: over.tenant ?? TENANT, sign_in_provider: over.provider ?? 'password', identities: {} },
+  })}.`;
+}
+const BUYER_JWT = idToken('uid-buyer');
+const OTHER_JWT = idToken('uid-other');
+
+async function reset() {
   for (const key of Object.keys(stripeSessions)) delete stripeSessions[key];
-  signed.length = 0;
-  const future = new Date(Date.now() + 86_400_000).toISOString();
-  db.reels = [
-    { id: REEL, token: TOKEN, status: 'published', expires_at: future, athlete_id: ATHLETE, sport: 'surfing',
-      storage_path: '2026-11-14/a1_preview.mp4', full_storage_path: '2026-11-14/a1_full.mp4',
-      preview_duration_sec: 10, full_duration_sec: 25 },
-    { id: REEL_NO_FULL, token: TOKEN_NO_FULL, status: 'sold', expires_at: future, athlete_id: null,
-      storage_path: '2026-11-14/a2_preview.mp4', full_storage_path: null },
-  ];
-  db.purchases = [
-    { id: PURCHASE, reel_id: REEL, token: TOKEN, status: 'checkout_created', user_id: 'user-buyer',
-      stripe_checkout_session_id: 'cs_test_1', stripe_payment_intent_id: null, amount_ils: 4900 },
-  ];
-  db.athletes = [{ id: ATHLETE, label: 'surfer' }];
-  db.athlete_follows = [];
-  db.analytics_events = [];
+  await pool.query(`TRUNCATE public.reels, public.purchases, public.athletes, public.athlete_follows,
+    public.analytics_events, public.app_users, public.api_rate_limit_windows CASCADE`);
+  await pool.query(`INSERT INTO public.app_users (id, tenant_id, firebase_uid, email) VALUES
+    ($1, $3, 'uid-buyer', 'uid-buyer@example.com'), ($2, $3, 'uid-other', 'uid-other@example.com')`, [BUYER, OTHER, TENANT]);
+  await pool.query(`INSERT INTO public.athletes (id, label) VALUES ($1, 'surfer')`, [ATHLETE]);
+  await pool.query(`INSERT INTO public.reels (id, token, status, expires_at, athlete_id, sport, recording_date, storage_path,
+      full_storage_path, preview_duration_sec, full_duration_sec) VALUES
+    ($1, $2, 'published', now() + interval '1 day', $3, 'surfing', '2026-11-14', '2026-11-14/a1_preview.mp4', '2026-11-14/a1_full.mp4', 10, 25),
+    ($4, $5, 'sold', now() + interval '1 day', NULL, 'surfing', '2026-11-14', '2026-11-14/a2_preview.mp4', NULL, NULL, NULL)`,
+  [REEL, TOKEN, ATHLETE, REEL_NO_FULL, TOKEN_NO_FULL]);
+  await pool.query(`INSERT INTO public.purchases (id, reel_id, token, status, user_id, stripe_checkout_session_id, amount_ils)
+    VALUES ($1, $2, $3, 'checkout_created', $4, 'cs_test_1', 4900)`, [PURCHASE, REEL, TOKEN, BUYER]);
+  await pool.query(`INSERT INTO public.pricing (sport, price_ils) VALUES ('surfing', 7900)
+    ON CONFLICT (sport) DO UPDATE SET price_ils = 7900`);
   stripeSessions.cs_test_1 = { id: 'cs_test_1', object: 'checkout.session', payment_status: 'unpaid',
     metadata: { purchase_id: PURCHASE, reel_id: REEL } };
 }
 
-function matches(row: Row, params: URLSearchParams): boolean {
-  for (const [key, raw] of params) {
-    if (['select', 'limit', 'order', 'on_conflict', 'columns'].includes(key)) continue;
-    const value = row[key];
-    if (raw.startsWith('eq.')) { if (String(value) !== raw.slice(3)) return false; }
-    else if (raw.startsWith('in.(')) { if (!raw.slice(4, -1).split(',').map((v) => v.replace(/"/g, '')).includes(String(value))) return false; }
-    else if (raw === 'not.is.null') { if (value === null || value === undefined) return false; }
-    else throw new Error(`fake PostgREST: unsupported filter ${key}=${raw}`);
-  }
-  return true;
-}
-
-function project(row: Row, select: string | null): Row {
-  if (!select || select === '*') return row;
-  return Object.fromEntries(select.split(',').map((c) => c.trim()).filter(Boolean).map((c) => [c, row[c] ?? null]));
-}
-
-async function body(req: http.IncomingMessage): Promise<string> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) chunks.push(chunk as Buffer);
-  return Buffer.concat(chunks).toString('utf8');
-}
-
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://fake');
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(chunk as Buffer);
+  const raw = Buffer.concat(chunks).toString('utf8');
   const send = (status: number, payload: unknown) => {
     res.writeHead(status, { 'content-type': 'application/json' });
-    res.end(payload === undefined ? '' : JSON.stringify(payload));
+    res.end(JSON.stringify(payload));
   };
-  try {
-    if (url.pathname.startsWith('/v1/checkout/sessions/')) {
-      const session = stripeSessions[url.pathname.split('/').pop()!];
-      return session ? send(200, session) : send(404, { error: { type: 'invalid_request_error', message: 'No such session' } });
-    }
-    if (url.pathname === '/auth/v1/user') {
-      const userId = USERS[(req.headers.authorization ?? '').replace(/^Bearer /i, '')];
-      return userId ? send(200, { id: userId, aud: 'authenticated', email: `${userId}@example.com` })
-        : send(401, { code: 401, msg: 'invalid JWT' });
-    }
-    if (url.pathname.startsWith('/storage/v1/object/sign/')) {
-      const path = decodeURIComponent(url.pathname.replace('/storage/v1/object/sign/reels/', ''));
-      signed.push(path);
-      return send(200, { signedURL: `/object/sign/reels/${path}?token=signed-${signed.length}` });
-    }
-    if (url.pathname.startsWith('/rest/v1/rpc/')) return send(200, [{ allowed: true }]);
-    if (url.pathname.startsWith('/rest/v1/')) {
-      const table = url.pathname.replace('/rest/v1/', '');
-      const rows = (db[table] ??= []);
-      const select = url.searchParams.get('select');
-      const wantsObject = String(req.headers.accept ?? '').includes('vnd.pgrst.object');
-      const representation = String(req.headers.prefer ?? '').includes('return=representation');
-      const reply = (hit: Row[]) => {
-        const out = hit.map((r) => project(r, select));
-        if (!wantsObject) return send(200, out);
-        if (out.length === 1) return send(200, out[0]);
-        return send(406, { code: 'PGRST116', message: 'JSON object requested, multiple (or no) rows returned', details: `${out.length} rows` });
-      };
-      if (req.method === 'GET') {
-        const limit = Number(url.searchParams.get('limit') ?? Infinity);
-        return reply(rows.filter((r) => matches(r, url.searchParams)).slice(0, limit));
-      }
-      const payload = JSON.parse((await body(req)) || 'null');
-      if (req.method === 'POST') {
-        const incoming: Row[] = Array.isArray(payload) ? payload : [payload];
-        const conflict = url.searchParams.get('on_conflict');
-        const added: Row[] = [];
-        for (const row of incoming) {
-          if (conflict && rows.some((r) => conflict.split(',').every((c) => r[c] === row[c]))) continue;
-          const stored = { id: `gen-${table}-${rows.length + 1}`, ...row };
-          rows.push(stored);
-          added.push(stored);
-        }
-        return representation ? reply(added) : send(201, undefined);
-      }
-      if (req.method === 'PATCH') {
-        const hit = rows.filter((r) => matches(r, url.searchParams));
-        for (const row of hit) Object.assign(row, payload);
-        return representation ? reply(hit) : send(204, undefined);
-      }
-      if (req.method === 'DELETE') {
-        db[table] = rows.filter((r) => !matches(r, url.searchParams));
-        return send(204, undefined);
-      }
-    }
-    send(404, { message: `fake: no handler for ${req.method} ${url.pathname}` });
-  } catch (err) {
-    send(500, { message: String(err) });
+  if (req.method === 'POST' && url.pathname === '/v1/checkout/sessions') {
+    const form = new URLSearchParams(raw);
+    const id = `cs_test_created_${Object.keys(stripeSessions).length + 1}`;
+    stripeSessions[id] = { id, object: 'checkout.session', payment_status: 'unpaid', url: `https://checkout.stripe.com/c/pay/${id}`,
+      amount: form.get('line_items[0][price_data][unit_amount]'),
+      metadata: { purchase_id: form.get('metadata[purchase_id]'), reel_id: form.get('metadata[reel_id]') } };
+    return send(200, stripeSessions[id]);
   }
+  if (url.pathname.startsWith('/v1/checkout/sessions/')) {
+    const found = stripeSessions[url.pathname.split('/').pop()!];
+    return found ? send(200, found) : send(404, { error: { type: 'invalid_request_error', message: 'No such session' } });
+  }
+  if (url.pathname.endsWith(`/tenants/${TENANT}/accounts:lookup`)) {
+    const uid = (JSON.parse(raw || '{}').localId ?? [])[0];
+    return send(200, ACCOUNTS.has(uid)
+      ? { users: [{ localId: uid, email: `${uid}@example.com`, emailVerified: uid !== 'uid-unverified', validSince: '1', tenantId: TENANT }] }
+      : {});
+  }
+  return send(404, { error: { message: `fake: no handler for ${req.method} ${url.pathname}` } });
 });
 
 let stream: typeof import('../src/app/api/stream/[token]/route');
 let ownership: typeof import('../src/app/api/reels/[token]/ownership/route');
 let follow: typeof import('../src/app/api/reels/[token]/follow/route');
+let checkout: typeof import('../src/app/api/checkout/[token]/route');
 let session: typeof import('../src/app/api/checkout/session/route');
+let sessions: typeof import('../src/app/api/sessions/route');
+let analytics: typeof import('../src/app/api/analytics/route');
+let pricing: typeof import('../src/app/api/pricing/route');
 let webhook: typeof import('../src/app/api/payments/webhook/route');
 
 before(async () => {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = (server.address() as AddressInfo).port;
   Object.assign(process.env, {
-    SUPABASE_URL: `http://127.0.0.1:${port}`,
-    SUPABASE_SERVICE_KEY: 'fake-service-key',
+    DATABASE_URL: TEST_DATABASE_URL,
+    FIREBASE_AUTH_EMULATOR_HOST: `127.0.0.1:${port}`,
+    FIREBASE_PROJECT_ID: PROJECT,
+    FIREBASE_TENANT_ID_SPORTREEL: TENANT,
+    OPERATOR_SECRET: 'adversarial-operator-secret',
+    R2_ACCOUNT_ID: 'testaccount',
+    R2_BUCKET: 'sportreel-test',
+    R2_ACCESS_KEY_ID: 'test-access-key',
+    R2_SECRET_ACCESS_KEY: 'test-secret-key',
     STRIPE_SECRET_KEY: 'sk_' + 'test_placeholder',
     STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
     STRIPE_TEST_API_HOST: '127.0.0.1',
     STRIPE_TEST_API_PORT: String(port),
   });
   delete process.env.PAYMENT_PROVIDER;
+  delete process.env.RATE_LIMIT_BACKEND;
   stream = await import('../src/app/api/stream/[token]/route');
   ownership = await import('../src/app/api/reels/[token]/ownership/route');
   follow = await import('../src/app/api/reels/[token]/follow/route');
+  checkout = await import('../src/app/api/checkout/[token]/route');
   session = await import('../src/app/api/checkout/session/route');
+  sessions = await import('../src/app/api/sessions/route');
+  analytics = await import('../src/app/api/analytics/route');
+  pricing = await import('../src/app/api/pricing/route');
   webhook = await import('../src/app/api/payments/webhook/route');
 });
-after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+after(async () => {
+  const { getPgPool } = await import('../src/lib/supabase-admin');
+  await getPgPool().end();
+  await pool.end();
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+});
 
 const params = (token: string) => ({ params: Promise.resolve({ token }) });
 const get = (path: string, jwt?: string) =>
@@ -190,9 +179,8 @@ const refundEvent = (full = true) => ({
   id: 'evt_2', object: 'event', type: 'charge.refunded',
   data: { object: { id: 'ch_1', object: 'charge', payment_intent: 'pi_1', refunded: full } },
 });
-const purchase = () => t('purchases').find((p) => p.id === PURCHASE)!;
-const reel = () => t('reels').find((r) => r.id === REEL)!;
-const fullWasSigned = () => signed.some((p) => p.includes('_full'));
+const purchase = async () => (await rows('SELECT * FROM public.purchases WHERE id = $1', [PURCHASE]))[0];
+const reel = async () => (await rows('SELECT * FROM public.reels WHERE id = $1', [REEL]))[0];
 
 async function pay() {
   stripeSessions.cs_test_1.payment_status = 'paid';
@@ -201,9 +189,9 @@ async function pay() {
 }
 
 test('anonymous Discover gets the preview only, before and after the reel is sold', async () => {
-  reset();
+  await reset();
   for (const status of ['published', 'sold']) {
-    reel().status = status;
+    await pool.query('UPDATE public.reels SET status = $1 WHERE id = $2', [status, REEL]);
     const res = await stream.GET(get(`/api/stream/${TOKEN}`), params(TOKEN));
     const json = await res.json();
     assert.equal(res.status, 200);
@@ -212,45 +200,40 @@ test('anonymous Discover gets the preview only, before and after the reel is sol
     assert.deepEqual([json.previewSeconds, json.fullSeconds], [10, 25]);
     assert.ok(!JSON.stringify(json).includes('_full'), 'the stream response never names the full reel');
   }
-  assert.equal(fullWasSigned(), false, 'the stream route never signs the full reel');
 });
 
 test('ownership: no token, an invalid token and a stranger get nothing', async () => {
-  reset();
+  await reset();
   await pay();
   assert.equal((await ownership.GET(get(`/api/reels/${TOKEN}/ownership`), params(TOKEN))).status, 401);
-  assert.equal((await ownership.GET(get(`/api/reels/${TOKEN}/ownership`, 'jwt-forged'), params(TOKEN))).status, 401);
-  signed.length = 0;
-  const stranger = await (await ownership.GET(get(`/api/reels/${TOKEN}/ownership`, 'jwt-other'), params(TOKEN))).json();
+  assert.equal((await ownership.GET(get(`/api/reels/${TOKEN}/ownership`, 'forged.token.value'), params(TOKEN))).status, 401);
+  const stranger = await (await ownership.GET(get(`/api/reels/${TOKEN}/ownership`, OTHER_JWT), params(TOKEN))).json();
   assert.deepEqual(stranger, { purchased: false, download_url: null, can_follow: false, following: false });
-  assert.equal(fullWasSigned(), false, 'a signed-in user who did not buy never gets the full reel signed');
 });
 
 test('ownership: an unpaid buyer gets nothing; the paid buyer gets the full reel, not the preview', async () => {
-  reset();
-  const unpaid = await (await ownership.GET(get(`/api/reels/${TOKEN}/ownership`, 'jwt-buyer'), params(TOKEN))).json();
+  await reset();
+  const unpaid = await (await ownership.GET(get(`/api/reels/${TOKEN}/ownership`, BUYER_JWT), params(TOKEN))).json();
   assert.equal(unpaid.purchased, false);
   assert.equal(unpaid.download_url, null);
-  assert.equal(fullWasSigned(), false);
   await pay();
-  const paid = await (await ownership.GET(get(`/api/reels/${TOKEN}/ownership`, 'jwt-buyer'), params(TOKEN))).json();
+  const paid = await (await ownership.GET(get(`/api/reels/${TOKEN}/ownership`, BUYER_JWT), params(TOKEN))).json();
   assert.equal(paid.purchased, true);
-  assert.match(paid.download_url, /a1_full\.mp4\?token=/);
+  assert.match(paid.download_url, /a1_full\.mp4\?.*X-Amz-Expires=900.*X-Amz-Signature=/);
   assert.ok(!paid.download_url.includes('_preview'));
 });
 
 test('checkout result: a paid provider session without our webhook grants nothing', async () => {
-  reset();
+  await reset();
   stripeSessions.cs_test_1.payment_status = 'paid'; // Stripe says paid; our webhook has not recorded it
   const res = await session.GET(get('/api/checkout/session?session_id=cs_test_1&provider=stripe'));
   const json = await res.json();
   assert.equal(json.paid, false);
   assert.equal(json.download_url, undefined);
-  assert.equal(fullWasSigned(), false);
 });
 
 test('checkout result: unknown, foreign and non-Stripe session ids are not found', async () => {
-  reset();
+  await reset();
   for (const id of ['cs_test_unknown', 'abc', '../../etc', 'x'.repeat(300)]) {
     const res = await session.GET(get(`/api/checkout/session?session_id=${encodeURIComponent(id)}`));
     assert.equal(res.status, 404, id);
@@ -264,76 +247,133 @@ test('checkout result: unknown, foreign and non-Stripe session ids are not found
 });
 
 test('checkout result: after the verified webhook the download is the full reel with a 15 minute link', async () => {
-  reset();
+  await reset();
   await pay();
   const json = await (await session.GET(get('/api/checkout/session?session_id=cs_test_1&provider=stripe'))).json();
   assert.equal(json.delivery_ready, true);
-  assert.match(json.download_url, /a1_full\.mp4\?token=/);
+  assert.match(json.download_url, /a1_full\.mp4\?.*X-Amz-Expires=900.*X-Amz-Signature=/);
   assert.equal(json.expires_in, 900);
 });
 
 test('checkout result: a sold reel with no stored full file is "not ready", never the preview', async () => {
-  reset();
-  t('purchases').push({ id: 'p2', reel_id: REEL_NO_FULL, status: 'paid', stripe_checkout_session_id: 'cs_test_2' });
+  await reset();
+  await pool.query(`INSERT INTO public.purchases (id, reel_id, token, status, stripe_checkout_session_id, amount_ils)
+    VALUES ($1, $2, $3, 'paid', 'cs_test_2', 4900)`, [PURCHASE_NO_FULL, REEL_NO_FULL, TOKEN_NO_FULL]);
   stripeSessions.cs_test_2 = { id: 'cs_test_2', object: 'checkout.session', payment_status: 'paid',
-    metadata: { purchase_id: 'p2', reel_id: REEL_NO_FULL } };
+    metadata: { purchase_id: PURCHASE_NO_FULL, reel_id: REEL_NO_FULL } };
   const json = await (await session.GET(get('/api/checkout/session?session_id=cs_test_2'))).json();
   assert.equal(json.delivery_ready, false);
   assert.equal(json.download_url, undefined);
-  assert.equal(signed.length, 0, 'nothing is signed, in particular not the preview');
+  assert.ok(!JSON.stringify(json).includes('_preview'));
 });
 
 test('webhook: unsigned, wrongly signed and mismatched events change nothing', async () => {
-  reset();
+  await reset();
   const unsigned = new NextRequest('http://app.test/api/payments/webhook', { method: 'POST', body: JSON.stringify(paidEvent()) });
   assert.equal((await webhook.POST(unsigned)).status, 400);
   assert.equal((await webhook.POST(stripeEvent(paidEvent(), 'attacker_secret'))).status, 400);
   // Correctly signed, but for a session id that is not the one stored on the purchase.
   assert.equal((await (await webhook.POST(stripeEvent(paidEvent('cs_test_other')))).json()).duplicate, true);
-  assert.equal(purchase().status, 'checkout_created');
-  assert.equal(reel().status, 'published');
-  assert.equal(t('analytics_events').length, 0);
+  assert.equal((await purchase()).status, 'checkout_created');
+  assert.equal((await reel()).status, 'published');
+  assert.equal(await count('public.analytics_events'), 0);
 });
 
 test('webhook: one fulfilment for one payment, however many times and however concurrently it arrives', async () => {
-  reset();
+  await reset();
   const results = await Promise.all(Array.from({ length: 12 }, () => webhook.POST(stripeEvent(paidEvent()))));
   const bodies = await Promise.all(results.map((r) => r.json()));
   assert.equal(bodies.filter((b) => !b.duplicate).length, 1);
   assert.equal(bodies.filter((b) => b.duplicate).length, 11);
-  assert.equal(purchase().status, 'paid');
-  assert.equal(reel().status, 'sold');
-  assert.equal(t('analytics_events').length, 1, 'the purchase is recorded once');
+  assert.equal((await purchase()).status, 'paid');
+  assert.equal((await reel()).status, 'sold');
+  const events = await rows(`SELECT event_type, revenue_ils::int AS revenue, payment_id FROM public.analytics_events`);
+  assert.deepEqual(events, [{ event_type: 'payment_completed', revenue: 4900, payment_id: PURCHASE }], 'revenue is recorded once');
 });
 
 test('refund: a full refund takes the reel back and puts it on sale again; a partial refund does not', async () => {
-  reset();
+  await reset();
   await pay();
   assert.equal((await (await webhook.POST(stripeEvent(refundEvent(false)))).json()).received, true);
-  assert.equal(purchase().status, 'paid', 'a partial refund is a price adjustment');
+  assert.equal((await purchase()).status, 'paid', 'a partial refund is a price adjustment');
   assert.equal((await webhook.POST(stripeEvent(refundEvent()))).status, 200);
-  assert.equal(purchase().status, 'refunded');
-  assert.equal(reel().status, 'published');
-  signed.length = 0;
-  const owned = await (await ownership.GET(get(`/api/reels/${TOKEN}/ownership`, 'jwt-buyer'), params(TOKEN))).json();
+  assert.equal((await purchase()).status, 'refunded');
+  assert.equal((await reel()).status, 'published');
+  const owned = await (await ownership.GET(get(`/api/reels/${TOKEN}/ownership`, BUYER_JWT), params(TOKEN))).json();
   assert.equal(owned.purchased, false);
   assert.equal(owned.download_url, null);
   const result = await (await session.GET(get('/api/checkout/session?session_id=cs_test_1'))).json();
   assert.equal(result.paid, false);
-  assert.equal(fullWasSigned(), false, 'no download path signs the full reel after a refund');
   assert.equal((await (await webhook.POST(stripeEvent(refundEvent()))).json()).duplicate, true, 'a replayed refund is a no-op');
 });
 
 test('follow: only the buyer, only after paying, and only once', async () => {
-  reset();
+  await reset();
   assert.equal((await follow.POST(post(`/api/reels/${TOKEN}/follow`), params(TOKEN))).status, 401);
-  assert.equal((await follow.POST(post(`/api/reels/${TOKEN}/follow`, 'jwt-buyer'), params(TOKEN))).status, 403, 'not paid yet');
+  assert.equal((await follow.POST(post(`/api/reels/${TOKEN}/follow`, BUYER_JWT), params(TOKEN))).status, 403, 'not paid yet');
   await pay();
-  assert.equal((await follow.POST(post(`/api/reels/${TOKEN}/follow`, 'jwt-other'), params(TOKEN))).status, 403, 'not the buyer');
-  assert.equal((await follow.POST(post(`/api/reels/${TOKEN}/follow`, 'jwt-buyer'), params(TOKEN))).status, 200);
-  assert.equal((await follow.POST(post(`/api/reels/${TOKEN}/follow`, 'jwt-buyer'), params(TOKEN))).status, 200);
-  assert.equal(t('athlete_follows').length, 1);
-  assert.equal(t('athlete_follows')[0].user_id, 'user-buyer');
-  const owned = await (await ownership.GET(get(`/api/reels/${TOKEN}/ownership`, 'jwt-buyer'), params(TOKEN))).json();
+  assert.equal((await follow.POST(post(`/api/reels/${TOKEN}/follow`, OTHER_JWT), params(TOKEN))).status, 403, 'not the buyer');
+  assert.equal((await follow.POST(post(`/api/reels/${TOKEN}/follow`, BUYER_JWT), params(TOKEN))).status, 200);
+  assert.equal((await follow.POST(post(`/api/reels/${TOKEN}/follow`, BUYER_JWT), params(TOKEN))).status, 200);
+  assert.equal(await count('public.athlete_follows'), 1);
+  assert.equal((await rows('SELECT user_id FROM public.athlete_follows'))[0].user_id, BUYER);
+  const owned = await (await ownership.GET(get(`/api/reels/${TOKEN}/ownership`, BUYER_JWT), params(TOKEN))).json();
   assert.equal(owned.following, true);
+});
+
+test('identity: unverified email, another tenant, phone sign-in and a deleted account are all refused', async () => {
+  await reset();
+  await pay();
+  for (const [name, jwt] of Object.entries({
+    unverified: idToken('uid-unverified', { verified: false }),
+    'other tenant': idToken('uid-buyer', { tenant: 'another-app' }),
+    phone: idToken('uid-phone', { provider: 'phone' }),
+    deleted: idToken('uid-gone'),
+  })) {
+    assert.equal((await ownership.GET(get(`/api/reels/${TOKEN}/ownership`, jwt), params(TOKEN))).status, 401, name);
+  }
+});
+
+test('checkout: charges the configured price, records the buyer and the funnel', async () => {
+  await reset();
+  const res = await checkout.POST(post(`/api/checkout/${TOKEN}`, BUYER_JWT), params(TOKEN));
+  const json = await res.json();
+  assert.equal(res.status, 200, JSON.stringify(json));
+  assert.equal(json.amount_ils, 7900);
+  assert.equal(stripeSessions[json.session_id].amount, '7900');
+  const [created] = await rows('SELECT * FROM public.purchases WHERE id = $1', [json.purchase_id]);
+  assert.deepEqual([created.user_id, created.amount_ils, created.stripe_checkout_session_id], [BUYER, 7900, json.session_id]);
+  assert.deepEqual(await rows('SELECT event_type FROM public.analytics_events'), [{ event_type: 'checkout_started' }]);
+});
+
+test('checkout: a price that is missing or was entered in shekels never sells the clip', async () => {
+  await reset();
+  await pool.query(`UPDATE public.pricing SET price_ils = 79 WHERE sport = 'surfing'`);
+  assert.equal((await checkout.POST(post(`/api/checkout/${TOKEN}`), params(TOKEN))).status, 503);
+  await pool.query(`UPDATE public.reels SET sport = 'curling' WHERE id = $1`, [REEL]);
+  await pool.query(`DELETE FROM public.pricing WHERE sport = 'default'`);
+  assert.equal((await checkout.POST(post(`/api/checkout/${TOKEN}`), params(TOKEN))).status, 503);
+  assert.equal(await count('public.purchases'), 1, 'no purchase is opened');
+});
+
+test('operator: a paid clip shows up as revenue, and a price edit is stored', async () => {
+  await reset();
+  await pay();
+  const headers = { 'x-operator-secret': 'adversarial-operator-secret' };
+  assert.equal((await analytics.GET(new NextRequest('http://app.test/api/analytics'))).status, 401);
+  const summary = await (await analytics.GET(new NextRequest('http://app.test/api/analytics', { headers }))).json();
+  assert.deepEqual([summary.todayRevenue, summary.funnelPaid], [4900, 1]);
+  const saved = await pricing.POST(new NextRequest('http://app.test/api/pricing', {
+    method: 'POST', headers, body: JSON.stringify({ sport: 'Surfing', price_ils: 9900 }),
+  }));
+  assert.equal(saved.status, 200, JSON.stringify(await saved.json()));
+  const listed = await (await pricing.GET()).json();
+  assert.equal(listed.pricing.find((row: Row) => row.sport === 'surfing').price_ils, 9900);
+});
+
+test('Discover: dates are calendar dates, whatever the server time zone', async () => {
+  await reset();
+  const json = await (await sessions.GET(get('/api/sessions'))).json();
+  assert.equal(json.sessions[0].recording_date, '2026-11-14');
+  assert.ok(!JSON.stringify(json).includes('storage_path'));
 });

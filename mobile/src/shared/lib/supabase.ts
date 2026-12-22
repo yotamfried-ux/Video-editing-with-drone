@@ -5,7 +5,9 @@
  */
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { authErrorMessage } from './authErrors';
 import {
+  authReady,
   firebaseAuth,
   getCurrentIdToken,
   onAuthStateChanged,
@@ -108,9 +110,9 @@ async function toSession(fbUser: FirebaseUser | null): Promise<Session | null> {
 function toError(err: unknown): DbError {
   if (err && typeof err === 'object') {
     const e = err as { code?: string; message?: string };
-    return { message: e.message ?? 'Auth error', code: e.code };
+    return { message: authErrorMessage(err), code: e.code };
   }
-  return { message: String(err) };
+  return { message: authErrorMessage(err) };
 }
 
 function apiOnlyError(operation: string): DbError {
@@ -150,6 +152,7 @@ export const supabase: MobileDbClient = {
   auth: {
     getSession: async () => {
       try {
+        await authReady();
         const session = await toSession(firebaseAuth.currentUser);
         return { data: { session }, error: null };
       } catch (err) {
@@ -158,6 +161,7 @@ export const supabase: MobileDbClient = {
     },
     getUser: async () => {
       try {
+        await authReady();
         const fbUser = firebaseAuth.currentUser;
         return { data: { user: fbUser ? toUser(fbUser) : null }, error: null };
       } catch (err) {
