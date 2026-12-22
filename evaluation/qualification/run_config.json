@@ -5,5 +5,7 @@
   "llm_downstream_reserve_usd": 1.1,
   "note": "Full 24-source cold run of the current pipeline (EXP-16-001), hard-capped at $3.50 within the owner-authorized $10.00.",
   "gate_a_run_id": "q15-gate-a-01",
-  "gate_a_suite": "pa13"
+  "gate_a_suite": "pa13",
+  "source_key_pattern": "raw/2026-10-0[34]T[0-9-]+_DJI_[0-9]+_[0-9]+_D\\.MP4",
+  "expected_sources": 24
 }

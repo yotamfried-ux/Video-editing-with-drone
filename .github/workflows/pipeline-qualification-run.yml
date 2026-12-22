@@ -132,7 +132,7 @@ jobs:
         set -euo pipefail
         PGHOST=127.0.0.1 web-api/scripts/prepare-test-db.sh qualification_test
         export SOURCE_DATABASE_URL=postgresql://postgres:local@127.0.0.1:5432/qualification_test
-        DATABASE_URL="$SOURCE_DATABASE_URL" python scripts/qualification_run.py seed-database --batch "${{ steps.cfg.outputs.batch }}"
+        DATABASE_URL="$SOURCE_DATABASE_URL" python scripts/qualification_run.py seed-database --config evaluation/qualification/run_config.json
         nohup python scripts/serve_database_endpoint.py --proxy-port 5432 --port 6433 --github-env "$GITHUB_ENV" > "$RUNNER_TEMP/database.log" 2>&1 &
         for _ in $(seq 1 30); do grep -q '^READY$' "$RUNNER_TEMP/database.log" && exit 0; sleep 1; done
         cat "$RUNNER_TEMP/database.log"; exit 1
