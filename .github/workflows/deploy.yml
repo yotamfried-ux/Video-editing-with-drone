@@ -118,6 +118,7 @@ jobs:
           python3 scripts/sync_legal_text.py --check
           python3 scripts/test_verify_production_deployment.py
           python3 scripts/test_cloud_run_release.py
+          python3 scripts/test_setup_cloud_release.py
       - name: App types and tests
         working-directory: mobile
         run: npx tsc --noEmit && npx jest --ci

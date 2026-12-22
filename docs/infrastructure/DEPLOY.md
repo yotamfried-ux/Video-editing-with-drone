@@ -16,6 +16,16 @@ Migrations are not undone by a rollback, so a migration must keep the previous v
 
 ## One-time setup
 
+The project owner opens [Google Cloud Shell](https://shell.cloud.google.com) and runs:
+
+```bash
+git clone --branch main https://github.com/yotamfried-ux/Video-editing-with-drone && cd Video-editing-with-drone
+bash scripts/setup_cloud_release.sh          # shows what is missing, changes nothing
+bash scripts/setup_cloud_release.sh --apply  # does steps 1 to 4 and prints the values for steps 5 and 6
+```
+
+The steps, for reference:
+
 No key is stored in GitHub: the workflow signs in with Workload Identity Federation.
 
 1. **Provider.** A workload identity pool and an OIDC provider for `https://token.actions.githubusercontent.com`. Attribute condition: `assertion.repository == 'yotamfried-ux/Video-editing-with-drone' && assertion.ref == 'refs/heads/main'`.
