@@ -162,7 +162,7 @@ def _filter_records(filter_trace_path: Path | None) -> list[dict[str, Any]]:
 
 
 def _funnel_records(log_path: Path | None) -> list[dict[str, Any]]:
-    """Events the pipeline dropped with a recorded reason (event_funnel.jsonl, written next to the run log)."""
+    """Events a stage deliberately left out (event_funnel.record_left_out, written next to the run log)."""
     path = log_path.parent / "event_funnel.jsonl" if log_path else None
     if path is None or not path.exists():
         return []
@@ -172,14 +172,24 @@ def _funnel_records(log_path: Path | None) -> list[dict[str, Any]]:
             row = json.loads(line)
         except ValueError:
             continue
-        if isinstance(row, dict) and row.get("stage") == "event_without_track_evidence":
-            records.append({
-                "source_video": row.get("source"), "person_id": row.get("person_id"),
-                "event_type": row.get("event_type"), "source_window": {"start": row.get("start"), "end": row.get("end")},
-                "discarded": True, "discard_stage": "required_perception_policy",
-                "discard_cause": row.get("reason"),
-            })
+        if isinstance(row, dict) and row.get("stage") == "event_left_out":
+            records.append(row)
     return records
+
+
+def _find_left_out(candidate: dict[str, Any], records: list[dict[str, Any]], tolerance: float = 0.5) -> dict[str, Any] | None:
+    """The recorded decision about this candidate: same recording, same person, and a window it was known by."""
+    window = _window(candidate)
+    if window["start"] is None or window["end"] is None:
+        return None
+    people = {str(candidate.get(key)) for key in ("person_id", "chunk_person_id", "source_person_id") if candidate.get(key)}
+    for row in records:
+        if row.get("source") != candidate.get("source_video") or str(row.get("person_id")) not in people:
+            continue
+        if any(abs(start - window["start"]) <= tolerance and abs(end - window["end"]) <= tolerance
+               for start, end in row.get("windows") or []):
+            return row
+    return None
 
 
 def _find_filter_record(candidate: dict[str, Any], filter_records: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -244,6 +254,7 @@ def _candidate_stage_and_reason(
     candidate: dict[str, Any],
     preqa: dict[str, dict[str, Any]],
     filter_records: list[dict[str, Any]],
+    left_out: list[dict[str, Any]] | None = None,
 ) -> tuple[str, str, dict[str, Any]]:
     evidence: dict[str, Any] = {}
     filter_record = _find_filter_record(candidate, filter_records)
@@ -269,6 +280,10 @@ def _candidate_stage_and_reason(
             )
         if filter_record and filter_record.get("selected_for_render"):
             return "render_or_upload_not_emitted_after_prefilter", "prefilter_passed_but_no_uploaded_draft", evidence
+        decision = _find_left_out(candidate, left_out or [])
+        if decision:
+            evidence["left_out"] = decision
+            return "left_out_after_selection", str(decision.get("reason") or "unspecified"), evidence
         preqa_evidence = _find_prefilter_evidence(candidate, preqa)
         if preqa_evidence:
             evidence["pre_qa_prefilter_log_fallback"] = preqa_evidence
@@ -331,10 +346,11 @@ def _enrich_candidates(
     candidates: list[dict[str, Any]],
     preqa: dict[str, dict[str, Any]],
     filter_records: list[dict[str, Any]],
+    left_out: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     enriched: list[dict[str, Any]] = []
     for candidate in candidates:
-        stage, reason, evidence = _candidate_stage_and_reason(candidate, preqa, filter_records)
+        stage, reason, evidence = _candidate_stage_and_reason(candidate, preqa, filter_records, left_out)
         row = _candidate_ref(candidate)
         row.update({
             "discard_stage": stage if row["discarded"] else None,
@@ -446,10 +462,11 @@ def build_audit(
     ledger = _read_json(ledger_path)
     trace = _read_json(trace_path)
     filter_trace = _read_json(filter_trace_path)
-    filter_records = _filter_records(filter_trace_path) + _funnel_records(log_path)
+    filter_records = _filter_records(filter_trace_path)
+    left_out = _funnel_records(log_path)
     preqa = _parse_pre_qa_log(log_path)
     raw_candidates = [item for item in ledger.get("candidates", []) if isinstance(item, dict)]
-    enriched = _enrich_candidates(raw_candidates, preqa, filter_records)
+    enriched = _enrich_candidates(raw_candidates, preqa, filter_records, left_out)
     draft_audits = _draft_audits(trace, enriched)
     discard_stage_counts = Counter(row.get("discard_stage") for row in enriched if row.get("discarded"))
     discard_cause_counts = Counter(row.get("discard_cause_detailed") for row in enriched if row.get("discarded"))

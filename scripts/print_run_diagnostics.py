@@ -338,6 +338,7 @@ def event_funnel(debug: Path) -> list[str]:
     sanitize: Counter = Counter()
     drops: list[dict[str, Any]] = []
     people: Counter = Counter()
+    left_out: list[dict[str, Any]] = []
     for row in rows:
         stage, athlete = row.get("stage"), str(row.get("athlete") or "")
         if stage == "cluster_compiled":
@@ -350,6 +351,8 @@ def event_funnel(debug: Path) -> list[str]:
             drops.append(row)
         elif stage == "person_without_usable_events":
             people[str(row.get("reason"))] += 1
+        elif stage == "event_left_out":
+            left_out.append(row)
     out = [f"athletes that entered compile: {len(first)}",
            f"  {'athlete':<44} {'src':>3} {'events':>6} {'reels':>5}  verdict"]
     violated = 0
@@ -375,6 +378,11 @@ def event_funnel(debug: Path) -> list[str]:
         for row in drops[:MAX_ROWS]:
             window = f"{float(row.get('start') or 0):.1f}-{float(row.get('end') or 0):.1f}"
             out.append(f"  {_short(row.get('source'), 52):<52} {window:>13} {_short(row.get('source_duration'), 8):>8}  {row.get('reason')}")
+    if left_out:
+        out.append(f"analysed events left out of every reel: {len(left_out)}")
+        for row in left_out[:MAX_ROWS]:
+            window = "-".join(f"{float(v):.1f}" for v in (row.get("windows") or [[]])[0])
+            out.append(f"  {_short(row.get('source'), 52):<52} {window:>13}  {row.get('reason')}")
     if people:
         out.append("persons dropped before clustering (no usable events): " + ", ".join(f"{k}={v}" for k, v in people.most_common()))
     if not first:

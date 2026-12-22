@@ -6,6 +6,7 @@ context into reel QA so the judge sees the JSON decisions behind the draft.
 from __future__ import annotations
 
 import json
+from integrations import event_funnel as _funnel
 from pipeline import publishable_pending_scope as _pending_scope, reel_backup
 from pipeline.draft_identity_metadata import athlete_key_of
 import os
@@ -338,6 +339,7 @@ def _patch_orchestrator(orchestrator: Any) -> None:
                         reel_backup.discard(previous)
                         cluster.setdefault("_quarantined_subject_gate_events", []).extend(bad_evs)
                         for ev in bad_evs:
+                            _funnel.record_left_out(_src(ev), ev, "primary_actor_not_told_apart")
                             print(f"  ✂️  Left out of the reel (athlete not told apart): {os.path.basename(_src(ev))} "
                                   f"{_num(ev.get('start')):.1f}-{_num(ev.get('end')):.1f}s")
                         reels = clean_reels

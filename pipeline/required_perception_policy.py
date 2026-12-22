@@ -138,13 +138,7 @@ def install() -> None:
                     valid_event_count += 1
                 else:
                     missing.append(f"person={person_index},event={event_index}")
-                    # The ride is left out of the reel, never silently: the decision audit reads this row, so the
-                    # athlete is accounted for (internet-surf-1: one such event of three failed a whole run).
-                    window = event.get("analyzer_window") if isinstance(event.get("analyzer_window"), dict) else event
-                    _funnel.record("event_without_track_evidence", source=os.path.basename(str(video_path)),
-                                   person_id=str(person.get("id") or ""), event_uid=event.get("event_uid"),
-                                   event_type=event.get("type"), start=window.get("start"), end=window.get("end"),
-                                   reason="insufficient_track_evidence")
+                    _funnel.record_left_out(video_path, event, "insufficient_track_evidence", person_id=person.get("id"))
             if events and not valid_events:
                 updated_persons.append({
                     **person,

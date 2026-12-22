@@ -200,12 +200,14 @@ def _sanitize_events(events: list[dict], video_path: str) -> list[dict]:
                            ev.get("type", "?"), s, e, total)
             _funnel.record("sanitize_drop", source=Path(video_path).name, reason="beyond_source_end",
                            start=s, end=e, source_duration=round(total, 2))
+            _funnel.record_left_out(video_path, ev, "timestamp_outside_chunk_bounds")
             continue
         e = min(e, total)
         if e - s < 4.0:
             logger.info("Dropping event '%s' — only %.1fs remain inside source", ev.get("type", "?"), e - s)
             _funnel.record("sanitize_drop", source=Path(video_path).name, reason="shorter_than_4s_inside_source",
                            start=s, end=e, source_duration=round(total, 2))
+            _funnel.record_left_out(video_path, ev, "insufficient_time_inside_chunk")
             continue
         valid.append({**ev, "end": round(e, 2)})
 
@@ -222,6 +224,7 @@ def _sanitize_events(events: list[dict], video_path: str) -> list[dict]:
                             ev.get("type", "?"), s, e, k["start"], k["end"])
                 _funnel.record("sanitize_drop", source=Path(video_path).name, reason="duplicate_overlap",
                                start=s, end=e, kept_start=k["start"], kept_end=k["end"])
+                _funnel.record_left_out(video_path, ev, "duplicate_source_window_before_render")
                 dup = True
                 break
         if not dup:

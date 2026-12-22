@@ -2,8 +2,8 @@
 """Contracts from the first independent internet set (fast follow camera, small riders, recordings cut mid-ride)."""
 from __future__ import annotations
 
-import json
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -110,26 +110,40 @@ def test_short_rides_are_measured_on_what_the_cut_shows() -> None:
     assert rows["candidates"][0]["selected"] is True, rows
 
 
-def test_event_dropped_for_missing_track_has_a_recorded_reason() -> None:
+def test_every_event_left_out_has_a_recorded_reason() -> None:
     import build_athlete_coverage_report as coverage
     import build_selection_decision_audit as audit
+    from integrations import event_funnel
+    before = os.environ.get("TMP_DIR")
     with tempfile.TemporaryDirectory() as tmp:
-        (Path(tmp) / "event_funnel.jsonl").write_text(json.dumps({
-            "stage": "event_without_track_evidence", "source": "a.mp4", "person_id": "person_A", "event_type": "wave_catch",
-            "start": 34.0, "end": 40.8, "reason": "insufficient_track_evidence"}) + "\nnot json\n", encoding="utf-8")
-        records = audit._funnel_records(Path(tmp) / "run.log")
-    row = {"source_video": "a.mp4", "event_type": "wave_catch", "source_window": {"start": 34.0, "end": 40.8},
+        os.environ["TMP_DIR"] = tmp
+        try:
+            # The cut moved the window (0.5 -> 0.0), the analyzer's own window is what the audit knows.
+            event_funnel.record_left_out("/x/a.mp4", {"start": 0.0, "end": 10.7, "person_id": "person_A", "type": "surf_ride",
+                                                      "chunk_source_start": 0.0, "chunk_local_start": 0.5, "chunk_local_end": 9.2},
+                                         "primary_actor_not_told_apart")
+        finally:
+            os.environ.pop("TMP_DIR") if before is None else os.environ.__setitem__("TMP_DIR", before)
+        path = Path(tmp) / "pipeline-debug" / "event_funnel.jsonl"
+        path.write_text(path.read_text(encoding="utf-8") + "not json\n", encoding="utf-8")
+        records = audit._funnel_records(path.parent / "run.log")
+    row = {"source_video": "a.mp4", "person_id": "person_A", "event_type": "wave_catch", "source_window": {"start": 0.5, "end": 9.2},
            "discarded": True, "discard_cause": "selected_by_selector_not_emitted_as_draft"}
-    stage, reason, _ = audit._candidate_stage_and_reason(row, {}, records)
-    assert (stage, reason) == ("required_perception_policy", "insufficient_track_evidence"), (stage, reason)
-    assert coverage._no_output_reason([{**row, "discard_cause_detailed": reason}]) == ("target_not_trackable", True)
-    other = {**row, "source_window": {"start": 3.0, "end": 9.0}}
-    assert audit._candidate_stage_and_reason(other, {}, records)[1] == "selected_by_selector_not_emitted_as_draft"
+    enriched = audit._enrich_candidates([row], {}, [], records)[0]
+    assert enriched["discard_cause_detailed"] == "primary_actor_not_told_apart", enriched
+    assert coverage._no_output_reason([enriched]) == ("primary_actor_uncertain", True)
+    silent = "selected_by_selector_not_emitted_as_draft"
+    for other in ({**row, "source_window": {"start": 13.0, "end": 18.8}}, {**row, "person_id": "person_B"},
+                  {**row, "source_video": "b.mp4"}):
+        assert audit._candidate_stage_and_reason(other, {}, [], records)[1] == silent, "another ride stays unexplained"
 
 
-def test_policy_records_the_dropped_event() -> None:
-    source = (ROOT / "pipeline/required_perception_policy.py").read_text(encoding="utf-8")
-    assert '_funnel.record("event_without_track_evidence"' in source
+def test_reasons_in_the_code_are_known_to_the_report() -> None:
+    import build_athlete_coverage_report as coverage
+    used = set()
+    for path in (ROOT / "pipeline").rglob("*.py"):
+        used |= set(re.findall(r'record_left_out\([^"\n]*"([a-z_]+)"', path.read_text(encoding="utf-8")))
+    assert len(used) >= 6 and used <= set(coverage._EXPLICIT_REASON_MAP), used - set(coverage._EXPLICIT_REASON_MAP)
 
 
 if __name__ == "__main__":

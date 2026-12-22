@@ -11,6 +11,8 @@ on:
       - 'pipeline/perception/runtime.py'
       - 'pipeline/chunk_timeline_runtime.py'
       - 'pipeline/event_length.py'
+      - 'pipeline/context_qa_gate.py'
+      - 'integrations/event_funnel.py'
       - 'pipeline/required_perception_policy.py'
       - 'pipeline/output_qualification.py'
       - 'pipeline/quality_preserving_framing.py'
