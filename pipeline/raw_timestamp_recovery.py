@@ -92,7 +92,7 @@ def recover_event_timestamp(
     interpreted_end = raw_end
     used_recovery = False
     if is_fragment(raw_start, raw_end, min_event_sec, setup_start=event.get("setup_start"),
-                   source_duration=max_duration_sec):
+                   source_duration=max_duration_sec, reporting_slack=0.0):
         minute_start = _minute_second_value(raw_start)
         minute_end = _minute_second_value(raw_end)
         within_source = (

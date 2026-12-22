@@ -58,7 +58,7 @@ def main() -> int:
 
     check(action_length(0.5, 5.2) == 5.2 and action_length(1.0, 5.2) == 5.2, "a running action counts from the opening")
     check(round(action_length(1.5, 5.2), 2) == 3.7, "an action that starts later is measured from its start")
-    person = {"id": "person_A", "events": [{"start": 0.5, "end": 5.2, "score": 8}, {"start": 7.0, "end": 11.0, "score": 8}]}
+    person = {"id": "person_A", "events": [{"start": 0.5, "end": 5.2, "score": 8}, {"start": 7.0, "end": 10.0, "score": 8}]}
     rows = build_selector_candidate_events([person], source_video="x.mp4", min_event_sec=5.0)
     rows = rows.get("candidate_events") or rows.get("candidates") or rows.get("events") or []
     kept = {row["source_window"]["start"]: row["selected"] for row in rows}

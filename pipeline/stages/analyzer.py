@@ -1128,8 +1128,8 @@ def analyze_session(video_path: str) -> dict:
 
     try:
         if not is_chunked:
-            from pipeline.chunk_timeline_runtime import widen_recording_edge_events
-            result = widen_recording_edge_events(_analyze_one(video_path), active_source_duration())
+            from pipeline.chunk_timeline_runtime import widen_short_events
+            result = widen_short_events(_analyze_one(video_path), active_source_duration())
             n = len(result["persons"])
             print(f"✅ Activity: '{result['activity']}' | {n} person(s) identified")
         else:

@@ -81,29 +81,37 @@ def test_ride_cut_by_the_recording_is_kept() -> None:
     spec = build_chunk_specs(5.421, 480.0, 1)[0]
     kept = normalize_chunk_window(1.5, 5.2, spec)
     assert kept["valid"] and kept["source_start"] == 1.32 and kept["source_end"] == 5.42, kept
-    assert kept["recording_edge_widened"] is True
+    assert kept["short_action_widened"] is True
     head = normalize_chunk_window(0.0, 3.4, build_chunk_specs(20.0, 480.0, 1)[0])
     assert head["valid"] and (head["source_start"], head["source_end"]) == (0.0, 4.1), head
     long = build_chunk_specs(20.0, 480.0, 1)[0]
-    assert not normalize_chunk_window(8.0, 11.5, long)["valid"], "a short event in mid-recording stays out"
+    middle = normalize_chunk_window(1.8, 5.5, build_chunk_specs(9.8, 480.0, 1)[0])
+    assert middle["valid"] and (middle["source_start"], middle["source_end"]) == (1.6, 5.7), middle
     assert not normalize_chunk_window(18.0, 20.0, long)["valid"], "under 2.5 s is not a ride"
     first = build_chunk_specs(900.0, 480.0, 2)[0]
     assert not normalize_chunk_window(476.5, 479.9, first)["valid"], "the end of a chunk is not the end of the recording"
+    second = build_chunk_specs(900.0, 480.0, 2)[1]
+    assert not normalize_chunk_window(0.2, 3.6, second)["valid"], "nor is its start the start"
 
 
 def test_short_rides_are_measured_on_what_the_cut_shows() -> None:
     from pipeline.event_length import is_fragment
     from pipeline.raw_timestamp_recovery import recover_event_timestamp
     from pipeline.stages.selector_candidates import build_selector_candidate_events
-    assert is_fragment(5.5, 10.0, 5.0), "4.5 s without a reported build-up stays out"
+    assert not is_fragment(1.8, 5.5, 5.0, source_duration=9.8), "a 4.3 s ride reported as 3.7 s"
+    assert is_fragment(5.5, 8.5, 5.0), "3 s or less cannot be a 5 s action"
     assert not is_fragment(5.5, 10.0, 5.0, setup_start=3.5), "its paddle-in belongs to the clip"
     assert is_fragment(5.5, 7.5, 5.0, setup_start=0.0), "a 2 s ripple stays out, however long the wait before it"
     assert not is_fragment(1.5, 5.2, 5.0, source_duration=5.42), "the recording ended mid-ride"
-    assert is_fragment(1.5, 5.2, 5.0, source_duration=60.0), "the same length in mid-recording"
+    assert is_fragment(1.5, 5.2, 5.0, source_duration=60.0, reporting_slack=0.0), "the numbers alone are too short"
     assert is_fragment(3.6, 5.2, 5.0, source_duration=5.42), "under 2.5 s is not a ride"
     # Compact MM.SS answers are still recovered (7.05-7.39 is 34 s, not a 0.34 s fragment).
     fixed = recover_event_timestamp({"start": 7.05, "end": 7.39}, 5.0, max_duration_sec=480.0)
     assert (fixed["start"], fixed["end"]) == (425.0, 459.0), fixed
+    fixed = recover_event_timestamp({"start": 1.30, "end": 5.00}, 5.0, max_duration_sec=480.0)
+    assert fixed["timestamp_encoding"] == "decimal_seconds", "210 s is longer than any action"
+    fixed = recover_event_timestamp({"start": 4.10, "end": 7.30}, 5.0, max_duration_sec=20.0)
+    assert (fixed["start"], fixed["end"]) == (4.10, 7.30), fixed
     rows = build_selector_candidate_events(
         [{"id": "a", "events": [{"start": 5.5, "end": 10.0, "setup_start": 3.5, "score": 7}]}],
         source_video="x.mp4", min_event_sec=5.0)
@@ -111,15 +119,27 @@ def test_short_rides_are_measured_on_what_the_cut_shows() -> None:
 
 
 def test_unsplit_recording_reaches_the_editor_long_enough() -> None:
-    from pipeline.chunk_timeline_runtime import widen_recording_edge_events
+    from pipeline.chunk_timeline_runtime import widen_short_events
     session = {"persons": [{"events": [{"start": 2.0, "end": 5.2}, {"start": 0.0, "end": 5.4}]}]}
-    events = widen_recording_edge_events(session, 5.421)["persons"][0]["events"]
+    events = widen_short_events(session, 5.421)["persons"][0]["events"]
     assert (events[0]["start"], events[0]["end"]) == (1.32, 5.42) and events[0]["end"] - events[0]["start"] >= 4.0, events
     assert events[1] == {"start": 0.0, "end": 5.4}, "a usable ride is not touched"
     middle = {"persons": [{"events": [{"start": 8.0, "end": 11.5}]}]}
-    assert widen_recording_edge_events(middle, 20.0)["persons"][0]["events"] == [{"start": 8.0, "end": 11.5}]
+    assert widen_short_events(middle, 20.0)["persons"][0]["events"] == \
+        [{"start": 7.7, "end": 11.8, "short_action_widened": True}]
     analyzer = (ROOT / "pipeline/stages/analyzer.py").read_text(encoding="utf-8")
-    assert "widen_recording_edge_events(_analyze_one(video_path)" in analyzer
+    assert "widen_short_events(_analyze_one(video_path)" in analyzer
+
+
+def test_editor_does_not_drop_an_action_trimmed_by_a_few_tenths() -> None:
+    from pipeline.event_length import usable_window
+    start, end = usable_window(1.32, 5.2, 5.42, 4.0)
+    assert abs(end - start - 4.0) < 1e-6 and 0.0 <= start < 1.32 and end <= 5.42, (start, end)
+    assert usable_window(3.0, 12.0, 11.5, 4.0) == (3.0, 11.5)
+    assert usable_window(17.0, 40.0, 20.0, 4.0) is None, "invented times"
+    assert usable_window(8.0, 10.0, 20.0, 4.0) is None, "a 2 s fragment"
+    editor = (ROOT / "pipeline/stages/editor.py").read_text(encoding="utf-8")
+    assert "usable_window(s, e, total, 4.0)" in editor
 
 
 def test_every_event_left_out_has_a_recorded_reason() -> None:
