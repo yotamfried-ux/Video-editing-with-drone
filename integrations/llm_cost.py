@@ -32,7 +32,7 @@ DEFAULT_PRICES: dict[str, dict[str, float]] = {
     "gemini-1.5-flash": {"in": 0.075, "out": 0.30, "audio_in": 0.075},
 }
 
-_WRAPPER_FRAMES = {"<lambda>", "_with_retry", "_retry_gemini", "generate_content", "wrapper", "inner"}
+_WRAPPER_FRAMES = {"<lambda>", "_with_retry", "_retry_gemini", "ask_for_json", "generate_content", "wrapper", "inner"}
 
 _lock = threading.Lock()
 _calls: list[dict[str, Any]] = []

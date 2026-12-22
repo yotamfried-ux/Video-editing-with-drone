@@ -558,6 +558,21 @@ def _with_retry(fn, attempts: int = 3, base_delay: int = 4):
             time.sleep(delay)
 
 
+def ask_for_json(call) -> str:
+    """The text of call(), retried on transient errors and asked for once more when it holds no readable JSON object.
+
+    A cut-off answer says nothing about the footage. A readable answer the caller cannot use is the model's answer
+    and is not asked for again.
+    """
+    text = _with_retry(call)
+    try:
+        json.loads(text[text.index("{"):text.rindex("}") + 1])
+        return text
+    except ValueError:
+        print("  ⏳ Gemini answer was not readable JSON, asking once more...")
+        return _with_retry(call)
+
+
 @traceable(run_type="llm", name="gemini-analyze-chunk")
 def _gemini_call_session(vf, prompt: str, model_name: str, video_name: str, trim_window=None,
                          duration: float | None = None) -> str:
@@ -569,6 +584,7 @@ def _gemini_call_session(vf, prompt: str, model_name: str, video_name: str, trim
     return resp.text
 
 
+_ANALYSIS_ASKS = 2  # a cut-off or malformed answer is asked for once more
 _SHORT_VIDEO_FPS_DEFAULT = "4"
 _SHORT_VIDEO_MAX_SEC_DEFAULT = 60.0
 
@@ -1066,25 +1082,29 @@ def analyze_session(video_path: str) -> dict:
             upload_path = proxy_path if proxy_path else chunk_path
             vf = _with_retry(lambda: _upload_video(upload_path))
             from integrations.stage_timer import timed
-            with timed("gemini_native_analysis", source=Path(chunk_path).name, model=_MODEL):
-                response_text = _gemini_call_session(
-                    vf=vf,
-                    prompt=prompt,
-                    model_name=_MODEL,
-                    video_name=Path(upload_path).name,
-                    trim_window=trim_window,
-                    duration=(ts_map.condensed_duration if analysis_windows and ts_map else chunk_duration),
-                )
-            parsed = _parse_session(response_text)
+            for ask in range(1, _ANALYSIS_ASKS + 1):
+                with timed("gemini_native_analysis", source=Path(chunk_path).name, model=_MODEL):
+                    response_text = _gemini_call_session(
+                        vf=vf,
+                        prompt=prompt,
+                        model_name=_MODEL,
+                        video_name=Path(upload_path).name,
+                        trim_window=trim_window,
+                        duration=(ts_map.condensed_duration if analysis_windows and ts_map else chunk_duration),
+                    )
+                try:
+                    parsed = _parse_session(response_text)
+                    break
+                except json.JSONDecodeError as e:
+                    print(f"⚠️ JSON parse error from Gemini ({ask}/{_ANALYSIS_ASKS}) for '{Path(chunk_path).name}': {e}")
+                    if ask == _ANALYSIS_ASKS:
+                        # An unreadable answer is not "nobody rode here": raise, so the source is reported and retried.
+                        raise RuntimeError(f"Gemini returned unreadable JSON {ask} times: {e}") from e
             if ts_map is not None:
                 parsed = ts_map.remap_session_to_source(parsed)
             if cache_key:
                 _llm_cache.put(cache_key, response_text, model=_MODEL, source=Path(chunk_path).name)
             return parsed
-        except json.JSONDecodeError as e:
-            logger.error("Gemini JSON parse error: %s", e)
-            print(f"⚠️ JSON parse error from Gemini: {e}")
-            return {"activity": "unknown", "persons": [], "style": {}, "session_peak": 0}
         finally:
             if vf:
                 _delete_video(vf)

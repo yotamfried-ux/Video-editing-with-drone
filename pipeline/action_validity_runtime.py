@@ -152,10 +152,11 @@ def default_ask(image: bytes, prompt: str) -> str:
     tokens and cost under the caller label `action_validity_runtime.default_ask`. Inline image, no Files API upload."""
     from google.genai import types
     from integrations.gemini import genai
+    from pipeline.stages.analyzer import ask_for_json
     model = genai.GenerativeModel(model_name=MODEL)
-    response = model.generate_content([types.Part.from_bytes(data=image, mime_type="image/jpeg"), prompt],
-                                      request_options={"timeout": 60})
-    return (getattr(response, "text", "") or "").strip()
+    return ask_for_json(lambda: (getattr(model.generate_content(
+        [types.Part.from_bytes(data=image, mime_type="image/jpeg"), prompt], request_options={"timeout": 60}),
+        "text", "") or "").strip())
 
 
 # ------------------------------------------------------------------ per shot
