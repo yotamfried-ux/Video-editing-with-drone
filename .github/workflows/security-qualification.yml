@@ -110,7 +110,6 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - name: E2E state never persists passwords
       - name: R2 XML decoder performs one decode pass
         run: node web-api/scripts/test-r2-xml-decoder.cjs
 

@@ -1,0 +1,26 @@
+name: Workflow Files Check
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/**'
+      - 'scripts/test_workflow_files_contract.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workflow-files-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install pyyaml
+      - run: python scripts/test_workflow_files_contract.py
