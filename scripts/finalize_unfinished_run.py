@@ -42,7 +42,7 @@ def build_request(
         "status": "failed",
         "stage": "failed",
         "error": (
-            f"GitHub workflow {job_status or 'failed'} before the tracked step recorded a result"
+            f"The run {job_status or 'failed'} before the tracked step recorded a result"
             + (f": {github_run_url}" if github_run_url else "")
         ),
         "finished_at": now,

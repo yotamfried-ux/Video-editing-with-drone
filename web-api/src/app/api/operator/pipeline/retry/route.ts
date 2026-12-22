@@ -2,10 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireOperator } from '@/lib/operator-auth';
 import { enforceRateLimit } from '@/lib/ratelimit';
 import { supabaseAdmin } from '@/lib/supabase-admin';
-import { githubDispatchError } from '@/lib/github-dispatch-error';
+import { dispatchRef, isRunnerConfigured, pipelineJob, RUNNER_NOT_CONFIGURED, runnerUrl, startJob } from '@/lib/job-dispatch';
+import { activeRunConflict } from '@/lib/pipeline-dispatch';
 import { safeBatchId } from '@/lib/r2-storage';
-
-const actionsUrl = (repo: string) => `https://github.com/${repo}/actions/workflows/pipeline-run.yml`;
 
 export async function POST(req: NextRequest) {
   if (!requireOperator(req)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -43,9 +42,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Frozen input count does not match the failed batch; retry rejected' }, { status: 409 });
   }
 
-  const token = process.env.GITHUB_DISPATCH_TOKEN;
-  const repo = process.env.GITHUB_REPO;
-  if (!token || !repo) return NextResponse.json({ error: 'GITHUB_DISPATCH_TOKEN / GITHUB_REPO not configured' }, { status: 503 });
+  if (!isRunnerConfigured()) return NextResponse.json({ error: RUNNER_NOT_CONFIGURED }, { status: 503 });
+  const conflict = await activeRunConflict();
+  if (conflict) return conflict;
 
   // Claim the failed run before dispatch. Only one concurrent request can win.
   const { data: claimed, error: claimError } = await supabaseAdmin
@@ -56,7 +55,9 @@ export async function POST(req: NextRequest) {
       progress: 0,
       error: null,
       finished_at: null,
-      github_run_url: actionsUrl(repo),
+      github_run_url: runnerUrl('pipeline-run.yml'),
+      // The active-run window counts from the dispatch, not from the original request.
+      queued_at: new Date().toISOString(),
       meta: { ...(run.meta ?? {}), retry_existing_run: true, reset: false, full_clean: false },
     })
     .eq('id', pipelineRunId)
@@ -71,19 +72,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'This run was already claimed for retry' }, { status: 409 });
   }
 
-  let dispatchError: string | null = null;
-  try {
-    const res = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/pipeline-run.yml/dispatches`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ref: 'main', inputs: { reset: 'false', full_clean: 'false', pipeline_run_id: pipelineRunId, batch_id: batchId } }),
-    });
-    if (res.status !== 204) dispatchError = githubDispatchError(res.status, await res.text());
-  } catch (error) {
-    // A network timeout is ambiguous: GitHub may have accepted the dispatch.
+  const dispatched = await startJob(pipelineJob({ runId: pipelineRunId, batchId, ref: dispatchRef() }));
+  const dispatchError = dispatched.ok ? null : dispatched.error;
+  if (!dispatched.ok && dispatched.unknown) {
+    // A network timeout is ambiguous: the runner may have accepted the dispatch.
     // Keep the claim to prevent a second dispatch until an operator reconciles it.
-    console.error('Retry dispatch outcome unknown', error);
-    return NextResponse.json({ error: 'GitHub dispatch outcome unknown; retry is locked to prevent duplicates', pipeline_run_id: pipelineRunId }, { status: 502 });
+    console.error('Retry dispatch outcome unknown', dispatched.error);
+    return NextResponse.json({ error: 'Dispatch outcome unknown; retry is locked to prevent duplicates', pipeline_run_id: pipelineRunId }, { status: 502 });
   }
 
   if (dispatchError) {
@@ -96,5 +91,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: dispatchError }, { status: 502 });
   }
 
-  return NextResponse.json({ ok: true, pipeline_run_id: pipelineRunId, batch_id: batchId, github_actions_url: actionsUrl(repo) });
+  return NextResponse.json({ ok: true, pipeline_run_id: pipelineRunId, batch_id: batchId, github_actions_url: runnerUrl('pipeline-run.yml') });
 }

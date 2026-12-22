@@ -3,7 +3,7 @@ import { enforceRateLimit } from '@/lib/ratelimit';
 import { getFile, moveFile } from '@/lib/google-drive';
 import { moveR2Object, r2Basename, shouldUseR2Storage } from '@/lib/r2-storage';
 import { supabaseAdmin } from '@/lib/supabase-admin';
-import { githubDispatchError } from '@/lib/github-dispatch-error';
+import { deliveryJob, isRunnerConfigured, RUNNER_NOT_CONFIGURED, runnerUrl, startJob } from '@/lib/job-dispatch';
 import { evaluateDraftReviewPolicy } from '@/lib/draft-review-policy';
 import {
   DraftPublishabilityError,
@@ -11,7 +11,6 @@ import {
 } from '@/lib/draft-publishability';
 import type { ApproveDraftResponse } from '@/types/operator-contracts';
 
-const actionsUrl = (repo: string) => `https://github.com/${repo}/actions/workflows/deliver.yml`;
 const ACTIVE_REEDIT_STATUSES = ['qa_blocked', 'pending', 'queued'];
 
 async function activeReeditTask(draftName: string) {
@@ -97,6 +96,11 @@ export async function approveDraftPost(req: NextRequest) {
     }, { status: 409 });
   }
 
+  // Checked before the move: an approved draft without a delivery would vanish from the Review screen.
+  if (!isRunnerConfigured()) {
+    return NextResponse.json({ error: RUNNER_NOT_CONFIGURED, storage_move_completed: false, delivery_started: false }, { status: 503 });
+  }
+
   if (useR2) {
     try { fileId = await moveR2Object(fileId, 'approved/'); }
     catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : 'R2 move failed' }, { status: 502 }); }
@@ -108,8 +112,6 @@ export async function approveDraftPost(req: NextRequest) {
     catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : 'Drive move failed' }, { status: 502 }); }
   }
 
-  const token = process.env.GITHUB_DISPATCH_TOKEN;
-  const repo = process.env.GITHUB_REPO;
   const { data: deliveryRun, error: runError } = await supabaseAdmin
     .from('delivery_runs')
     .insert({
@@ -119,7 +121,7 @@ export async function approveDraftPost(req: NextRequest) {
       status: 'queued',
       stage: useR2 ? 'approved_moved_to_r2' : 'approved_moved_to_drive',
       github_event: 'reel-approved',
-      github_run_url: repo ? actionsUrl(repo) : null,
+      github_run_url: runnerUrl('deliver.yml'),
       meta: {
         requested_by: 'operator_app',
         approved_file_name: fileName,
@@ -141,29 +143,25 @@ export async function approveDraftPost(req: NextRequest) {
     if (error) console.error('delivery run update failed', error.message);
     return error;
   }
-  async function failDispatch(message: string, status = 502) {
+  async function failDispatch(message: string, status = 502, moved = true) {
     const error = await updateDeliveryRun({ status: 'dispatch_failed', stage: 'dispatch_failed', error: message, finished_at: new Date().toISOString() });
-    return NextResponse.json({ error: error ? `${message} Also failed to persist delivery status.` : message, storage_move_completed: true, delivery_started: false, delivery_run_id: runId }, { status });
+    return NextResponse.json({ error: error ? `${message} Also failed to persist delivery status.` : message, storage_move_completed: moved, delivery_started: false, delivery_run_id: runId }, { status });
   }
 
-  if (!token || !repo) return failDispatch('Delivery dispatch is not configured. Set GITHUB_DISPATCH_TOKEN and GITHUB_REPO in Cloud Run / Secret Manager, then trigger Deliver Preview manually.');
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8000);
-  let res: Response;
-  try {
-    res = await fetch(`https://api.github.com/repos/${repo}/dispatches`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ event_type: 'reel-approved', client_payload: { approved_file_id: fileId, approved_file_name: fileName, delivery_run_id: runId, storage_backend: storageBackend } }),
-      signal: controller.signal,
-    });
-  } catch (e) {
-    return failDispatch(e instanceof Error ? e.message : 'Delivery dispatch failed. Trigger Deliver Preview manually.');
-  } finally { clearTimeout(timeout); }
-
-  if (res.status !== 204) return failDispatch(githubDispatchError(res.status, await res.text()));
-  const updateError = await updateDeliveryRun({ status: 'queued', stage: 'delivery_workflow_dispatched' });
-  if (updateError) return NextResponse.json({ error: 'Delivery started, but status update failed.', storage_move_completed: true, delivery_started: true, delivery_run_id: runId }, { status: 202 });
-  return NextResponse.json<ApproveDraftResponse>({ ok: true, storage_move_completed: true, delivery_started: true, delivery_run_id: runId, github_actions_url: actionsUrl(repo), storage_backend: storageBackend });
+  const dispatched = await startJob(deliveryJob({ runId, fileId, fileName, storageBackend }));
+  if (!dispatched.ok) {
+    // Definitely not started: put the draft back in Review so it can be approved again.
+    if (useR2 && !dispatched.unknown) {
+      try {
+        await moveR2Object(fileId, 'review/');
+        return failDispatch(`${dispatched.error} The draft is back in Review.`, 502, false);
+      } catch (e) { console.error('Could not return the draft to Review', e); }
+    }
+    return failDispatch(dispatched.error);
+  }
+  // Only while still queued: the delivery job may already be reporting its own progress.
+  const { error: updateError } = await supabaseAdmin.from('delivery_runs')
+    .update({ stage: 'delivery_workflow_dispatched' }).eq('id', runId).eq('status', 'queued');
+  if (updateError) console.error('delivery run update failed', updateError.message);
+  return NextResponse.json<ApproveDraftResponse>({ ok: true, storage_move_completed: true, delivery_started: true, delivery_run_id: runId, github_actions_url: runnerUrl('deliver.yml'), storage_backend: storageBackend });
 }

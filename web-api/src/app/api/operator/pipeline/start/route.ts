@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireOperator } from '@/lib/operator-auth';
 import { enforceRateLimit } from '@/lib/ratelimit';
 import { supabaseAdmin } from '@/lib/supabase-admin';
-import { githubDispatchError } from '@/lib/github-dispatch-error';
+import { dispatchRef, isRunnerConfigured, pipelineJob, RUNNER_NOT_CONFIGURED, runnerUrl, startJob } from '@/lib/job-dispatch';
+import { activeRunConflict } from '@/lib/pipeline-dispatch';
 import { safeBatchId } from '@/lib/r2-storage';
 import {
   assertUploadBatchReady,
@@ -11,8 +12,6 @@ import {
 } from '@/lib/upload-batch-manifest';
 import { SourceUploadManifestError } from '@/lib/source-upload-manifest';
 import type { PipelineDispatchResponse } from '@/types/operator-contracts';
-
-const actionsUrl = (repo: string) => `https://github.com/${repo}/actions/workflows/pipeline-run.yml`;
 
 async function failDispatch(input: {
   batchId: string;
@@ -57,9 +56,9 @@ export async function POST(req: NextRequest) {
 
   const batchId = sanitizedRequestedBatchId;
 
-  const token = process.env.GITHUB_DISPATCH_TOKEN;
-  const repo = process.env.GITHUB_REPO;
-  if (!token || !repo) return NextResponse.json({ error: 'GITHUB_DISPATCH_TOKEN / GITHUB_REPO not configured' }, { status: 503 });
+  if (!isRunnerConfigured()) return NextResponse.json({ error: RUNNER_NOT_CONFIGURED }, { status: 503 });
+  const conflict = await activeRunConflict();
+  if (conflict) return conflict;
 
   let readyBatch: Awaited<ReturnType<typeof assertUploadBatchReady>>;
   try {
@@ -86,7 +85,7 @@ export async function POST(req: NextRequest) {
       stage: 'dispatching',
       progress: 0,
       github_event: 'new-raw-video',
-      github_run_url: actionsUrl(repo),
+      github_run_url: runnerUrl('pipeline-run.yml'),
       input_files: readyBatch.inputManifest,
       meta: runMeta,
     })
@@ -114,50 +113,23 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: message, pipeline_run_id: run.id, batch_id: batchId }, { status });
   }
 
-  let res: Response;
-  try {
-    res = await fetch(`https://api.github.com/repos/${repo}/dispatches`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: 'application/vnd.github+json',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        event_type: 'new-raw-video',
-        client_payload: {
-          pipeline_run_id: run.id,
-          source: 'manual',
-          batch_id: batchId,
-          expected_file_count: readyBatch.expectedFileCount,
-        },
-      }),
-    });
-  } catch (error) {
-    const message = `GitHub dispatch network error: ${error instanceof Error ? error.message : 'unknown error'}`;
-    await failDispatch({ batchId, pipelineRunId: run.id, message });
-    return NextResponse.json({ error: message, pipeline_run_id: run.id, batch_id: batchId }, { status: 502 });
+  const dispatched = await startJob(pipelineJob({ runId: run.id, batchId, ref: dispatchRef() }));
+  if (!dispatched.ok) {
+    await failDispatch({ batchId, pipelineRunId: run.id, message: dispatched.error });
+    return NextResponse.json({ error: dispatched.error, pipeline_run_id: run.id, batch_id: batchId }, { status: 502 });
   }
 
-  if (res.status !== 204) {
-    const message = githubDispatchError(res.status, await res.text());
-    await failDispatch({ batchId, pipelineRunId: run.id, message });
-    return NextResponse.json({ error: message, pipeline_run_id: run.id, batch_id: batchId }, { status: 502 });
-  }
-
+  // Only from `dispatching`: the job may already have started and moved the row on.
   await supabaseAdmin
     .from('pipeline_runs')
-    .update({
-      status: 'queued',
-      stage: 'workflow_dispatched',
-      github_run_url: actionsUrl(repo),
-    })
-    .eq('id', run.id);
+    .update({ stage: 'workflow_dispatched' })
+    .eq('id', run.id)
+    .eq('stage', 'dispatching');
 
   return NextResponse.json<PipelineDispatchResponse>({
     ok: true,
     pipeline_run_id: run.id,
     batch_id: batchId,
-    github_actions_url: actionsUrl(repo),
+    github_actions_url: runnerUrl('pipeline-run.yml'),
   });
 }

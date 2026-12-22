@@ -58,7 +58,7 @@ export type PipelineDispatchResponse = {
   ok: true;
   pipeline_run_id: string;
   batch_id: string | null;
-  github_actions_url: string;
+  github_actions_url: string | null;
 };
 
 // POST /api/operator/pipeline/reset
@@ -67,7 +67,7 @@ export type PipelineResetResponse = {
   pipeline_run_id: string;
   batch_id: string | null;
   full_clean: boolean;
-  github_actions_url: string;
+  github_actions_url: string | null;
 };
 
 // POST /api/operator/upload
@@ -163,7 +163,7 @@ export type ApproveDraftResponse = {
   storage_move_completed: true;
   delivery_started: true;
   delivery_run_id: string;
-  github_actions_url: string;
+  github_actions_url: string | null;
   storage_backend: string;
 };
 
@@ -179,7 +179,7 @@ export type ReprocessSubmitResponse = {
   ok: true;
   request_id: string;
   pipeline_run_id: string;
-  github_actions_url: string;
+  github_actions_url: string | null;
 };
 
 // GET /api/operator/delivery-status

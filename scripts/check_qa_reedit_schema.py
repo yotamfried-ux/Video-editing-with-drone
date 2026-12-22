@@ -6,6 +6,8 @@ import os
 import sys
 from textwrap import dedent
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 from integrations.pg_client import Client, create_pg_client as create_client
 
 REEDIT_REQUIRED_COLUMNS = (

@@ -1,0 +1,52 @@
+name: Cloud SQL Runtime Check
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/cloud-sql-runtime-check.yml'
+      - 'integrations/pg_client.py'
+      - 'integrations/postgrest_shim.py'
+      - 'integrations/run_status.py'
+      - 'integrations/supabase_uploader.py'
+      - 'scripts/cloud_run_pipeline_entrypoint.py'
+      - 'scripts/test_cloud_sql_runtime_behavior.py'
+      - 'supabase/migrations/**'
+      - 'web-api/scripts/prepare-test-db.sh'
+      - 'web-api/src/lib/job-dispatch*.ts'
+      - 'web-api/src/lib/pipeline-dispatch*.ts'
+      - 'web-api/tests/pipeline-dispatch.test.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pip install -r requirements.txt
+      - run: bash web-api/scripts/prepare-test-db.sh sportreel_pipeline_test
+      - name: Pipeline database access and Cloud Run entrypoint against PostgreSQL
+        env:
+          TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/sportreel_pipeline_test
+        run: python scripts/test_cloud_sql_runtime_behavior.py
+      - name: Job dispatch behaviour
+        run: node --test web-api/tests/pipeline-dispatch.test.mjs

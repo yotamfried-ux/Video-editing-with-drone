@@ -80,7 +80,8 @@
     "STRIPE_SECRET_KEY",
     "STRIPE_WEBHOOK_SECRET",
     "RESEND_API_KEY",
-    "GEMINI_API_KEY"
+    "GEMINI_API_KEY",
+    "CLOUD_RUN_PIPELINE_JOB"
   ],
   "evidence": [
     "gcloud run services list --project=sportreel-test-lab",
@@ -88,6 +89,7 @@
     "gcloud secrets list --project=sportreel-test-lab"
   ],
   "unresolved_questions": [
-    "Provision/verify production Cloudflare R2 bucket before domain cutover (studio.d2ryf.com / sportreel.d2ryf.com)."
+    "Provision/verify production Cloudflare R2 bucket before domain cutover (studio.d2ryf.com / sportreel.d2ryf.com).",
+    "Verify that the live pipeline job uses `--max-retries=0`, a sufficient task timeout and an image built from the current code, and that the web service has `CLOUD_RUN_PIPELINE_JOB` and permission to run it."
   ]
 }

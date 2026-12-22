@@ -212,7 +212,7 @@ def main() -> int:
             "assertUploadBatchReady",
             ".from('pipeline_runs')",
             "markUploadBatchRunning",
-            "api.github.com/repos",
+            "await startJob(",
         ],
     )
 

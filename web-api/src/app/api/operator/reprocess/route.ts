@@ -2,10 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { requireOperator } from '@/lib/operator-auth';
 import { enforceRateLimit } from '@/lib/ratelimit';
-import { githubDispatchError } from '@/lib/github-dispatch-error';
+import { dispatchRef, isRunnerConfigured, pipelineJob, RUNNER_NOT_CONFIGURED, runnerUrl, startJob } from '@/lib/job-dispatch';
+import { activeRunConflict } from '@/lib/pipeline-dispatch';
 import type { ReprocessListResponse, ReprocessRow, ReprocessSubmitResponse } from '@/types/operator-contracts';
 
-const actionsUrl = (repo: string) => `https://github.com/${repo}/actions/workflows/pipeline-run.yml`;
 const ACTIVE_QA_STATUSES = ['qa_blocked', 'pending', 'queued'];
 const IN_FLIGHT_QA_STATUSES = ['pending', 'queued'];
 
@@ -95,14 +95,7 @@ export async function POST(req: NextRequest) {
   const limited = await enforceRateLimit(req, 'reprocess-write', 10, 60);
   if (limited) return limited;
 
-  const token = process.env.GITHUB_DISPATCH_TOKEN;
-  const repo = process.env.GITHUB_REPO;
-  if (!token || !repo) {
-    return NextResponse.json(
-      { error: 'GITHUB_DISPATCH_TOKEN / GITHUB_REPO not configured' },
-      { status: 503 },
-    );
-  }
+  if (!isRunnerConfigured()) return NextResponse.json({ error: RUNNER_NOT_CONFIGURED }, { status: 503 });
 
   let body: { reel_id?: string; draft_name?: string; reprocess_request_id?: string; notes?: string };
   try {
@@ -177,6 +170,9 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const conflict = await activeRunConflict();
+  if (conflict) return conflict;
+
   let requestId = existingTask?.id as string | undefined;
   const notes = mergeNotes(existingTask?.notes, submittedNotes);
   if (existingTask) {
@@ -234,7 +230,7 @@ export async function POST(req: NextRequest) {
       stage: 'dispatching_reprocess',
       progress: 0,
       github_event: 'workflow_dispatch:pipeline-run.yml',
-      github_run_url: actionsUrl(repo),
+      github_run_url: runnerUrl('pipeline-run.yml'),
       meta: {
         requested_by: 'operator_app',
         reprocess_request_id: requestId,
@@ -258,24 +254,9 @@ export async function POST(req: NextRequest) {
     .update({ last_pipeline_run_id: run.id })
     .eq('id', requestId);
 
-  const res = await fetch(
-    `https://api.github.com/repos/${repo}/actions/workflows/pipeline-run.yml/dispatches`,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: 'application/vnd.github+json',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        ref: 'main',
-        inputs: { reset: 'false', pipeline_run_id: run.id },
-      }),
-    }
-  );
-
-  if (res.status !== 204) {
-    const message = githubDispatchError(res.status, await res.text());
+  const dispatched = await startJob(pipelineJob({ runId: run.id, ref: dispatchRef() }));
+  if (!dispatched.ok) {
+    const message = dispatched.error;
     await supabaseAdmin
       .from('pipeline_runs')
       .update({ status: 'dispatch_failed', stage: 'dispatch_failed', error: message, finished_at: new Date().toISOString() })
@@ -287,6 +268,6 @@ export async function POST(req: NextRequest) {
     ok: true,
     request_id: requestId as string,
     pipeline_run_id: run.id,
-    github_actions_url: actionsUrl(repo),
+    github_actions_url: runnerUrl('pipeline-run.yml'),
   });
 }

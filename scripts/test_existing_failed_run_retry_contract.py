@@ -17,21 +17,20 @@ def main() -> int:
         "String(batch.pipeline_run_id ?? '') !== pipelineRunId",
         "JSON.stringify(runManifest) !== JSON.stringify(batchManifest)",
         "Number(batch.expected_file_count) !== runManifest.length",
-        "reset: 'false'",
-        "full_clean: 'false'",
-        "pipeline_run_id: pipelineRunId",
-        "batch_id: batchId",
+        "activeRunConflict()",
+        # No reset flags: pipelineJob() leaves both false unless they are passed.
+        "pipelineJob({ runId: pipelineRunId, batchId, ref: dispatchRef() })",
     ]
     for token in required_route:
         assert token in route, f"missing fail-closed retry contract: {token}"
 
     # A retry must be claimed exactly once before the external side effect.
     claim = route.index(".eq('status', 'failed')", route.index("const { data: claimed"))
-    dispatch = route.index("actions/workflows/pipeline-run.yml/dispatches")
-    assert claim < dispatch, "retry must claim the failed run before GitHub dispatch"
+    dispatch = route.index("await startJob(")
+    assert claim < dispatch, "retry must claim the failed run before the dispatch"
     assert ".maybeSingle()" in route, "atomic claim must detect an already-claimed run"
     assert "if (!claimed)" in route, "concurrent retry must be rejected"
-    assert "GitHub dispatch outcome unknown; retry is locked" in route
+    assert "Dispatch outcome unknown; retry is locked" in route
     assert ".eq('stage', 'dispatching_retry')" in route, "rollback must be conditional"
 
     # The strict failed-run retry API remains available for compatibility.

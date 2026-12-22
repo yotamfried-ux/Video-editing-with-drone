@@ -34,6 +34,14 @@
 - Staging URLs: `https://video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app` (HTTP 200) and `https://sportreel-studio-staging-fmgnh3sbfa-uc.a.run.app` (HTTP 403 auth gate).
 - CI: `cloudbuild.yaml` + GitHub Actions.
 
+### Pipeline job contract (`scripts/cloud_run_pipeline_entrypoint.py`, image `Dockerfile.pipeline`)
+
+- The web service starts the job when `CLOUD_RUN_PIPELINE_JOB` is set; without it, it falls back to GitHub Actions. Its service account needs `run.jobs.runWithOverrides` on the job.
+- `PIPELINE_MODE`: `run` (needs `TRACKED_RUN_ID`; optional `RESET`, `FULL_CLEAN`), `deliver` (needs `DELIVERY_RUN_ID`, `DELIVERY_APPROVED_FILE_ID`, `DELIVERY_APPROVED_FILE_NAME`), `qualify`, `smoke`.
+- Configure the job with one task and `--max-retries=0`: a retried attempt is refused, because the run is already finalized. The task timeout must cover a whole batch.
+- Published reels: R2 `reels/<date>/`. Run diagnostics: R2 `metadata/diagnostics/<run_id>/`.
+- These settings come from the code; the live job configuration has not been verified against them.
+
 ---
 
 ## 4. Required Environment Variable Names (No Values)
@@ -50,6 +58,7 @@
 - `STRIPE_WEBHOOK_SECRET`
 - `RESEND_API_KEY`
 - `GEMINI_API_KEY`
+- `CLOUD_RUN_PIPELINE_JOB` (web service)
 
 ---
 
@@ -64,3 +73,4 @@
 ## 6. Unresolved Questions / Limitations
 
 - Provision/verify production Cloudflare R2 bucket before domain cutover (studio.d2ryf.com / sportreel.d2ryf.com).
+- Verify that the live pipeline job uses `--max-retries=0`, a sufficient task timeout and an image built from the current code, and that the web service has `CLOUD_RUN_PIPELINE_JOB` and permission to run it.

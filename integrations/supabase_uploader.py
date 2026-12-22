@@ -3,7 +3,6 @@
 import logging
 from typing import Any
 from pathlib import Path
-from secrets import token_urlsafe
 from uuid import uuid4
 
 from integrations.pg_client import Client, create_pg_client as create_client
@@ -55,6 +54,16 @@ def _resolve_athlete(athlete_key: str | None, description: str) -> str | None:
     return athlete_id
 
 
+REEL_FILES_PREFIX = "reels/"
+
+
+def _store_reel_file(local_path: str, key: str) -> None:
+    """Store a published reel file in R2. ``reels.storage_path`` / ``full_storage_path`` hold the exact object key,
+    because the web API signs that value as it is; the prefix is the one the operator storage cleanup manages."""
+    from integrations import r2_storage
+    r2_storage.upload_object(local_path, key, content_type="video/mp4")
+
+
 def lookup_draft_record(draft_name: str) -> dict:
     """The pipeline's own record of a draft (sport, athlete description, athlete key).
 
@@ -81,7 +90,7 @@ def publish_reel_approved(
 ) -> str:
     """Publish an approved reel to Discover at approval time. Returns the new reel_id (UUID string).
 
-    Two objects go to the private `reels` bucket:
+    Two objects go to R2 under `reels/`:
       - the preview (short, small, watermarked): `storage_path`, the only file Discover ever streams;
       - the clean full-length reel (`full_path`): `full_storage_path`, signed only after a verified payment.
     """
@@ -99,26 +108,16 @@ def publish_reel_approved(
     else:
         recording_date = _get_drive_recording_date(drive_file_id)
     reel_id = str(uuid4())
-    storage_path = f"{recording_date}/{reel_id}_preview.mp4"
-    full_storage_path = f"{recording_date}/{reel_id}_full.mp4" if full_path else None
+    storage_path = f"{REEL_FILES_PREFIX}{recording_date}/{reel_id}_preview.mp4"
+    full_storage_path = f"{REEL_FILES_PREFIX}{recording_date}/{reel_id}_full.mp4" if full_path else None
 
-    # reels.stream_uid is UUID-typed in Supabase, while Cloudflare Stream returns an opaque provider UID.
-    # Discover serves the preview from Supabase Storage, so Stream is not used here.
+    # reels.stream_uid is UUID-typed, while Cloudflare Stream returns an opaque provider UID.
+    # Discover serves the preview from R2, so Stream is not used here.
     stream_uid = None
 
-    with open(preview_path, "rb") as f:
-        _supabase().storage.from_("reels").upload(
-            storage_path,
-            f,
-            file_options={"content-type": "video/mp4"},
-        )
+    _store_reel_file(preview_path, storage_path)
     if full_path:
-        with open(full_path, "rb") as f:
-            _supabase().storage.from_("reels").upload(
-                full_storage_path,
-                f,
-                file_options={"content-type": "video/mp4"},
-            )
+        _store_reel_file(full_path, full_storage_path)
 
     row = {
         "id": reel_id,
@@ -129,8 +128,8 @@ def publish_reel_approved(
         "storage_path": storage_path,
         "source_video": draft_name,
         "status": "published",
-        # token is a UUID column in the production schema; let Postgres generate it.
-        # Do not send token_urlsafe() text here.
+        # The production column is UUID, the repository migrations define text without a default: a UUID fits both.
+        "token": str(uuid4()),
     }
     if full_storage_path:
         scoped_key = f"{recording_date}:{athlete_key}" if athlete_key else None
@@ -152,7 +151,7 @@ def publish_reel(local_path: str, athlete_desc: str, sport: str, drive_file_id: 
 
     recording_date = _get_drive_recording_date(drive_file_id)
     reel_id = str(uuid4())
-    storage_path = f"{recording_date}/{reel_id}.mp4"
+    storage_path = f"{REEL_FILES_PREFIX}{recording_date}/{reel_id}.mp4"
 
     try:
         stream_uid = upload_to_stream(local_path)
@@ -160,10 +159,9 @@ def publish_reel(local_path: str, athlete_desc: str, sport: str, drive_file_id: 
         logger.exception("Cloudflare Stream upload failed for %s", local_path)
         stream_uid = None
 
-    with open(local_path, "rb") as f:
-        _supabase().storage.from_("reels").upload(storage_path, f)
+    _store_reel_file(local_path, storage_path)
 
-    share_token = token_urlsafe(8)
+    share_token = str(uuid4())
     _supabase().table("reels").insert({
         "id": reel_id,
         "sport": sport,

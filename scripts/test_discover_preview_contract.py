@@ -49,17 +49,10 @@ class _Query:
         return type("R", (), {"data": out})()
 
 
-class _Bucket:
-    def __init__(self, db): self.db = db
-    def upload(self, path, handle, file_options=None):
-        self.db.objects[path] = len(handle.read())
-
-
 class _Db:
     def __init__(self):
         self.tables: dict[str, list[dict]] = {}
         self.objects: dict[str, int] = {}
-        self.storage = type("S", (), {"from_": lambda _s, name: _Bucket(self)})()
 
     def table(self, name): return _Query(self, name)
 
@@ -77,7 +70,7 @@ def main() -> int:
     stub.create_client = lambda *_a, **_k: None
     stub.Client = object
     sys.modules["supabase"] = stub
-    from integrations import supabase_uploader
+    from integrations import r2_storage, supabase_uploader
     from integrations.athlete_follow import notify_athlete_followers
     from pipeline.draft_identity_metadata import athlete_key_of
     from pipeline.stages import editor
@@ -115,6 +108,8 @@ def main() -> int:
 
         db = _Db()
         supabase_uploader._supabase = lambda: db
+        # Published files are stored in R2 under the exact key the row records.
+        r2_storage.upload_object = lambda path, key, content_type=None: db.objects.__setitem__(key, Path(path).stat().st_size)
         meta = {"sport": "surfing", "description": "Surfer in a red rash guard"}
 
         def publish(name: str, key: str | None) -> dict:

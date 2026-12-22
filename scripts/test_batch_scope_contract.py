@@ -486,11 +486,11 @@ def main() -> int:
             "batch_id is required",
             "assertUploadBatchReady",
             "input_manifest_frozen: true",
-            "client_payload",
-            "batch_id",
+            "activeRunConflict()",
+            "pipelineJob({ runId: run.id, batchId",
         ],
     )
-    require("pipeline reset route", reset_route, ["batch_id", "safeBatchId", "inputs", "pipeline_run_id: run.id", "prepareUploadBatchRerun", "releaseUploadBatchAfterDispatchFailure", "input_files: []", "rerunBatch.inputManifest"])
+    require("pipeline reset route", reset_route, ["batch_id", "safeBatchId", "activeRunConflict()", "pipelineJob({ runId: run.id, batchId, reset: true, fullClean", "prepareUploadBatchRerun", "releaseUploadBatchAfterDispatchFailure", "input_files: []", "rerunBatch.inputManifest"])
     rerun_migration = read("supabase/migrations/20261004_prepare_upload_batch_rerun.sql")
     require("atomic rerun migration", rerun_migration, ["for update", "previous pipeline run", "still active", "v_actual <> v_batch.expected_file_count", "v_verified <> v_batch.expected_file_count", "jsonb_array_length(v_manifest) <> v_batch.expected_file_count", "pipeline_run_id=p_pipeline_run_id", "input_manifest=v_manifest"])
     require("run-scoped reset authority", reset_route, [
@@ -508,7 +508,7 @@ def main() -> int:
     shared = read("web-api/src/lib/pipeline-dispatch-core.ts")
     require("simple server run", read("web-api/src/app/api/operator/pipeline/start-raw/route.ts"), ["requireOperator", "dispatchOperatorPipelineRun('process')"])
     require("simple server reset", read("web-api/src/app/api/operator/pipeline/reset-raw/route.ts"), ["requireOperator", "dispatchOperatorPipelineRun('reset_and_rerun'", "full_clean"])
-    require("shared dispatch service", shared, ["pipeline-run.yml/dispatches", "batch_id: ''", "pipeline_run_id: runId", "full_clean"])
+    require("shared dispatch service", shared + read("web-api/src/lib/job-dispatch-core.ts"), ["pipeline-run.yml/dispatches", "batch_id: options.batchId ?? ''", "pipeline_run_id: options.runId", "full_clean"])
     require("operator contracts", contracts, ["batch_id?: string | null"])
     require("canonical R2 bootstrap", bootstrap, ["pipeline.r2_batch_scope", "_install_r2_batch_scope", 'if backend != "r2":'])
     if "or not batch_id" in bootstrap:

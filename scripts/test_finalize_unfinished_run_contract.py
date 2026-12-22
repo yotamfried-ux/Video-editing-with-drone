@@ -85,7 +85,7 @@ def test_queued_delivery_row_is_marked_failed_with_run_link() -> None:
     assert row["finished_at"]
     assert row["github_run_id"] == 42
     assert "https://github.com/o/r/actions/runs/42" in row["error"]
-    assert row["error"].startswith("GitHub workflow failed before")
+    assert row["error"].startswith("The run failed before")
     assert stub.requests[0]["auth"] == "Bearer k"
     assert "marked delivery_runs d1 failed" in r.stdout
 
@@ -100,7 +100,7 @@ def test_cancelled_or_timed_out_run_is_finalized_with_reason() -> None:
     assert r.returncode == 0, r.stderr
     row = stub.rows["p9"]
     assert row["status"] == "failed"
-    assert row["error"].startswith("GitHub workflow was cancelled or timed out before"), row["error"]
+    assert row["error"].startswith("The run was cancelled or timed out before"), row["error"]
 
 
 def test_terminal_row_keeps_specific_error() -> None:
