@@ -3,7 +3,7 @@ import { CLEAN_CONFIRMATION, isVerifiedClean, runCleanVideoStorage } from './cle
 import type { StorageCleanRun } from '../types/contracts';
 
 const inv = { r2_video_objects: 0, r2_video_bytes: 0, r2_video_by_prefix: {}, r2_non_video_objects: 3,
-  r2_unscoped_video_objects: 0, r2_incomplete_multipart: 0, stored_reels_videos: 0,
+  r2_unscoped_video_objects: 0, r2_incomplete_multipart: 0, stored_reels_videos: 0, paid_videos_kept: 0,
   stored_reels_non_video: 0, protected_bucket_counts: {}, total_removable: 0 };
 const run = (o: Partial<StorageCleanRun>): StorageCleanRun => ({
   run_id: 'r1', status: 'running', phase: 'deleting', progress: { initial_total: 4, deleted: 2, remaining: 2 },

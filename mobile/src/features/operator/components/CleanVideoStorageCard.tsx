@@ -91,11 +91,9 @@ export function CleanVideoStorageCard() {
                   {phase.previewError && (
                     <Text variant="caption" color={Colors.danger}>Could not load inventory: {phase.previewError}</Text>
                   )}
-                  {(phase.preview?.active_state.paid_reels ?? 0) > 0 && (
-                    <Text variant="caption" color={Colors.danger}>
-                      Warning: {phase.preview?.active_state.paid_reels} paid reel(s) exist; their files will be removed.
-                    </Text>
-                  )}
+                  <Text testID="clean-video-storage-paid" variant="body">
+                    {`• Clips that customers paid for, or are paying for now, are kept${inv?.paid_videos_kept ? ` (${inv.paid_videos_kept} file(s))` : ''}. Clips that nobody bought are removed from sale.`}
+                  </Text>
                   <Pressable
                     testID="clean-video-storage-understand"
                     accessibilityRole="checkbox"

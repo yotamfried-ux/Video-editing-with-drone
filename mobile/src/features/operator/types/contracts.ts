@@ -296,6 +296,7 @@ export type StorageCleanInventory = {
   r2_unscoped_video_objects: number;
   r2_incomplete_multipart: number;
   stored_reels_videos: number;
+  paid_videos_kept: number;
   stored_reels_non_video: number;
   protected_bucket_counts: Record<string, number>;
   total_removable: number;

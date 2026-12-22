@@ -26,6 +26,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -86,6 +87,19 @@ def count_in(client, table: str, col: str, values: tuple[str, ...]) -> int:
     return client.table(table).select("*", count="exact", head=True).in_(col, list(values)).execute().count or 0
 
 
+def paid_files(db) -> set[str]:
+    """Files of clips that customers bought, or may still pay for: cleaning must keep them. Read independently of the app."""
+    day_ago = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+    ids = {r["id"] for r in db.table("reels").select("id").eq("status", "sold").execute().data or []}
+    for query in (db.table("purchases").select("reel_id").eq("status", "paid"),
+                  db.table("purchases").select("reel_id").eq("status", "checkout_created").gte("created_at", day_ago),
+                  db.table("payments").select("reel_id").eq("status", "completed")):
+        ids |= {r["reel_id"] for r in query.execute().data or [] if r["reel_id"]}
+    rows = db.table("reels").select("storage_path,full_storage_path").in_("id", sorted(ids)).execute().data if ids else []
+    paths = {p for row in rows or [] for p in (row["storage_path"], row["full_storage_path"]) if p}
+    return paths | {f"reels/{p}" for p in paths}
+
+
 def snapshot(tag: str | None = None) -> dict[str, Any]:
     client, bucket = r2()
     db = database()
@@ -96,6 +110,7 @@ def snapshot(tag: str | None = None) -> dict[str, Any]:
     for page in client.get_paginator("list_multipart_uploads").paginate(Bucket=bucket):
         multipart += [(u["Key"], u["UploadId"]) for u in page.get("Uploads", [])]
     reels = folder_keys(client, bucket, "reels")
+    paid = paid_files(db)
     photos = folder_keys(client, bucket, "athlete_photos")
     snap = {
         "r2_video_in_scope": sorted(k for k in keys if in_scope(k) and not k.startswith(PROTECTED_PREFIX)),
@@ -105,7 +120,8 @@ def snapshot(tag: str | None = None) -> dict[str, Any]:
         "r2_non_video": sorted(k for k in keys if not is_video(k)),
         "r2_metadata_video": sorted(k for k in keys if k.startswith(PROTECTED_PREFIX) and is_video(k)),
         "r2_multipart": sorted(f"{k}#{u}" for k, u in multipart if not k.startswith(PROTECTED_PREFIX)),
-        "reels_video": sorted(p for p in reels if is_video(p)),
+        "reels_video": sorted(p for p in reels if is_video(p) and p not in paid),
+        "paid_video": sorted(p for p in reels if is_video(p) and p in paid),
         "reels_non_video": sorted(p for p in reels if not is_video(p)),
         "athlete_photos": sorted(photos),
         "db_active": {
@@ -212,7 +228,8 @@ def cmd_assert_clean(args) -> int:
     errors: list[str] = []
     check(snap["r2_video_in_scope"] == [], f"0 R2 in-scope video objects (found {len(snap['r2_video_in_scope'])})", errors)
     check(snap["r2_multipart"] == [], "0 incomplete multipart uploads", errors)
-    check(snap["reels_video"] == [], "0 database reels videos", errors)
+    check(snap["reels_video"] == [], "0 unsold clip videos", errors)
+    check(set(before.get("paid_video", [])) <= set(snap["paid_video"]), "files of paid clips intact", errors)
     for k in m["r2_video"]:
         check(k not in snap["r2_video_in_scope"], f"seeded video removed: {k}", errors)
     for k in m["r2_keep"] + [f"raw/e2e_clean_{m['tag']}/notes.txt"]:

@@ -4,10 +4,11 @@
   seed      --run-id ID --batch B   verified server-side COPY of the batch's verified source_uploads objects into
                                     qualification/<ID>/<same key>
                                     (production read-only; same bytes, ETag and size checked; never overwrites)
+  seed-database --batch B           describe the batch's objects in R2 as verified uploads in the run's own temporary
+                                    database (DATABASE_URL, name must end in _test). The production database is not used
   snapshot  --out FILE              read-only fingerprint of production state: R2 review/, approved/,
-                                    pending_payment/, previews/, metadata/source_state/, raw/ and the database tables
-                                    the Review screen and Discover read (drafts, draft_publishability, reels,
-                                    reprocess_requests, pipeline_status)
+                                    pending_payment/, previews/, metadata/source_state/, raw/ and of the tables the Review
+                                    screen and Discover read, in the database that the run is connected to
   compare   A B                     fail (exit 1) when two snapshots differ anywhere
   seed-check --run-id ID --batch B  every seeded object byte-identical (size + ETag) to its production source
   cleanup   --run-id ID             delete objects under qualification/<ID>/ ONLY (refuses any other key)
@@ -58,6 +59,17 @@ def _ns(run_id: str) -> str:
     return f"qualification/{run_id}/"
 
 
+def _original(client, bucket, key: str) -> str:
+    """Where a raw/ original is now: a finished production run has moved it to processed/."""
+    try:
+        client.head_object(Bucket=bucket, Key=key)
+        return key
+    except ClientError as exc:
+        if not key.startswith("raw/") or exc.response.get("Error", {}).get("Code") not in ("404", "NoSuchKey", "NotFound"):
+            raise
+        return "processed/" + key[len("raw/"):]
+
+
 def batch_source_keys(batch: str) -> list[str]:
     """The batch's admitted inputs, as production recorded them: verified, not removed/superseded source_uploads."""
     base = os.environ["DB_REST_URL"].rstrip("/")
@@ -72,13 +84,56 @@ def batch_source_keys(batch: str) -> list[str]:
     return keys
 
 
+def seed_database(batch: str) -> int:
+    """Rows for the batch's originals as they are in R2, hashed from their bytes."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    import psycopg
+
+    url = os.environ["DATABASE_URL"]
+    if not urllib.parse.urlsplit(url).path.endswith("_test"):
+        raise SystemExit("refusing: seed-database writes only to a database whose name ends in _test")
+    client, bucket = _raw_client()
+    objects = {}
+    # A finished production run moves its inputs from raw/ to processed/.
+    for prefix in (f"raw/{batch}/", f"processed/{batch}/"):
+        for o in _list(client, bucket, prefix):
+            if o["Key"].lower().endswith((".mp4", ".mov")):
+                objects.setdefault(os.path.basename(o["Key"]), o)
+    if not objects:
+        raise SystemExit(f"batch {batch} has no videos in R2")
+
+    def digest(o: dict) -> str:
+        h = hashlib.sha256()
+        for chunk in client.get_object(Bucket=bucket, Key=o["Key"])["Body"].iter_chunks(1 << 20):
+            h.update(chunk)
+        return h.hexdigest()
+
+    names = sorted(objects)
+    with ThreadPoolExecutor(4) as pool:
+        digests = list(pool.map(lambda name: digest(objects[name]), names))
+    with psycopg.connect(url) as conn:
+        conn.execute("INSERT INTO upload_batches(batch_id, state, expected_file_count) VALUES (%s, 'collecting', %s)",
+                     (batch, len(names)))
+        for name, sha in zip(names, digests):
+            size = objects[name]["Size"]
+            conn.execute(
+                "INSERT INTO source_uploads(batch_id, storage_key, source_filename, mime_type, status, source_size_bytes,"
+                " verified_size_bytes, verified_at, content_sha256) VALUES (%s, %s, %s, 'video/mp4', 'verified', %s, %s, now(), %s)",
+                (batch, f"raw/{batch}/{name}", name, size, size, sha))
+    print(json.dumps({"batch": batch, "videos": len(names), "bytes": sum(o["Size"] for o in objects.values()),
+                      "different_contents": len(set(digests))}))
+    return 0
+
+
 def seed(run_id: str, batch: str) -> int:
     client, bucket = _raw_client()
     ns = _ns(run_id)
     keys = batch_source_keys(batch)
     copied = present = 0
     for src_key in keys:
-        o = client.head_object(Bucket=bucket, Key=src_key)
+        original = _original(client, bucket, src_key)
+        o = client.head_object(Bucket=bucket, Key=original)
         dest = ns + src_key
         assert dest.startswith(ns), dest
         try:
@@ -90,7 +145,7 @@ def seed(run_id: str, batch: str) -> int:
         except ClientError as exc:
             if exc.response.get("Error", {}).get("Code") not in ("404", "NoSuchKey", "NotFound"):
                 raise
-        client.copy_object(Bucket=bucket, Key=dest, CopySource={"Bucket": bucket, "Key": src_key})
+        client.copy_object(Bucket=bucket, Key=dest, CopySource={"Bucket": bucket, "Key": original})
         head = client.head_object(Bucket=bucket, Key=dest)
         if head["ContentLength"] != o["ContentLength"] or head.get("ETag") != o.get("ETag"):
             raise SystemExit(f"copy verification failed: {src_key} -> {dest}")
@@ -105,7 +160,7 @@ def seed_check(run_id: str, batch: str) -> int:
     bad, n = [], 0
     for key in batch_source_keys(batch):
         n += 1
-        a = client.head_object(Bucket=bucket, Key=key)
+        a = client.head_object(Bucket=bucket, Key=_original(client, bucket, key))
         try:
             b = client.head_object(Bucket=bucket, Key=ns + key)
         except ClientError:
@@ -179,6 +234,7 @@ def main() -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("seed"); s.add_argument("--run-id", required=True); s.add_argument("--batch", required=True)
     s = sub.add_parser("seed-check"); s.add_argument("--run-id", required=True); s.add_argument("--batch", required=True)
+    s = sub.add_parser("seed-database"); s.add_argument("--batch", required=True)
     s = sub.add_parser("snapshot"); s.add_argument("--out", required=True, type=Path)
     s = sub.add_parser("compare"); s.add_argument("a", type=Path); s.add_argument("b", type=Path)
     s = sub.add_parser("cleanup"); s.add_argument("--run-id", required=True)
@@ -187,6 +243,8 @@ def main() -> int:
         return seed(a.run_id, a.batch)
     if a.cmd == "seed-check":
         return seed_check(a.run_id, a.batch)
+    if a.cmd == "seed-database":
+        return seed_database(a.batch)
     if a.cmd == "snapshot":
         return snapshot(a.out)
     if a.cmd == "compare":

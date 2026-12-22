@@ -30,7 +30,34 @@ async function listR2FilesForPrefix(bucket: string, path = ''): Promise<SbFile[]
   return objects.map((obj) => ({ path: obj.key, size: obj.size }));
 }
 
+// A payment page stays open for up to 24 hours, so the buyer can still pay for a clip that is being cleaned.
+const OPEN_CHECKOUT_MS = 24 * 60 * 60 * 1000;
+
+async function listPaidVideoKeys(): Promise<string[]> {
+  const openSince = new Date(Date.now() - OPEN_CHECKOUT_MS).toISOString();
+  const [sold, purchases, checkouts, payments] = await Promise.all([
+    dbClient.from('reels').select('id').eq('status', 'sold'),
+    dbClient.from('purchases').select('reel_id').eq('status', 'paid'),
+    dbClient.from('purchases').select('reel_id').eq('status', 'checkout_created').gte('created_at', openSince),
+    dbClient.from('payments').select('reel_id').eq('status', 'completed'),
+  ]);
+  for (const { error } of [sold, purchases, checkouts, payments]) {
+    if (error) throw new Error(`Could not tell which clips were paid for: ${error.message}`);
+  }
+  const ids = [...new Set([
+    ...(sold.data ?? []).map((row: { id: string }) => row.id),
+    ...[purchases, checkouts, payments].flatMap(({ data }) => (data ?? []).map((row: { reel_id: string | null }) => row.reel_id)),
+  ].filter((id): id is string => Boolean(id)))];
+  if (ids.length === 0) return [];
+  const { data, error } = await dbClient.from('reels').select('storage_path,full_storage_path').in('id', ids);
+  if (error) throw new Error(`Could not tell which clips were paid for: ${error.message}`);
+  // Older rows hold the path without the `reels/` folder.
+  return (data ?? []).flatMap((reel: { storage_path: string | null; full_storage_path: string | null }) =>
+    [reel.storage_path, reel.full_storage_path].flatMap((path) => (path ? [path, `reels/${path}`] : [])));
+}
+
 export const realStorage: CleanupStorage = {
+  listPaidVideoKeys,
   listR2All: listR2AllObjects,
   listR2Multipart: listR2MultipartUploads,
   deleteR2Object,

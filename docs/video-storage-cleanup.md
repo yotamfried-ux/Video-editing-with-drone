@@ -26,9 +26,10 @@ name a bucket, prefix or key; scope is fixed server-side.
 Deleted (through `deleteR2Object`, S3 `AbortMultipartUpload`):
 * R2 video-extension objects under `review/ approved/ pending_payment/ pending_uploads/ previews/`
 * incomplete R2 multipart uploads
-* published clips under R2 `reels/`, paid ones included (the screen warns when there are any)
+* published clips under R2 `reels/` that nobody bought
 
-Kept: original videos under `raw/` and `processed/` (permanent), users/auth/profiles, `athlete_photos`, non-video R2 objects, `metadata/`, videos under unknown
+Kept: the preview and full file of every clip that is sold, has a paid purchase or a completed payment, or has a
+payment page opened in the last 24 hours (when the database cannot tell, nothing is deleted); original videos under `raw/` and `processed/` (permanent), users/auth/profiles, `athlete_photos`, non-video R2 objects, `metadata/`, videos under unknown
 prefixes (reported as `r2_unscoped_video_objects`, never deleted), secrets/config, payments/purchases,
 `drafts`, `pipeline_runs`, `delivery_runs`, dedup audit rows.
 

@@ -1,9 +1,9 @@
 {
-  "qualification_run_id": "q15-cold-full-01",
+  "qualification_run_id": "q16-full-01",
   "batch_id": "batch_2026-10-03T12-19-52_ttgvat95",
-  "llm_budget_usd_paid": 3.50,
-  "llm_downstream_reserve_usd": 1.10,
-  "note": "Cycle 15 full strict cold-inference + SPORTREEL_ACTION_VALIDITY=1 qualification run (EXP-15-001), hard-capped at $3.50 ($1.10 downstream reserve for identity + action validity + final QA) within owner-authorized $10.00 development budget (2026-11-25).",
+  "llm_budget_usd_paid": 3.5,
+  "llm_downstream_reserve_usd": 1.1,
+  "note": "Full 24-source cold run of the current pipeline (EXP-16-001), hard-capped at $3.50 within the owner-authorized $10.00.",
   "gate_a_run_id": "q15-gate-a-01",
   "gate_a_suite": "pa13"
 }

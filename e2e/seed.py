@@ -66,6 +66,8 @@ with psycopg.connect(DATABASE_URL, autocommit=True) as conn, conn.cursor() as cu
                  preview_duration_sec, full_duration_sec, athlete_desc)
                VALUES (%s, %s, now() + interval '3 days', %s, 'surfing', '2026-12-20', %s, %s, 10, 24, 'surfer in a blue rash guard')""",
             (f"demo-reel-{i:04d}", "sold" if i == 7 else "published", ATHLETE, preview, full))
+    # Somebody is paying for clip 6 right now. Cleaning must keep its files, and those of the sold clip 7.
+    cur.execute("INSERT INTO purchases(reel_id, token, amount_ils) SELECT id, token, 4900 FROM reels WHERE token = 'demo-reel-0006'")
     draft(cur, "surf_maya_part1.mp4", publishable=True, verdict="PASS", revision="r1")
     draft(cur, "surf_two_videos_part1.mp4", publishable=False, verdict="PASS", revision="r2",
           issues=[UNCONFIRMED, "qa_gate_review_required"],

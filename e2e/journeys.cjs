@@ -224,7 +224,7 @@ async function operator(browser, signedIn) {
     await page.getByText('Try Again').first().click();
     await page.getByText('Conversion Funnel').waitFor();
   });
-  await step('cleaning removes the edited videos after a confirmation, and never an original', async () => {
+  await step('cleaning removes unsold videos after a confirmation, and never an original or a paid clip', async () => {
     const db = new Client({ connectionString: process.env.DATABASE_URL });
     await db.connect();
     await db.query("UPDATE pipeline_runs SET status = 'succeeded', finished_at = now()");
@@ -240,7 +240,8 @@ async function operator(browser, signedIn) {
     await page.getByTestId('clean-video-storage-confirm').click();
     await page.getByTestId('clean-video-storage-success').waitFor({ timeout: 30_000 });
     check(await stored('review/') === 0, 'drafts are still in storage');
-    check(await stored('reels/') === 0, 'published clips are still in storage');
+    check(await stored('reels/') === 4, `${await stored('reels/')} clip files are left, not the 4 of the sold clip and the one being paid for`);
+    for (const file of ['6_preview', '6_full', '7_preview', '7_full']) check(await stored(`reels/2026-12-20/${file}.mp4`) === 1, `${file} is gone`);
     check(await stored('raw/') === originals, 'original videos were deleted');
     await page.getByTestId('clean-video-storage-done').click();
   });
