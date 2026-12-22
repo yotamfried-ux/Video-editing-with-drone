@@ -12,6 +12,8 @@ import os
 import sys
 from typing import Any
 
+from integrations import event_funnel as _funnel
+
 _DEFAULT_MODEL = "yolo11s.pt"
 _DEFAULT_TRACKER = "botsort.yaml"
 _DEFAULT_COMMAND = (
@@ -136,6 +138,13 @@ def install() -> None:
                     valid_event_count += 1
                 else:
                     missing.append(f"person={person_index},event={event_index}")
+                    # The ride is left out of the reel, never silently: the decision audit reads this row, so the
+                    # athlete is accounted for (internet-surf-1: one such event of three failed a whole run).
+                    window = event.get("analyzer_window") if isinstance(event.get("analyzer_window"), dict) else event
+                    _funnel.record("event_without_track_evidence", source=os.path.basename(str(video_path)),
+                                   person_id=str(person.get("id") or ""), event_uid=event.get("event_uid"),
+                                   event_type=event.get("type"), start=window.get("start"), end=window.get("end"),
+                                   reason="insufficient_track_evidence")
             if events and not valid_events:
                 updated_persons.append({
                     **person,

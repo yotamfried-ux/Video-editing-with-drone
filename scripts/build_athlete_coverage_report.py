@@ -29,6 +29,7 @@ _EXPLICIT_REASON_MAP = {
     "identity_fragmentation": "duplicate_identity_cluster",
     "timestamp_outside_chunk_bounds": "invalid_source_timestamp",
     "insufficient_time_inside_chunk": "no_complete_action",
+    "insufficient_track_evidence": "target_not_trackable",
     "invalid_numeric_window": "invalid_source_timestamp",
 }
 _EXPLICIT_PERSON_NO_OUTPUT_REASONS = {

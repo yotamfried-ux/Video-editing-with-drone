@@ -161,6 +161,27 @@ def _filter_records(filter_trace_path: Path | None) -> list[dict[str, Any]]:
     return [record for record in payload.get("records", []) if isinstance(record, dict)]
 
 
+def _funnel_records(log_path: Path | None) -> list[dict[str, Any]]:
+    """Events the pipeline dropped with a recorded reason (event_funnel.jsonl, written next to the run log)."""
+    path = log_path.parent / "event_funnel.jsonl" if log_path else None
+    if path is None or not path.exists():
+        return []
+    records: list[dict[str, Any]] = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and row.get("stage") == "event_without_track_evidence":
+            records.append({
+                "source_video": row.get("source"), "person_id": row.get("person_id"),
+                "event_type": row.get("event_type"), "source_window": {"start": row.get("start"), "end": row.get("end")},
+                "discarded": True, "discard_stage": "required_perception_policy",
+                "discard_cause": row.get("reason"),
+            })
+    return records
+
+
 def _find_filter_record(candidate: dict[str, Any], filter_records: list[dict[str, Any]]) -> dict[str, Any] | None:
     """Find event-level pre-render decision for a candidate.
 
@@ -425,7 +446,7 @@ def build_audit(
     ledger = _read_json(ledger_path)
     trace = _read_json(trace_path)
     filter_trace = _read_json(filter_trace_path)
-    filter_records = _filter_records(filter_trace_path)
+    filter_records = _filter_records(filter_trace_path) + _funnel_records(log_path)
     preqa = _parse_pre_qa_log(log_path)
     raw_candidates = [item for item in ledger.get("candidates", []) if isinstance(item, dict)]
     enriched = _enrich_candidates(raw_candidates, preqa, filter_records)

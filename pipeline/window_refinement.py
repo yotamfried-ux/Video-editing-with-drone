@@ -101,6 +101,66 @@ def _largest_gap(times: list[float]) -> tuple[float, float | None]:
     return round(best, 2), (round(at, 2) if at is not None else None)
 
 
+UNATTRIBUTED_NEAR_BOUNDARY_SEC = 0.5   # how close to the analyzer's boundary the unattributed person must be seen
+RENAME_MAX_GAP_SEC = 1.0               # longest hole between the two ids; the crop pans across it (action_onset uses the same)
+SAME_BODY_CENTRE_HEIGHTS = 1.0         # box centres closer than this (in box heights) at one moment are one body
+
+
+def _box_of(det: Any) -> tuple[float, float, float] | None:
+    try:
+        x1, y1, x2, y2 = (float(v) for v in det.xyxy)
+    except (AttributeError, TypeError, ValueError):
+        return None
+    return (x1 + x2) / 2.0, (y1 + y2) / 2.0, max(1.0, y2 - y1)
+
+
+def athlete_may_be_under_another_id(detections: Iterable[Any], track_id: str, boundary: float,
+                                    target_edge: float) -> tuple[str, float, float] | None:
+    """(track id, first seen, last seen) of a person at `boundary` who cannot be told apart from the target, or None.
+
+    `target_edge` is where the target's own track starts (or ends) near that boundary; the other id must reach it
+    within RENAME_MAX_GAP_SEC, otherwise the reel would open on seconds in which nobody is followed.
+
+    A track that starts late does not prove the athlete was out of frame: with fast camera motion the tracker drops
+    a rider and picks them up again under a new id. Somebody else is only proven by being seen at the same moment as
+    the target in another place. A person at the boundary without that proof may be the target, so the analyzer's
+    observed boundary stands (internet set internet-surf-1: 4 rides lost their first 1.2-2.3 s this way).
+    """
+    target: dict[float, tuple[float, float, float]] = {}
+    others: dict[str, dict[float, tuple[float, float, float]]] = {}
+    for det in detections:
+        tid = getattr(det, "tracker_id", None)
+        name = str(getattr(det, "class_name", None) or "person").lower()
+        box = _box_of(det)
+        if tid is None or box is None or name not in {"person", "athlete"}:
+            continue
+        moment = round(float(det.time_sec), 2)
+        if str(tid) == track_id:
+            target[moment] = box
+        else:
+            others.setdefault(str(tid), {})[moment] = box
+    for tid, seen in sorted(others.items()):
+        if not any(abs(t - boundary) <= UNATTRIBUTED_NEAR_BOUNDARY_SEC for t in seen):
+            continue
+        low, high = min(seen), max(seen)
+        if not (low - RENAME_MAX_GAP_SEC <= target_edge <= high + RENAME_MAX_GAP_SEC):
+            continue
+        apart = False
+        for moment in seen.keys() & target.keys():
+            (ax, ay, ah), (bx, by, bh) = seen[moment], target[moment]
+            if ((ax - bx) ** 2 + (ay - by) ** 2) ** 0.5 > SAME_BODY_CENTRE_HEIGHTS * max(ah, bh):
+                apart = True
+                break
+        if not apart:
+            return tid, round(low, 2), round(high, 2)
+    return None
+
+
+def _boundary_observed(event: dict[str, Any]) -> bool:
+    """The analyzer said what is visible at the boundaries, so they are observations and not defaults."""
+    return event.get("timing_precise") is True and bool(str(event.get("timing_evidence") or "").strip())
+
+
 def refine_event_window(
     event: dict[str, Any],
     detections: list[Any],
@@ -164,16 +224,32 @@ def refine_event_window(
         measured["in_progress_motion_steps"] = running["steps"]
     new_start, new_end = start, end
     reasons: list[str] = []
+    observed = _boundary_observed(event)
+    # A track seen for less than a publishable window is no measure of the ride: judged on the target's own span,
+    # before either boundary is kept for another reason, so a kept end cannot turn a sparse track into a start trim.
+    own_start = max(start, first - pad_start) if first - start > tolerance else start
+    fell = end - last <= FALL_TRACK_LOSS_MAX_SEC and ends_in_fall(event)
+    own_end = min(end, last + pad_end) if end - last > tolerance and not fell else end
+    if own_end - own_start < min_window and (own_start, own_end) != (start, end):
+        return {**event, "window_refinement": {"status": "skipped_too_short", "first_track_sec": round(first, 2), "last_track_sec": round(last, 2), **measured}}
     if first - start > tolerance:
-        new_start = max(start, first - pad_start)
-        reasons.append("athlete_not_in_frame_at_start")
+        other = athlete_may_be_under_another_id(detections, str(track_id), start, first) if observed else None
+        if other is not None:
+            measured["start_kept_for_track"], measured["start_kept_from_sec"] = other[0], other[1]
+        else:
+            new_start = max(start, first - pad_start)
+            reasons.append("athlete_not_in_frame_at_start")
     fall_kept = False
     if end - last > tolerance:
-        if end - last <= FALL_TRACK_LOSS_MAX_SEC and ends_in_fall(event):
+        if fell:
             fall_kept = True  # the athlete went under: the fall is the end of the action, keep it
         else:
-            new_end = min(end, last + pad_end)
-            reasons.append("track_lost_before_end")
+            other = athlete_may_be_under_another_id(detections, str(track_id), end, last) if observed else None
+            if other is not None:
+                measured["end_kept_for_track"], measured["end_kept_until_sec"] = other[0], other[2]
+            else:
+                new_end = min(end, last + pad_end)
+                reasons.append("track_lost_before_end")
     if fall_kept:
         measured = {**measured, "track_lost_in_fall_kept": True}
     if not reasons:

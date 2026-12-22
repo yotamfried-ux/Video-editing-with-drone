@@ -147,6 +147,14 @@ def action_interval(event: dict[str, Any]) -> dict[str, Any]:
     gap_at = _num(refinement.get("max_track_gap_start_sec"))
     issues: list[str] = []
     notes: list[str] = []
+    # The athlete was followed across a tracker id change next to this boundary (window_refinement): the span they are
+    # seen in includes the other id. Reported as a note, so the reviewer can see what the span rests on.
+    if first is not None and refinement.get("start_kept_for_track"):
+        first = min(v for v in (first, _num(refinement.get("start_kept_from_sec"))) if v is not None)
+        notes.append("start_followed_across_track_id_change")
+    if last is not None and refinement.get("end_kept_for_track"):
+        last = max(v for v in (last, _num(refinement.get("end_kept_until_sec"))) if v is not None)
+        notes.append("end_followed_across_track_id_change")
     if first is None or last is None:
         issues.append("actor_span_unvalidated")
     else:

@@ -14,6 +14,10 @@ from pathlib import Path
 from typing import Any
 
 _MIN_USABLE_EVENT_SEC = 4.0
+# A ride the camera cut short (it touches the first or last frame of the recording) may be shorter than a usable
+# clip. It is real, so the window takes the missing time from the recorded seconds next to it instead of being lost.
+_MIN_RECORDING_EDGE_RIDE_SEC = 2.5
+_RECORDING_EDGE_SEC = 0.5
 _BOUNDARY_TOLERANCE_SEC = 1.0
 _ACTIVE_SOURCE: ContextVar[tuple[str, float] | None] = ContextVar("sportreel_chunk_source", default=None)
 _INSTALL_FLAG = "_sportreel_chunk_timeline_runtime_installed"
@@ -44,6 +48,7 @@ def build_chunk_specs(source_duration_sec: float, segment_sec: float, chunk_coun
             "source_start": round(start, 3),
             "duration": round(duration, 3),
             "source_end": round(min(source_duration_sec, start + duration), 3),
+            "is_last_chunk": start + duration >= source_duration_sec - 0.01,
         })
     return specs
 
@@ -160,6 +165,19 @@ def _resolve_interpretation(
     return max(evaluated, key=lambda item: item["usable_overlap"])
 
 
+def _widen_at_recording_edge(start: float, end: float, *, offset: float, duration: float,
+                             spec: dict[str, Any], min_duration_sec: float) -> tuple[float, float] | None:
+    """Real footage that brings a ride cut by the recording to the minimum length, or None."""
+    if end - start < _MIN_RECORDING_EDGE_RIDE_SEC or duration < min_duration_sec:
+        return None
+    if spec.get("is_last_chunk") and duration - end <= _RECORDING_EDGE_SEC:
+        end = duration
+        return max(0.0, min(start, end - min_duration_sec)), end
+    if offset <= 0.0 and start <= _RECORDING_EDGE_SEC:
+        return 0.0, min(duration, max(end, min_duration_sec))
+    return None
+
+
 def normalize_chunk_window(
     start_value: Any,
     end_value: Any,
@@ -214,7 +232,15 @@ def normalize_chunk_window(
         "chunk_start": offset,
         "chunk_duration": duration,
     }
-    if clamped_start >= duration or clamped_end - clamped_start < min_duration_sec:
+    if clamped_start < duration and clamped_end - clamped_start < min_duration_sec and not was_clamped \
+            and resolved["timestamp_encoding"] == "decimal_seconds":
+        widened = _widen_at_recording_edge(clamped_start, clamped_end, offset=offset, duration=duration, spec=spec,
+                                           min_duration_sec=min_duration_sec)
+        if widened is not None:
+            clamped_start, clamped_end = widened
+            common.update({"recording_edge_widened": True, "chunk_local_start": round(clamped_start, 3),
+                           "chunk_local_end": round(clamped_end, 3)})
+    if clamped_start >= duration or clamped_end - clamped_start < min_duration_sec - 0.005:
         return {"valid": False, "reason": "insufficient_time_inside_chunk", **common}
 
     global_start = offset + clamped_start

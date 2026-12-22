@@ -215,7 +215,15 @@ def _track_trajectory(video_path: str, event: dict[str, Any]) -> list[dict[str, 
     # A rescued moment whose subject the tracker restarted under new ids carries them, in order, as
     # continuation_track_ids (pipeline.missed_moment_rescue.extend_end_on_track); each is followed only after the
     # previous id was last seen, so the crop keeps panning with the subject instead of holding the lost box.
+    refinement = event.get("window_refinement") if isinstance(event.get("window_refinement"), dict) else {}
+    kept_end = refinement.get("end_kept_for_track")
     chain = [selected_track] + [str(t) for t in (event.get("continuation_track_ids") or []) if str(t).strip()]
+    if kept_end and str(kept_end) not in chain:
+        chain.append(str(kept_end))
+    # The same change of id before the target's own track starts: followed only until the target is first seen.
+    lead_track = str(refinement.get("start_kept_for_track") or "")
+    own_first = min((float(d.time_sec) for d in detections
+                     if str(d.tracker_id) == selected_track and start <= d.time_sec <= end), default=None)
     last_seen: dict[str, float] = {}
     for detection in detections:
         tid = str(detection.tracker_id)
@@ -226,11 +234,13 @@ def _track_trajectory(video_path: str, event: dict[str, Any]) -> list[dict[str, 
         after[nxt] = last_seen.get(prev, after.get(prev, float("-inf")))
     for detection in detections:
         tid = str(detection.tracker_id)
-        if tid not in after:
-            continue
         if not start <= detection.time_sec <= end:
             continue
-        if tid != selected_track and float(detection.time_sec) <= after[tid]:
+        leading = bool(lead_track) and tid == lead_track and own_first is not None \
+            and float(detection.time_sec) < own_first
+        if tid not in after and not leading:
+            continue
+        if not leading and tid != selected_track and float(detection.time_sec) <= after[tid]:
             continue
         frame_w = float(detection.frame_width)
         frame_h = float(detection.frame_height)
