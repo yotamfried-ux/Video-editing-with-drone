@@ -31,6 +31,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Placeholder Firebase client file (the real one is not in git)
+        run: python3 scripts/ci_google_services.py
+
       - name: Compute APK checkpoint key
         id: apk-key
         shell: bash

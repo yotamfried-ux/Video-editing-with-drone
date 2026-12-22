@@ -10,6 +10,36 @@ export type DraftReviewPolicyInput = {
   approval_blocked_reasons?: unknown;
 };
 
+type PublishabilityEvidence = {
+  publishable: boolean;
+  qa_evidence_recorded: boolean;
+  qa_verdict: string | null;
+  technical_issues: string[];
+  approval_blocked_reasons: string[];
+};
+
+const SAME_ATHLETE_ISSUE = 'qualification:identity_identity_gate_kept_together_unconfirmed';
+
+/**
+ * True when final QA passed and the one open question is whether every clip shows the same athlete. The pipeline never
+ * answers that by itself for clips from different videos (it once matched two different surfers), so a person who
+ * watched the reel does. Any other finding keeps the reel blocked.
+ */
+export function needsOnlyAthleteConfirmation(evidence: PublishabilityEvidence | null | undefined): boolean {
+  if (!evidence || evidence.publishable || !evidence.qa_evidence_recorded || evidence.qa_verdict !== 'PASS') return false;
+  const issues = evidence.technical_issues;
+  if (!issues.includes(SAME_ATHLETE_ISSUE)) return false;
+  if (!issues.every((issue) => issue === SAME_ATHLETE_ISSUE || issue === 'qa_gate_review_required')) return false;
+  return evidence.approval_blocked_reasons.every((reason) => (
+    reason.startsWith('qa_gate:IDENTITY_UNCONFIRMED:')
+      || reason.startsWith('qa_gate_review_required:')
+      || reason.startsWith(`${SAME_ATHLETE_ISSUE}:`)
+      // Notes that final QA itself did not count against the reel.
+      || reason.startsWith('qa_minor:')
+      || reason.startsWith('qa_info:')
+  ));
+}
+
 export type DraftReviewPolicy = {
   review_required: boolean;
   approval_blocked: boolean;

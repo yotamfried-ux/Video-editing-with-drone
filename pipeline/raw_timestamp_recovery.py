@@ -13,6 +13,8 @@ import math
 import re
 from typing import Any
 
+from pipeline.event_length import action_length
+
 _INSTALL_FLAG = "_sportreel_raw_timestamp_recovery_installed"
 _CHUNK_BRIDGE_FLAG = "_sportreel_raw_timestamp_chunk_bridge_installed"
 _TIMESTAMP_FIELDS = (
@@ -89,7 +91,7 @@ def recover_event_timestamp(
     interpreted_start = raw_start
     interpreted_end = raw_end
     used_recovery = False
-    if raw_end - raw_start < min_event_sec:
+    if action_length(raw_start, raw_end) < min_event_sec:
         minute_start = _minute_second_value(raw_start)
         minute_end = _minute_second_value(raw_end)
         within_source = (

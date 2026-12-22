@@ -59,6 +59,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - name: Placeholder Firebase client file (the real one is not in git)
+        run: python3 scripts/ci_google_services.py
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

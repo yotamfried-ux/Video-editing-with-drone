@@ -194,6 +194,7 @@ def _qa_gate(reels: list[str], events_out: list, sport: str, athlete_label: str,
     if not config.QA_REEL_CHECK or not reels:
         return reels, events_by_reel, flagged
 
+    from pipeline import reel_backup
     from pipeline.stages.analyzer import qa_check_reel
     final = list(reels)
 
@@ -227,19 +228,20 @@ def _qa_gate(reels: list[str], events_out: list, sport: str, athlete_label: str,
             _write_status("qa", 0.47, reel=Path(cur).name[:60],
                           re_edit=f"{attempt}/{config.QA_MAX_RETRIES}")
             new_out: list = []
+            previous = reel_backup.set_aside([cur, cur.replace(".mp4", "_music.mp4")])
             try:
                 new_reels = recompile(fixed, new_out)
             except Exception:
                 logger.exception("QA re-edit recompile failed — keeping previous reel")
+                reel_backup.restore(previous)
                 break
-            if not new_reels:
+            new_clean = next((r for r in new_reels or []
+                              if "_music" not in os.path.basename(r)), None)
+            if not new_clean:
+                reel_backup.restore(previous)
                 break
             for p, e in new_out:
                 events_by_reel[p] = e
-            new_clean = next((r for r in new_reels
-                              if "_music" not in os.path.basename(r)), None)
-            if not new_clean:
-                break
             from pipeline.qa_gate_policy import qa_gate_score as _score_of
             new_evs = events_by_reel.get(new_clean) or fixed
             new_qa = qa_check_reel(new_clean, sport=sport, athlete_label=athlete_label, events=new_evs)
@@ -282,9 +284,13 @@ def _qa_gate(reels: list[str], events_out: list, sport: str, athlete_label: str,
                             os.remove(nr)
                         except OSError:
                             pass
+                reel_backup.restore(previous)
+                events_by_reel[cur] = evs
                 qa["reedit_rolled_back"] = True
                 qa["reedit_rollback_reason"] = reason
+                _record_kept_reel_qa(cur, qa)
                 break
+            reel_backup.discard(previous)
 
             # Swap old reel + its music sibling for the verified re-edited versions
             sibling = cur.replace(".mp4", "_music.mp4")
@@ -305,6 +311,16 @@ def _qa_gate(reels: list[str], events_out: list, sport: str, athlete_label: str,
                   f"uploading FLAGGED for operator review")
 
     return final, events_by_reel, flagged
+
+
+def _record_kept_reel_qa(reel: str, qa: dict) -> None:
+    """The rejected re-edit was judged under the same file name; the verdict on record must be the kept reel's."""
+    from pipeline.publishable_pending_scope import current_scope_token
+    from pipeline.publishable_qa_evidence import record_qa_result
+
+    token = current_scope_token()
+    if token:
+        record_qa_result(reel, qa, invocation_token=token)
 
 
 _raw_qa_gate = _qa_gate

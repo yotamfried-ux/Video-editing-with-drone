@@ -26,7 +26,7 @@ async function activeReeditTask(draftName: string) {
 }
 
 type DeliveryRunPatch = { status?: string; stage?: string; error?: string; finished_at?: string };
-type ApproveBody = { file_id?: string };
+type ApproveBody = { file_id?: string; same_athlete_confirmed_for?: string };
 
 export async function approveDraftPost(req: NextRequest) {
   const limited = await enforceRateLimit(req, 'draft-approve', 20, 60);
@@ -53,6 +53,7 @@ export async function approveDraftPost(req: NextRequest) {
     authority = await requireAuthoritativeDraftPublishability({
       storageObjectId: fileId,
       draftName: fileName,
+      sameAthleteConfirmedFor: typeof body.same_athlete_confirmed_for === 'string' ? body.same_athlete_confirmed_for : null,
     });
   } catch (e) {
     if (e instanceof DraftPublishabilityError) {
@@ -128,6 +129,8 @@ export async function approveDraftPost(req: NextRequest) {
         approved_file_name: fileName,
         storage_backend: storageBackend,
         publishability_manifest_revision: authority.manifest_revision,
+        // Only reachable on an unpublishable reel through the operator's own answer (see needsOnlyAthleteConfirmation).
+        same_athlete_confirmed_by_operator: !authority.publishable,
       },
     })
     .select('id')

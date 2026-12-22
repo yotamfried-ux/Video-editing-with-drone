@@ -26,12 +26,13 @@ export default function TabsLayout() {
           borderTopColor: 'rgba(255,255,255,0.06)',
           borderTopWidth: 1,
           // The browser reserves no safe area, and the default height cuts the labels.
-          ...(Platform.OS === 'web' ? { height: 62, paddingTop: 6, paddingBottom: 8 } : null),
+          ...(Platform.OS === 'web' ? { height: 70, paddingTop: 6, paddingBottom: 8 } : null),
         },
         tabBarActiveTintColor: Colors.accent,
         tabBarInactiveTintColor: Colors.textSecondary,
         tabBarLabelStyle: {
           fontSize: 11,
+          lineHeight: 16,
           fontFamily: 'PlusJakartaSans_500Medium',
         },
       }}

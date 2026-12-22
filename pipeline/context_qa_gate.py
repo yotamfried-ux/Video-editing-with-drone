@@ -6,6 +6,7 @@ context into reel QA so the judge sees the JSON decisions behind the draft.
 from __future__ import annotations
 
 import json
+from pipeline import publishable_pending_scope as _pending_scope, reel_backup
 from pipeline.draft_identity_metadata import athlete_key_of
 import os
 import sys
@@ -260,6 +261,19 @@ def _has_subject_gate_defect(events: list[dict[str, Any]]) -> bool:
     return has_multi_person_defect(events) or has_subject_isolation_defect(events)
 
 
+def _restore_render_scope(replaced: str | None, sport: str, athlete_label: str, invocation_id: str) -> None:
+    """Register the first render again after its replacement failed, so its QA finds the render it belongs to."""
+    if not replaced:
+        return
+    from pipeline import publishable_reel_policy as policy
+
+    _pending_scope.discard_pending_scope(invocation_id=invocation_id)
+    token = _pending_scope.create_pending_scope(sport, athlete_label, invocation_id=invocation_id)
+    for store in (policy._PENDING_EVENT_LINEAGE, policy._PENDING_VARIANT_FAILURES):
+        if replaced in store:
+            store[token] = store.pop(replaced)
+
+
 def _patch_orchestrator(orchestrator: Any) -> None:
     if getattr(orchestrator, _INSTALLED_FLAG, False):
         return
@@ -311,21 +325,27 @@ def _patch_orchestrator(orchestrator: Any) -> None:
                 bad_evs = [ev for ev in non_teaser_all if _has_subject_gate_defect([ev])]
                 if clean_evs and bad_evs:
                     clean_out: list[tuple[str, list[dict]]] = []
+                    previous = reel_backup.set_aside(reels)
+                    replaced = None
                     try:
+                        # The first render registered this invocation; its replacement registers it again.
+                        replaced = _pending_scope.discard_pending_scope(invocation_id=inv_id)
                         clean_reels = _recompile(clean_evs, clean_out)
-                    except Exception:
+                    except Exception as exc:  # noqa: BLE001 - keep the first render, which the gates then block
+                        print(f"  ⚠️  Could not re-render the reel without the unclear ride(s): {type(exc).__name__}: {exc}")
                         clean_reels = []
                     if clean_reels:
-                        for old_r in reels:
-                            if old_r not in clean_reels and os.path.exists(old_r):
-                                try:
-                                    os.remove(old_r)
-                                except OSError:
-                                    pass
+                        reel_backup.discard(previous)
                         cluster.setdefault("_quarantined_subject_gate_events", []).extend(bad_evs)
+                        for ev in bad_evs:
+                            print(f"  ✂️  Left out of the reel (athlete not told apart): {os.path.basename(_src(ev))} "
+                                  f"{_num(ev.get('start')):.1f}-{_num(ev.get('end')):.1f}s")
                         reels = clean_reels
                         events_out = clean_out
                         all_events = clean_evs
+                    else:
+                        reel_backup.restore(previous)
+                        _restore_render_scope(replaced, activity, str(cluster.get("description", "")), inv_id)
 
             reels, events_by_reel, flagged = _qa_gate_with_edit_context(
                 orchestrator,

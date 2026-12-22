@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from pipeline.event_length import action_length
+
 SCHEMA_VERSION = "sportreel.selector_candidate_events.v1"
 DEFAULT_MIN_EVENT_SEC = 6.0
 DEFAULT_SCORE_THRESHOLD = 6
@@ -78,7 +80,7 @@ def build_selector_candidate_events(
         eligible: list[dict[str, Any]] = []
         for event in raw_events:
             window = _event_window(event)
-            if window["duration"] < min_event_sec:
+            if action_length(window["start"], window["end"]) < min_event_sec:
                 candidates.append(_candidate(
                     source_video=source_video,
                     person=person,

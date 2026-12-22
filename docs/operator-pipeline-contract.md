@@ -31,7 +31,11 @@ QA-blocked drafts are not terminal. The required loop is:
 6. The pipeline consumes `pending` requests, re-queues the original source videos, injects the QA/operator notes into the next analysis run, and runs QA again.
 7. The request is closed by the run that claimed it: `done` only when the bound athlete (found by overlap with the actions recorded in `target_athlete_key`) has a publishable reel without the requested defect types and with a content hash different from `original_output_sha256`; otherwise `reprocessed_unverified`. The verdict is stored in `repair_verdict`. Requests without a binding use the source-wide rule. If the regenerated draft passes QA, it appears as a normal approvable draft. If it fails, the pipeline creates a new `qa_blocked` task. After `max_attempts`, the API returns a manual-review/reject error instead of silently retrying forever.
 
-The app must never allow approval while `approval_blocked` or `reedit_task` is present.
+The app must never allow approval while `approval_blocked` or `reedit_task` is present, with one exception below.
+
+### One question the operator answers: is it the same athlete?
+
+The pipeline joins clips of one athlete from several videos but never publishes such a reel on its own judgement (it once matched two different surfers). When final QA passed, there is no re-edit task and this is the only open finding, `GET /api/operator/drafts` returns `needs_athlete_confirmation: true` and the Review screen asks the operator to watch the reel and confirm. `POST /api/operator/drafts/approve` then takes `same_athlete_confirmed_for: <manifest_revision>`: the server re-reads the evidence, accepts the answer only for that exact version of the reel and only when nothing else blocks it, and stores `same_athlete_confirmed_by_operator` in `delivery_runs.meta`.
 
 ## QA-blocked draft re-edit loop preflight
 

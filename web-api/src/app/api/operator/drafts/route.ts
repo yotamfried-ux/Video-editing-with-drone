@@ -3,7 +3,7 @@ import { requireOperator } from '@/lib/operator-auth';
 import { dbClient } from '@/lib/database';
 import { listFolder } from '@/lib/google-drive';
 import { createR2SignedGetUrl, listR2Prefix, shouldUseR2Storage } from '@/lib/r2-storage';
-import { evaluateDraftReviewPolicy } from '@/lib/draft-review-policy';
+import { evaluateDraftReviewPolicy, needsOnlyAthleteConfirmation } from '@/lib/draft-review-policy';
 import {
   loadAuthoritativeDraftPublishability,
   type DraftPublishabilityAuthority,
@@ -85,6 +85,7 @@ function withReviewPolicy(
   return {
     ...draft,
     ...policy,
+    needs_athlete_confirmation: !task && needsOnlyAthleteConfirmation(authority),
     authoritative_publishability: authority ?? null,
     reedit_task: task ?? null,
   };

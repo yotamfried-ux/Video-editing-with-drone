@@ -5,6 +5,7 @@ import json
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from typing import Any
 
 from pipeline.source_evidence import clip_window, make_source_clips, source_evidence_prompt
@@ -262,6 +263,47 @@ def reclassify_catch_lead_in(defects: list[dict[str, Any]], facts: list[dict[str
     return out
 
 
+# Two clips recorded at different times cannot show one moment, whatever they look like: a surfer rides wave after wave
+# in the same clothes on the same board. Final QA called three rides of one athlete "the same wave from another angle",
+# which removes real rides from the reel. A repeat is therefore only believed when the recording clock allows it.
+DUPLICATE_REFUTED_TYPE = "SEPARATE_RECORDINGS"
+_CLOCK_MARGIN_SEC = 2.0   # file names carry whole seconds
+
+
+def _recorded_span(fact: dict[str, Any]) -> tuple[datetime, datetime] | None:
+    match = _DJI_CLOCK.search(str(fact.get("source") or ""))
+    start, end = fact.get("source_start"), fact.get("source_end")
+    if not match or start is None or end is None:
+        return None
+    try:
+        opened = datetime(*(int(group) for group in match.groups()))
+    except ValueError:
+        return None
+    return opened + timedelta(seconds=start), opened + timedelta(seconds=end)
+
+
+def _recorded_apart(facts: list[dict[str, Any]]) -> bool:
+    """True when the clock of every clip is known and no two clips of the draft were recorded at the same time."""
+    spans = [(fact["source"], _recorded_span(fact)) for fact in facts]
+    if len(spans) < 2 or any(span is None for _source, span in spans):
+        return False
+    for index, (source, (start, end)) in enumerate(spans):
+        for other, (other_start, other_end) in spans[index + 1:]:
+            margin = timedelta(seconds=0 if other == source else _CLOCK_MARGIN_SEC)
+            if start < other_end + margin and other_start < end + margin:
+                return False
+    return True
+
+
+def reclassify_separate_recordings(defects: list[dict[str, Any]], facts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Turn a repeated-moment finding into a note when the clips' own recording times rule a repeat out."""
+    if not _recorded_apart(facts):
+        return defects
+    return [{**defect, "type": DUPLICATE_REFUTED_TYPE, "severity": "info", "original_type": "DUPLICATE_MOMENT",
+             "original_severity": str(defect.get("severity", "")).lower(), "actionable": False}
+            if str(defect.get("type", "")).upper() == "DUPLICATE_MOMENT" else defect for defect in defects]
+
+
 def _clip_facts_prompt(facts: list[dict[str, Any]]) -> str:
     """Tell the reviewer, per draft clip, what the edit could and could not have done, and ask for a verdict on
     each clip's opening and ending. The verdicts are stored for measurement; they do not gate anything."""
@@ -284,6 +326,10 @@ def _clip_facts_prompt(facts: list[dict[str, Any]]) -> str:
             line += (f"; opens {_fmt(fact['lead_in_sec'])} before the athlete stands, on the catch and pop-up, "
                      "which is part of the ride")
         lines.append(line)
+    if _recorded_apart(facts):
+        lines.append("Every clip above was recorded at a different time (camera clock), so each one is a separate moment "
+                     "even when the athlete, the board and the wave look alike. Do not report DUPLICATE_MOMENT and do "
+                     "not lower a score for repetition between them.")
     lines += [
         "A clip that already runs to the last recorded frame cannot be extended. If its action is still going at",
         f"the end, report {RECORDING_LIMITED_TYPE} (severity \"minor\") for it and NOT PREMATURE_CUT. Use",
@@ -419,8 +465,12 @@ def with_source_evidence(analyzer: Any, original, reel_path: str, *args, context
         model_defects, out_of_draft = _split_out_of_draft(
             [d for d in (parsed.get("defects") or []) if isinstance(d, dict)],
             specs.get("duration") if isinstance(specs, dict) else None)
-        defects = reclassify_catch_lead_in(reclassify_recording_limited(model_defects, facts), facts) + _context_defects(context)
+        defects = reclassify_catch_lead_in(reclassify_recording_limited(model_defects, facts), facts)
+        defects = reclassify_separate_recordings(defects, facts) + _context_defects(context)
         for item in defects:
+            if item.get("type") == DUPLICATE_REFUTED_TYPE:
+                print(f"     ⚪ DUPLICATE_MOMENT @{item.get('at_seconds')}s: every clip was recorded at a different time, "
+                      "so no moment repeats: kept as a note, not blocking")
             if item.get("type") == LEAD_IN_TYPE:
                 print(f"     ⚪ {item.get('original_type')} @{item.get('at_seconds')}s is the catch and pop-up the cut "
                       f"opens on ({item.get('source')}, {item.get('lead_in_sec')}s): kept as a note, not blocking")

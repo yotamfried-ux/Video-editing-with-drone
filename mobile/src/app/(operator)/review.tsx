@@ -52,6 +52,10 @@ function draftIsApprovalBlocked(draft: DraftRow): boolean {
   );
 }
 
+function needsAthleteConfirmation(draft: DraftRow): boolean {
+  return Boolean(draft.needs_athlete_confirmation && draft.authoritative_publishability?.manifest_revision);
+}
+
 function approvalReasons(draft: DraftRow): string[] {
   const taskReasons = Array.isArray(draft.reedit_task?.approval_blocked_reasons)
     ? draft.reedit_task.approval_blocked_reasons.filter(Boolean)
@@ -69,6 +73,7 @@ function approvalReasons(draft: DraftRow): string[] {
 function reeditNotesForDraft(draft: DraftRow): string {
   const taskNotes = draft.reedit_task?.notes?.trim();
   if (taskNotes) return taskNotes;
+  if (needsAthleteConfirmation(draft)) return 'The clips do not all show the same athlete.';
   return approvalReasons(draft).join('\n');
 }
 
@@ -161,7 +166,8 @@ export default function OperatorReviewScreen() {
   };
 
   const approve = (draft: DraftRow) => {
-    if (draftIsApprovalBlocked(draft)) {
+    const confirmAthlete = needsAthleteConfirmation(draft);
+    if (draftIsApprovalBlocked(draft) && !confirmAthlete) {
       showAlert(
         'Approval blocked',
         `${draft.name} did not pass final QA. Send it to re-edit before approval.\n\n${approvalReasons(draft).join('\n')}`,
@@ -169,12 +175,14 @@ export default function OperatorReviewScreen() {
       return;
     }
     showAlert(
-      'Approve this performance reel?',
-      'The reel will move to APPROVED and the delivery workflow will start.',
+      confirmAthlete ? 'Is it the same athlete in every clip?' : 'Approve this performance reel?',
+      confirmAthlete
+        ? 'Approve only after watching the whole reel. It will be delivered and sold as one athlete\'s reel.'
+        : 'The reel will move to APPROVED and the delivery workflow will start.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Approve',
+          text: confirmAthlete ? 'Same athlete, approve' : 'Approve',
           onPress: async () => {
             setApproving(draft.id);
             try {
@@ -183,6 +191,9 @@ export default function OperatorReviewScreen() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                   file_id: draft.id,
+                  ...(confirmAthlete && {
+                    same_athlete_confirmed_for: draft.authoritative_publishability?.manifest_revision,
+                  }),
                 }),
               });
               setDrafts((current) => current.filter((item) => item.id !== draft.id));
@@ -225,7 +236,7 @@ export default function OperatorReviewScreen() {
     }
   };
 
-  const blockedCount = drafts.filter(draftIsApprovalBlocked).length;
+  const blockedCount = drafts.filter((draft) => draftIsApprovalBlocked(draft) && !needsAthleteConfirmation(draft)).length;
 
   return (
     <SafeArea width="operator">
@@ -269,7 +280,8 @@ export default function OperatorReviewScreen() {
           )}
           ItemSeparatorComponent={() => <View style={styles.separator} />}
           renderItem={({ item }) => {
-            const blocked = draftIsApprovalBlocked(item);
+            const askAthlete = needsAthleteConfirmation(item);
+            const blocked = draftIsApprovalBlocked(item) && !askAthlete;
             const reasons = approvalReasons(item);
             const attemptLabel = reeditAttemptLabel(item);
             const label = readableDraftLabel(item.name);
@@ -283,7 +295,12 @@ export default function OperatorReviewScreen() {
                 </Text>
 
                 <View style={[styles.statusBox, blocked ? styles.statusBlocked : styles.statusReady]}>
-                  <Text variant="title">{blocked ? 'QA failed · re-edit required' : 'QA passed · ready to review'}</Text>
+                  <Text variant="title">{blocked ? 'QA failed · re-edit required' : askAthlete ? 'QA passed · check the athlete' : 'QA passed · ready to review'}</Text>
+                  {askAthlete && (
+                    <Text variant="caption" color={Colors.textSecondary}>
+                      This reel joins clips from several videos. Watch it and confirm that they all show the same athlete.
+                    </Text>
+                  )}
                   {attemptLabel && (
                     <Text variant="caption" color={Colors.textSecondary}>{attemptLabel}</Text>
                   )}
@@ -311,7 +328,7 @@ export default function OperatorReviewScreen() {
                   />
                   <Button
                     testID={draftControlId('review-approve', item.name)}
-                    label={blocked ? 'Approval blocked' : approving === item.id ? 'Approving…' : 'Approve reel'}
+                    label={blocked ? 'Approval blocked' : approving === item.id ? 'Approving…' : askAthlete ? 'Confirm athlete and approve' : 'Approve reel'}
                     onPress={() => approve(item)}
                     disabled={approving !== null || blocked}
                     style={styles.fullButton}
