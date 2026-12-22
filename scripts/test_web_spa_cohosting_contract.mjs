@@ -8,7 +8,7 @@
  * 4. `/operator/review` redirects to `/review`.
  * 5. `/checkout/cancel`, `/checkout/success`, `/legal/privacy` remain handled by Next.js.
  * 6. `/api/nonexistent` returns 404 (never SPA HTML), and `/api/operator/drafts` enforces 401 without secret.
- * 7. `operatorSecret.web.ts` never references `localStorage`, `sessionStorage`, or `document.cookie` (WEB-04).
+ * 7. `operatorSecret.ts` never references `localStorage`, `sessionStorage`, or `document.cookie` (WEB-04).
  */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -46,14 +46,14 @@ async function waitReady(baseUrl, timeoutMs = 20000) {
 }
 
 async function main() {
-  // Static WEB-04 check on operatorSecret.web.ts
+  // Static WEB-04 check on operatorSecret.ts
   const opSecSrc = fs.readFileSync(
-    path.join(repoRoot, 'mobile', 'src', 'features', 'operator', 'lib', 'operatorSecret.web.ts'),
+    path.join(repoRoot, 'mobile', 'src', 'features', 'operator', 'lib', 'operatorSecret.ts'),
     'utf8'
   );
   const codeOnly = opSecSrc.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, '');
-  assert.ok(!/localStorage|sessionStorage|cookie/i.test(codeOnly), 'WEB-04: operatorSecret.web.ts must never use persistent browser storage');
-  console.log('PASS WEB-04 operatorSecret.web.ts uses session memory only');
+  assert.ok(!/localStorage|sessionStorage|cookie/i.test(codeOnly), 'WEB-04: operatorSecret.ts must never use persistent browser storage');
+  console.log('PASS WEB-04 operatorSecret.ts uses session memory only');
 
   const port = await freePort();
   const baseUrl = `http://127.0.0.1:${port}`;

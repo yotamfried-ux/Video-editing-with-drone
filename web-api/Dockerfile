@@ -3,8 +3,6 @@
 FROM node:22-slim AS app
 WORKDIR /src/mobile
 COPY mobile/package.json mobile/package-lock.json ./
-# npm ci runs scripts/postinstall.js.
-COPY mobile/scripts ./scripts
 RUN npm ci --no-audit --no-fund
 COPY mobile ./
 # Public client configuration: every visitor's browser receives these values.

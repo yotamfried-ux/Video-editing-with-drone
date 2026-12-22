@@ -131,16 +131,22 @@ def main() -> int:
             fail(f"one athlete row per athlete: {db.tables['athletes']}")
 
         db.tables["athlete_follows"] = [{"id": "f1", "user_id": "u1", "athlete_id": first["athlete_id"]}]
-        db.tables["push_tokens"] = [{"user_id": "u1", "token": "ExponentPushToken[x]"}]
-        sent: list[list[dict]] = []
-        if notify_athlete_followers(db, second["id"], second["athlete_id"], send=sent.append) != 1:
-            fail("the follower is told about the athlete's new reel")
-        if notify_athlete_followers(db, second["id"], second["athlete_id"], send=sent.append) != 0 or len(sent) != 1:
-            fail("a second delivery of the same reel does not notify again")
-        if sent[0][0]["to"] != "ExponentPushToken[x]" or sent[0][0]["data"]["token"] != second["token"]:
-            fail(f"the push opens the new reel: {sent[0]}")
-        if notify_athlete_followers(db, other["id"], other["athlete_id"], send=sent.append) != 0:
-            fail("followers of one athlete are not told about another athlete")
+        asked: list[str] = []
+
+        def send(reel_id: str) -> int:
+            asked.append(reel_id)
+            return 1
+
+        if notify_athlete_followers(db, second["id"], second["athlete_id"], send=send) != 1 or asked != [second["id"]]:
+            fail("the web API is asked to tell the athlete's followers about the new reel")
+        if notify_athlete_followers(db, other["id"], other["athlete_id"], send=send) != 0 or len(asked) != 1:
+            fail("an athlete whom nobody follows needs no message")
+
+        def broken(reel_id: str) -> int:
+            raise RuntimeError("mail provider is down")
+
+        if notify_athlete_followers(db, second["id"], second["athlete_id"], send=broken) != 0:
+            fail("a failed message never fails the delivery")
 
     if athlete_key_of([{"athlete_id": "ath_1"}, {"athlete_id": "ath_1"}]) != "ath_1":
         fail("a reel of one athlete carries that athlete's key")

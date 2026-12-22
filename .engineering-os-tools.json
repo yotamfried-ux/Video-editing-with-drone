@@ -1,11 +1,10 @@
 {
   "schema_version": 1,
-  "profile_seed": "mobile",
+  "profile_seed": "core",
   "tools": [
     "superpowers",
     "rtk",
     "graphify",
-    "maestro",
     "playwright-mcp",
     "chrome-devtools-mcp"
   ]

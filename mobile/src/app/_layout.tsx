@@ -15,14 +15,9 @@ import { paperTheme } from '@/shared/constants/paperTheme';
 import { sessionClient } from '@/shared/lib/session';
 import { useAuthStore } from '@/shared/hooks/useAuth';
 import { setCrashContext, installJsCrashReporter } from '@/shared/lib/crashReporter';
-import { initSplashScreen, hideSplashScreen } from '@/shared/lib/splash';
-import { applyPendingUpdate } from '@/shared/lib/updates';
-import { NotificationLinks, syncPushToken } from '@/shared/lib/notificationSetup';
 import { ConfirmDialogHost } from '@/shared/lib/alert';
 
-initSplashScreen();
 installJsCrashReporter();
-void applyPendingUpdate();
 
 function CrashContextSync() {
   const pathname = usePathname();
@@ -48,20 +43,14 @@ export default function RootLayout() {
   useEffect(() => {
     sessionClient.auth.getSession().then(({ data: { session } }) => {
       setSession(session);
-      if (session) syncPushToken(session.user.id).catch(() => {});
     });
     const {
       data: { subscription },
     } = sessionClient.auth.onAuthStateChange((_, session) => {
       setSession(session);
-      if (session) syncPushToken(session.user.id).catch(() => {});
     });
     return () => subscription.unsubscribe();
   }, []);
-
-  useEffect(() => {
-    if (fontsLoaded) hideSplashScreen();
-  }, [fontsLoaded]);
 
   if (!fontsLoaded) return null;
 
@@ -70,7 +59,6 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <PaperProvider theme={paperTheme}>
           <CrashContextSync />
-          <NotificationLinks />
           <ConfirmDialogHost />
           <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: paperTheme.colors.background } }} />
         </PaperProvider>

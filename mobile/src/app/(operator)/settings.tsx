@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Platform, View, TextInput, StyleSheet, ScrollView } from 'react-native';
+import { View, TextInput, StyleSheet, ScrollView } from 'react-native';
 import { showAlert } from '@/shared/lib/alert';
 import { API_BASE_URL } from '@/shared/lib/publicEnv';
 import { SafeArea } from '@/shared/components/SafeArea';
@@ -31,12 +31,10 @@ export default function OperatorSettingsScreen() {
   // Biometric already enforced by the (operator) layout via useOperatorUnlock.
   useEffect(() => {
     getOperatorSecret().then((s) => setSecretSet(!!s));
-    if (Platform.OS === 'web') {
-      isBrowserBiometricAvailable().then((avail) => {
-        setBioAvailable(avail);
-        setBioEnabled(isBrowserBiometricEnabled());
-      });
-    }
+    isBrowserBiometricAvailable().then((avail) => {
+      setBioAvailable(avail);
+      setBioEnabled(isBrowserBiometricEnabled());
+    });
   }, []);
 
   const save = async () => {
@@ -132,7 +130,7 @@ export default function OperatorSettingsScreen() {
             ) : null}
           </Card>
 
-          {Platform.OS === 'web' && bioAvailable ? (
+          {bioAvailable ? (
             <Card bordered style={{ gap: Spacing.md }}>
               <Text variant="title">Device Biometrics (Phone / Windows Hello)</Text>
               <Text variant="caption" color={Colors.textSecondary}>

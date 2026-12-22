@@ -1,5 +1,3 @@
-import { Platform, AppState } from 'react-native';
-import Constants from 'expo-constants';
 import { API_BASE_URL } from './publicEnv';
 
 export interface CrashContext {
@@ -11,8 +9,8 @@ export interface CrashContext {
 }
 
 const ENDPOINT = API_BASE_URL + '/api/crash';
-
 let _context: CrashContext = {};
+let _installed = false;
 
 export function setCrashContext(ctx: Partial<CrashContext>): void {
   _context = { ..._context, ...ctx };
@@ -22,16 +20,16 @@ export function logCrashAction(action: string): void {
   _context = { ..._context, lastAction: action };
 }
 
-function buildReport(error: unknown, isFatal: boolean) {
+function sendReport(error: unknown, isFatal: boolean): void {
+  if (typeof window === 'undefined' || typeof fetch !== 'function') return;
   const e = error as { message?: string; stack?: string };
-  const cfg = Constants.expoConfig as any;
-  return {
+  const payload = {
     type: isFatal ? 'js-fatal' : 'js-error',
     device: {
-      platform: Platform.OS,
-      osVersion: String(Platform.Version),
-      appVersion: cfg?.version ?? '?',
-      buildNumber: String(cfg?.android?.versionCode ?? cfg?.ios?.buildNumber ?? '?'),
+      platform: 'web',
+      osVersion: typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 120) : 'web',
+      appVersion: '1.0.0',
+      buildNumber: 'web',
     },
     user: { userId: _context.userId },
     screen: { screen: _context.screen },
@@ -40,30 +38,26 @@ function buildReport(error: unknown, isFatal: boolean) {
       message: e?.message ?? String(error),
       stack: e?.stack ?? '',
     },
-    appState: {
-      network: _context.network ?? 'unknown',
-      reactNativeAppState: AppState.currentState,
-      permissions: _context.permissions,
-    },
     timestamp: new Date().toISOString(),
   };
+  fetch(ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  }).catch(() => {});
+}
+
+export function reportJsError(error: unknown, isFatal = false): void {
+  sendReport(error, isFatal);
 }
 
 export function installJsCrashReporter(): void {
-  const errorUtils = (global as any).ErrorUtils;
-  if (!errorUtils?.setGlobalHandler) return;
-
-  const previous = errorUtils.getGlobalHandler?.();
-  errorUtils.setGlobalHandler((error: unknown, isFatal?: boolean) => {
-    try {
-      fetch(ENDPOINT, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(buildReport(error, isFatal ?? false)),
-      }).catch(() => {});
-    } catch {
-      // reporting must never make things worse
-    }
-    previous?.(error, isFatal);
+  if (_installed || typeof window === 'undefined') return;
+  _installed = true;
+  window.addEventListener('error', (ev) => {
+    sendReport(ev.error ?? ev.message, true);
+  });
+  window.addEventListener('unhandledrejection', (ev) => {
+    sendReport(ev.reason, false);
   });
 }

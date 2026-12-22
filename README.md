@@ -2,7 +2,7 @@
 
 # SportReel — personal sports reels from shared footage
 
-SportReel turns raw or edited sports footage into a personal, publishable social-media video for every athlete who performs at least one usable action in the footage. The system is an app-controlled production platform with a mobile operator surface, a Next.js API boundary, GitHub Actions orchestration, Python video processing, storage, database tracking, delivery approval, payments, and Discover.
+SportReel turns raw or edited sports footage into a personal, publishable social-media video for every athlete who performs at least one usable action in the footage. The system is an app-controlled web platform (no Android or iOS app) with an operator console, a Next.js API boundary, Cloud Run jobs, Python video processing, storage, database tracking, delivery approval, payments, and Discover.
 
 ## Product vision — source of truth
 
@@ -109,7 +109,7 @@ npm run build
 
 Configure `web-api/.env.example` values on the Cloud Run service or in a local `.env.local`. Operator routes require `OPERATOR_SECRET`; GitHub dispatch requires `GITHUB_DISPATCH_TOKEN` and `GITHUB_REPO`.
 
-### Mobile
+### Web app (`mobile/`)
 
 ```bash
 cd mobile
@@ -118,7 +118,7 @@ npm run type-check
 npm test
 ```
 
-Mobile PRs are guarded by `.github/workflows/mobile-check.yml`. The mobile app signs in with Firebase and reaches all data through the API.
+The web app is checked by `.github/workflows/mobile-check.yml` and `web-app-e2e.yml`. It signs in with Firebase and reaches all data through the API.
 
 ### Pipeline
 
@@ -131,7 +131,7 @@ Local pipeline runs are for development and diagnostics. Production-style operat
 
 ## Deployment and operations
 
-Use `DEPLOYMENT.md` for environment setup, Cloud Run, EAS, GitHub Actions, database migrations, storage automation, webhooks, and verification checklists.
+Use `DEPLOYMENT.md` for environment setup, Cloud Run, GitHub Actions, database migrations, storage automation, webhooks, and verification checklists.
 
 Important focused docs:
 

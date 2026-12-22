@@ -17,9 +17,9 @@ on:
         default: 'video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app'
         type: string
       browser_upload_origin:
-        description: 'Optional exact browser origin that requires R2 PUT + exposed ETag; leave empty for native Android only'
-        required: false
-        default: ''
+        description: 'Exact address of the web app; its browser uploads need R2 PUT and an exposed ETag'
+        required: true
+        default: 'https://video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app'
         type: string
 
 permissions:
@@ -50,7 +50,6 @@ jobs:
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || secrets.SECRET_KEY_ID }}
       R2_BUCKET: ${{ secrets.R2_BUCKET || 'sportreel' }}
       PRODUCTION_OPERATOR_SECRET: ${{ secrets.PRODUCTION_OPERATOR_SECRET || secrets.OPERATOR_SECRET }}
-      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       R2_BROWSER_UPLOAD_ORIGIN: ${{ inputs.browser_upload_origin }}
     steps:
@@ -77,15 +76,12 @@ jobs:
             R2_SECRET_ACCESS_KEY
             R2_BUCKET
             PRODUCTION_OPERATOR_SECRET
-            EXPO_TOKEN
+            CLOUDFLARE_API_TOKEN
           )
           missing=()
           for name in "${required[@]}"; do
             [[ -n "${!name:-}" ]] || missing+=("$name")
           done
-          if [[ -n "${R2_BROWSER_UPLOAD_ORIGIN}" && -z "${CLOUDFLARE_API_TOKEN}" ]]; then
-            missing+=(CLOUDFLARE_API_TOKEN)
-          fi
 
           export PREFLIGHT_ERRORS
           export PREFLIGHT_MISSING_NAMES
@@ -102,10 +98,8 @@ jobs:
           required = [
               'GCP_WIF_PROVIDER', 'GCP_DEPLOYER_SA',
               'R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID',
-              'R2_SECRET_ACCESS_KEY', 'R2_BUCKET', 'PRODUCTION_OPERATOR_SECRET', 'EXPO_TOKEN',
+              'R2_SECRET_ACCESS_KEY', 'R2_BUCKET', 'PRODUCTION_OPERATOR_SECRET', 'CLOUDFLARE_API_TOKEN',
           ]
-          if os.environ.get('R2_BROWSER_UPLOAD_ORIGIN'):
-              required.append('CLOUDFLARE_API_TOKEN')
           present = sorted(set(required) - set(missing))
           evidence = {
               'protocol': 'production_release_preflight_v1',
@@ -271,7 +265,7 @@ jobs:
           python-version: '3.11'
       - name: Install probe dependencies
         run: python -m pip install --disable-pip-version-check boto3 requests
-      - name: Verify narrow R2 CORS only when a browser origin is configured
+      - name: Verify that the browser can upload to R2 (narrow CORS)
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_BUCKET: ${{ secrets.R2_BUCKET || 'sportreel' }}
@@ -409,99 +403,5 @@ jobs:
         with:
           name: production-upload-smoke-${{ github.run_id }}
           path: ${{ runner.temp }}/production-upload-smoke.json
-          if-no-files-found: error
-          retention-days: 30
-
-  build-android-preview:
-    name: Build exact installable Android preview with native source reader
-    needs: production-api-smoke
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    environment: production
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: mobile/package-lock.json
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - name: Install mobile dependencies
-        working-directory: mobile
-        run: npm ci --legacy-peer-deps
-      - name: Verify native module is included before build
-        working-directory: mobile
-        run: |
-          set -euo pipefail
-          npx expo-modules-autolinking resolve --platform android > "$RUNNER_TEMP/expo-modules-android.json"
-          grep -q 'SportReelSourceReaderModule' "$RUNNER_TEMP/expo-modules-android.json"
-      - name: Setup EAS from Expo's official GitHub Action
-        uses: expo/expo-github-action@v8
-        with:
-          eas-version: 18.9.1
-          token: ${{ secrets.EXPO_TOKEN }}
-      - name: Verify pinned EAS CLI supports exact build-ID download
-        working-directory: mobile
-        run: |
-          set -euo pipefail
-          EAS_VERSION=$(eas --version | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)
-          [[ "$EAS_VERSION" == '18.9.1' ]] || {
-            echo "Expected EAS CLI 18.9.1, got ${EAS_VERSION:-unknown}." >&2
-            exit 1
-          }
-          eas build:download --help | grep -q -- '--build-id' || {
-            echo 'Pinned EAS CLI does not support build:download --build-id.' >&2
-            exit 1
-          }
-      - name: Build Android preview in EAS and capture build ID
-        id: eas-build
-        working-directory: mobile
-        run: |
-          set -euo pipefail
-          eas build --platform android --profile preview --non-interactive --wait --json \
-            > "$RUNNER_TEMP/eas-build.json"
-          BUILD_ID=$(python - <<'PY'
-          import json, os
-          from pathlib import Path
-          payload = json.loads(Path(os.environ['RUNNER_TEMP'], 'eas-build.json').read_text())
-          row = payload[0] if isinstance(payload, list) else payload
-          value = str(row.get('id') or '').strip()
-          if not value:
-              raise SystemExit('EAS JSON has no build ID')
-          print(value)
-          PY
-          )
-          echo "build_id=$BUILD_ID" >> "$GITHUB_OUTPUT"
-      - name: Refresh exact EAS build metadata
-        working-directory: mobile
-        run: eas build:view "${{ steps.eas-build.outputs.build_id }}" --json > "$RUNNER_TEMP/eas-build.json"
-      - name: Download exact EAS APK by build ID
-        working-directory: mobile
-        run: |
-          set -euo pipefail
-          find . -maxdepth 1 -type f -name '*.apk' -delete
-          eas build:download --build-id "${{ steps.eas-build.outputs.build_id }}" --non-interactive
-          APK=$(find . -maxdepth 1 -type f -name '*.apk' -print -quit)
-          test -n "$APK"
-          cp "$APK" "$RUNNER_TEMP/sportreel-upload-ready.apk"
-      - name: Verify build ID, commit, profile, runtime, channel, native identity, and APK hash
-        run: >-
-          python scripts/record_eas_build_evidence.py
-          --build-json "$RUNNER_TEMP/eas-build.json"
-          --apk "$RUNNER_TEMP/sportreel-upload-ready.apk"
-          --evidence "$RUNNER_TEMP/eas-build-evidence.json"
-      - name: Publish exact APK and EAS evidence
-        uses: actions/upload-artifact@v4
-        with:
-          name: sportreel-upload-ready-${{ github.sha }}
-          path: |
-            ${{ runner.temp }}/sportreel-upload-ready.apk
-            ${{ runner.temp }}/eas-build-evidence.json
-            ${{ runner.temp }}/expo-modules-android.json
           if-no-files-found: error
           retention-days: 30

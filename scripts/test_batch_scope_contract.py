@@ -503,7 +503,7 @@ def main() -> int:
     if "assertUploadBatchReady(batchId)" in reset_route:
         raise SystemExit("reset must use the migration-compatible atomic rerun gate, not ready-only assertion")
     require("pipeline workflow", workflow, ["batch_id:", "RAW_BATCH_ID", "github.event.client_payload.batch_id || inputs.batch_id || ''"])
-    require("mobile batch state", mobile, ["activeBatchId", "lastBatchId", "batch_id: activeBatchId"])
+    require("mobile batch state", mobile, ["activeBatchId", "lastBatchId", "batch_id: item.batch_id"])
     require("simple operator run/reset", mobile, ["/api/operator/pipeline/start-raw", "/api/operator/pipeline/reset-raw", "Standard reset", "Full clean"])
     shared = read("web-api/src/lib/pipeline-dispatch-core.ts")
     require("simple server run", read("web-api/src/app/api/operator/pipeline/start-raw/route.ts"), ["requireOperator", "dispatchOperatorPipelineRun('process')"])

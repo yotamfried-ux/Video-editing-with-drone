@@ -334,6 +334,22 @@ def cmd_api_security(args) -> int:
     return 1 if errors else 0
 
 
+def cmd_clean(args) -> int:
+    """Run the operator's cleaning action through the live API, as the Pipeline screen does."""
+    secret = env("OPERATOR_SECRET")
+    body: dict[str, Any] = {"confirmation": "DELETE_OLD_VIDEOS"}
+    for _ in range(200):
+        status, run, _ctype = http("POST", "/api/operator/storage/clean", secret, body)
+        if status != 200 or not isinstance(run, dict):
+            print(f"clean failed: HTTP {status}", file=sys.stderr)
+            return 1
+        if run.get("status") != "running":
+            break
+        body = {"run_id": run["run_id"]}
+    print(json.dumps({k: run.get(k) for k in ("status", "totals", "failures", "after", "active_state_after", "message")}, indent=2))
+    return 0 if run.get("status") == "succeeded" else 1
+
+
 def cmd_teardown(args) -> int:
     """Remove ONLY this harness's own tagged test objects (keys containing 'e2e_clean_').
 
@@ -359,6 +375,7 @@ def main() -> int:
     s = sub.add_parser("assert-populated"); s.add_argument("--manifest", required=True); s.add_argument("--baseline", required=True); s.set_defaults(fn=cmd_assert_populated)
     s = sub.add_parser("assert-clean"); s.add_argument("--manifest", required=True); s.add_argument("--baseline", required=True); s.add_argument("--out", required=True); s.set_defaults(fn=cmd_assert_clean)
     s = sub.add_parser("isolation"); s.add_argument("--manifest", required=True); s.add_argument("--out", required=True); s.set_defaults(fn=cmd_isolation)
+    s = sub.add_parser("clean"); s.set_defaults(fn=cmd_clean)
     s = sub.add_parser("teardown"); s.set_defaults(fn=cmd_teardown)
     s = sub.add_parser("api-security"); s.set_defaults(fn=cmd_api_security)
     args = p.parse_args()

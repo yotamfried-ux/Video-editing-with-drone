@@ -76,7 +76,7 @@ def main() -> int:
         "mobile multi-file upload UX",
         pipeline_screen,
         [
-            "allowsMultipleSelection: true",
+            "multiple = true",
             "UploadFileState",
             "uploadItems",
             "clientUploadId",
@@ -98,7 +98,7 @@ def main() -> int:
         "mobile must not select only one asset or reuse an anonymous upload session",
         pipeline_screen,
         [
-            "allowsMultipleSelection: false",
+            "multiple = false",
             "const asset = result.assets[0]",
             "setUploadProgress",
             "uploadProgress !== null",

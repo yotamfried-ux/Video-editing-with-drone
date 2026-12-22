@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { dbClient } from '@/lib/database';
+import { sendSupportReplyEmail } from '@/lib/email';
 import { requireOperator } from '@/lib/operator-auth';
 import { enforceRateLimit } from '@/lib/ratelimit';
 
@@ -8,7 +9,7 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   // Operator-only: replying to a support ticket impersonates SportReel support
-  // and pushes a notification to the athlete. Without this guard anyone could
+  // and e-mails the customer. Without this guard anyone could
   // forge replies (phishing). Mirrors the gate on /api/pricing. Authorize before
   // rate limiting so a rejected caller causes no backend write.
   if (!requireOperator(req)) {
@@ -38,24 +39,19 @@ export async function PATCH(
 
   if (!ticket) return NextResponse.json({ error: 'Ticket not found' }, { status: 404 });
 
-  // Push notification to every device the athlete registered (see /api/push-token).
-  const { data: devices } = ticket.user_id
-    ? await dbClient.from('push_tokens').select('token').eq('user_id', ticket.user_id)
-    : { data: [] };
-  const messages = (devices ?? []).map((device) => ({
-    to: device.token as string,
-    title: 'Support reply from SportReel',
-    body: 'We replied to your support request. Tap to view.',
-    data: { screen: 'support' },
-  }));
-
-  if (messages.length > 0) {
-    await fetch('https://exp.host/--/api/v2/push/send', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(messages),
-    }).catch(() => {}); // non-critical
+  // The reply is saved either way; the answer says whether the customer was also told by e-mail.
+  let emailed = false;
+  if (ticket.user_id) {
+    const { data: user } = await dbClient.from('app_users').select('email').eq('id', ticket.user_id).maybeSingle();
+    if (user?.email) {
+      try {
+        await sendSupportReplyEmail(String(user.email), reply);
+        emailed = true;
+      } catch (error) {
+        console.error('Support reply e-mail failed:', error instanceof Error ? error.message : 'unknown error');
+      }
+    }
   }
 
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, emailed });
 }

@@ -1,18 +1,16 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
   TotpMultiFactorGenerator,
+  browserLocalPersistence,
   connectAuthEmulator,
   createUserWithEmailAndPassword,
   getAuth,
   getMultiFactorResolver,
-  // @ts-expect-error getReactNativePersistence exists at runtime in the RN bundle but is missing from the web typings
-  getReactNativePersistence,
-  initializeAuth,
   multiFactor,
   onAuthStateChanged,
   sendEmailVerification,
   sendPasswordResetEmail,
+  setPersistence,
   signInWithEmailAndPassword,
   signOut,
   type Auth,
@@ -43,19 +41,12 @@ function getTenantId(): string {
 }
 
 const app: FirebaseApp = getApps().length > 0 ? getApp() : initializeApp(getFirebaseConfig());
-
-let authInstance: Auth;
-try {
-  authInstance = initializeAuth(app, {
-    persistence: getReactNativePersistence(AsyncStorage),
-  });
-} catch {
-  authInstance = getAuth(app);
-}
+const authInstance: Auth = getAuth(app);
 authInstance.tenantId = getTenantId();
 // Local end-to-end runs only: production builds never set this variable.
 const emulatorUrl = process.env.EXPO_PUBLIC_FIREBASE_AUTH_EMULATOR_URL?.trim();
 if (emulatorUrl) connectAuthEmulator(authInstance, emulatorUrl, { disableWarnings: true });
+void setPersistence(authInstance, browserLocalPersistence).catch(() => undefined);
 
 export const firebaseAuth: Auth = authInstance;
 export { onAuthStateChanged, type FirebaseUser, type MultiFactorResolver, type TotpSecret };

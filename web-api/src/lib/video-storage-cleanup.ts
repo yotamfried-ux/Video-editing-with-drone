@@ -7,8 +7,7 @@
  * Scope is fixed here on the server; callers can never choose a bucket or key.
  *  - R2: video-extension objects under the pipeline prefixes only.
  *  - R2: incomplete multipart uploads (aborted via the S3 API).
- *  - object storage `reels` bucket: video-extension objects (Storage API,
- *    never SQL on storage.objects).
+ *  - R2 `reels/`: the published clips, paid ones included.
  *  - DB: active references are neutralized by one atomic RPC; history is kept.
  * Never touched: users/auth/profiles, athlete photos, non-video R2 objects,
  * metadata/, original source videos under raw/ and processed/ (permanent, reported not deleted),

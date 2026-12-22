@@ -43,6 +43,8 @@ const PROJECT = 'demo-sportreel';
 const TENANT = 'sportreel-test-tenant';
 
 const stripeSessions: Record<string, Row> = {};
+const emails: Row[] = [];
+let mailDown = false;
 /** Identity Platform accounts, by uid. */
 const ACCOUNTS = new Set(['uid-buyer', 'uid-other', 'uid-unverified', 'uid-phone']);
 
@@ -101,6 +103,11 @@ const server = http.createServer(async (req, res) => {
     const found = stripeSessions[url.pathname.split('/').pop()!];
     return found ? send(200, found) : send(404, { error: { type: 'invalid_request_error', message: 'No such session' } });
   }
+  if (req.method === 'POST' && url.pathname === '/emails') {
+    if (mailDown) return send(500, { name: 'application_error', message: 'provider down', statusCode: 500 });
+    emails.push(JSON.parse(raw));
+    return send(200, { id: `mail-${emails.length}` });
+  }
   if (url.pathname.endsWith(`/tenants/${TENANT}/accounts:lookup`)) {
     const uid = (JSON.parse(raw || '{}').localId ?? [])[0];
     return send(200, ACCOUNTS.has(uid)
@@ -118,6 +125,8 @@ let session: typeof import('../src/app/api/checkout/session/route');
 let sessions: typeof import('../src/app/api/sessions/route');
 let analytics: typeof import('../src/app/api/analytics/route');
 let pricing: typeof import('../src/app/api/pricing/route');
+let notify: typeof import('../src/app/api/operator/reels/notify-followers/route');
+let support: typeof import('../src/app/api/support/[id]/route');
 let webhook: typeof import('../src/app/api/payments/webhook/route');
 
 before(async () => {
@@ -129,6 +138,8 @@ before(async () => {
     FIREBASE_PROJECT_ID: PROJECT,
     FIREBASE_TENANT_ID_SPORTREEL: TENANT,
     OPERATOR_SECRET: 'adversarial-operator-secret',
+    RESEND_API_KEY: 're_test_placeholder',
+    RESEND_BASE_URL: `http://127.0.0.1:${port}`,
     R2_ACCOUNT_ID: 'testaccount',
     R2_BUCKET: 'sportreel-test',
     R2_ACCESS_KEY_ID: 'test-access-key',
@@ -148,6 +159,8 @@ before(async () => {
   sessions = await import('../src/app/api/sessions/route');
   analytics = await import('../src/app/api/analytics/route');
   pricing = await import('../src/app/api/pricing/route');
+  notify = await import('../src/app/api/operator/reels/notify-followers/route');
+  support = await import('../src/app/api/support/[id]/route');
   webhook = await import('../src/app/api/payments/webhook/route');
 });
 after(async () => {
@@ -319,6 +332,46 @@ test('follow: only the buyer, only after paying, and only once', async () => {
   assert.equal((await rows('SELECT user_id FROM public.athlete_follows'))[0].user_id, BUYER);
   const owned = await (await ownership.GET(get(`/api/reels/${TOKEN}/ownership`, BUYER_JWT), params(TOKEN))).json();
   assert.equal(owned.following, true);
+});
+
+test('follow: a new clip is e-mailed once, and a failed message is tried again', async () => {
+  await reset();
+  await pay();
+  await follow.POST(post(`/api/reels/${TOKEN}/follow`, BUYER_JWT), params(TOKEN));
+  const NEW_REEL = '00000000-0000-4000-8000-0000000000e9';
+  await pool.query(`INSERT INTO public.reels (id, token, status, expires_at, athlete_id, sport, recording_date, storage_path)
+    VALUES ($1, 'reeltoken-0009', 'published', now() + interval '1 day', $2, 'surfing', '2026-11-15', 'x_preview.mp4')`, [NEW_REEL, ATHLETE]);
+  const call = async (secret: string, reelId: string) => {
+    const req = new NextRequest('http://localhost/api/operator/reels/notify-followers', {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-operator-secret': secret }, body: JSON.stringify({ reel_id: reelId }) });
+    const res = await notify.POST(req);
+    return { status: res.status, body: await res.json() };
+  };
+  emails.length = 0;
+  assert.equal((await call('wrong', NEW_REEL)).status, 401);
+  assert.equal((await call('adversarial-operator-secret', 'not-an-id')).status, 400);
+  mailDown = true;
+  assert.deepEqual((await call('adversarial-operator-secret', NEW_REEL)).body, { ok: true, notified: 0 });
+  mailDown = false;
+  assert.deepEqual((await call('adversarial-operator-secret', NEW_REEL)).body, { ok: true, notified: 1 });
+  assert.deepEqual((await call('adversarial-operator-secret', NEW_REEL)).body, { ok: true, notified: 0 });
+  assert.equal(emails.length, 1);
+  assert.equal(emails[0].to, 'uid-buyer@example.com');
+  assert.match(String(emails[0].html), /reel\/reeltoken-0009/);
+  assert.match(String(emails[0].html), new RegExp(`reel/${TOKEN}`), 'says where to switch the messages off');
+});
+
+test('support: the reply is saved and e-mailed with its text escaped', async () => {
+  await reset();
+  emails.length = 0;
+  const ticket = (await pool.query(`INSERT INTO public.support_tickets (user_id, message, status) VALUES ($1, 'help', 'open') RETURNING id`, [BUYER])).rows[0].id;
+  const res = await support.PATCH(new NextRequest(`http://localhost/api/support/${ticket}`, {
+    method: 'PATCH', headers: { 'content-type': 'application/json', 'x-operator-secret': 'adversarial-operator-secret' },
+    body: JSON.stringify({ reply: 'Try <b>again</b>' }) }), { params: Promise.resolve({ id: String(ticket) }) });
+  assert.deepEqual(await res.json(), { ok: true, emailed: true });
+  assert.equal(emails[0].to, 'uid-buyer@example.com');
+  assert.match(String(emails[0].html), /Try &lt;b&gt;again&lt;\/b&gt;/);
+  assert.equal((await rows('SELECT status FROM public.support_tickets WHERE id = $1', [ticket]))[0].status, 'replied');
 });
 
 test('identity: unverified email, another tenant, phone sign-in and a deleted account are all refused', async () => {

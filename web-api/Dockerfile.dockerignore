@@ -6,7 +6,4 @@
 **/.env*
 **/tsconfig.tsbuildinfo
 mobile/dist
-mobile/android
-mobile/ios
 mobile/.expo
-mobile/.maestro

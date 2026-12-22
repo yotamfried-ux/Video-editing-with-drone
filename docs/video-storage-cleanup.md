@@ -23,12 +23,12 @@ Auth: `x-operator-secret` via `requireOperator` (same as every operator route). 
 name a bucket, prefix or key; scope is fixed server-side.
 
 ## Scope
-Deleted (through `deleteR2Object`, S3 `AbortMultipartUpload`, database Storage API — never SQL on `storage.objects`):
-* R2 video-extension objects under `raw/ processed/ review/ approved/ pending_payment/ pending_uploads/ previews/`
+Deleted (through `deleteR2Object`, S3 `AbortMultipartUpload`):
+* R2 video-extension objects under `review/ approved/ pending_payment/ pending_uploads/ previews/`
 * incomplete R2 multipart uploads
-* database Storage `reels` bucket video files
+* published clips under R2 `reels/`, paid ones included (the screen warns when there are any)
 
-Kept: users/auth/profiles, `athlete_photos`, non-video R2 objects, `metadata/`, videos under unknown
+Kept: original videos under `raw/` and `processed/` (permanent), users/auth/profiles, `athlete_photos`, non-video R2 objects, `metadata/`, videos under unknown
 prefixes (reported as `r2_unscoped_video_objects`, never deleted), secrets/config, payments/purchases,
 `drafts`, `pipeline_runs`, `delivery_runs`, dedup audit rows.
 

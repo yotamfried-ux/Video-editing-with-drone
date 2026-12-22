@@ -172,95 +172,10 @@ def test_api_requires_durable_completion_and_cleanup() -> None:
     require(status, ["completed_parts", "local_cleanup_reclaimed_bytes", "local_cleanup_source_preserved"], "status endpoint")
 
 
-def test_phone_cleanup_never_targets_sd_source() -> None:
-    cleanup = read("mobile/src/features/operator/lib/uploadLocalCleanup.ts")
-    require(
-        cleanup,
-        [
-            "SPORTREEL_UPLOAD_CACHE_PREFIX",
-            "isSportReelOwnedUploadTempUri",
-            "!uri.startsWith('file://')",
-            "Refusing to delete non-SportReel upload artifact",
-            "Refusing to delete the selected SD / USB source",
-            "FileSystem.deleteAsync(uri, { idempotent: true })",
-            "Temporary upload artifact still exists after deletion",
-            "await assertSourcePreserved(input.sourceUri, input.expectedSourceSize)",
-            "sweepStaleSportReelUploadArtifacts",
-            "activeTemporaryUris",
-        ],
-        "mobile cleanup helper",
-    )
-    forbid(
-        cleanup,
-        [
-            "deleteAsync(input.sourceUri",
-            "deleteAsync(sourceUri",
-            "moveAsync({ from: input.sourceUri",
-            "copyAsync({ from: input.sourceUri",
-        ],
-        "SD source safety",
-    )
-
-
-def test_android_reader_is_bounded_and_seekable() -> None:
-    config = read("mobile/modules/sportreel-source-reader/expo-module.config.json")
-    kotlin = read("mobile/modules/sportreel-source-reader/android/src/main/java/expo/modules/sportreelsourcereader/SportReelSourceReaderModule.kt")
-    typescript = read("mobile/modules/sportreel-source-reader/src/SportReelSourceReaderModule.ts")
-    workflow = read(".github/workflows/large-upload-foundation-check.yml")
-
-    require(
-        config,
-        [
-            '"platforms": ["android"]',
-            "expo.modules.sportreelsourcereader.SportReelSourceReaderModule",
-        ],
-        "source reader module config",
-    )
-    require(
-        kotlin,
-        [
-            "MAX_RANGE_BYTES = 64 * 1024 * 1024",
-            "ContentResolver.SCHEME_CONTENT",
-            'openFileDescriptor(uri, "r")',
-            "Os.lseek",
-            "channel.position(offset)",
-            "ByteArray(length)",
-            "ParcelFileDescriptor.AutoCloseInputStream(descriptor).use",
-            "source_not_seekable",
-            "source_changed_or_truncated",
-        ],
-        "bounded Android source reader",
-    )
-    forbid(
-        kotlin,
-        [
-            "Base64",
-            "copyTo(",
-            "readBytes()",
-            "FileOutputStream",
-        ],
-        "bounded Android source reader",
-    )
-    require(
-        typescript,
-        [
-            "requireOptionalNativeModule",
-            "Promise<Uint8Array>",
-            "getSportReelSourceReader",
-            "matching EAS build",
-            "inspectSource",
-            "readRange",
-        ],
-        "source reader TypeScript bridge",
-    )
-    require(
-        workflow,
-        [
-            "expo-modules-autolinking resolve --platform android",
-            "SportReelSourceReaderModule",
-        ],
-        "source reader CI wiring",
-    )
+def test_browser_reads_large_files_in_bounded_pieces() -> None:
+    reader = read("mobile/src/features/operator/lib/browserSourceReader.ts")
+    require(reader, ["MAX_BROWSER_RANGE_BYTES", "file.slice(offset, offset + length)", "Re-select the same video file"], "browser file reader")
+    forbid(reader, ["readAsDataURL", "btoa(", "await file.arrayBuffer()", "await file.text()"], "browser file reader")
 
 
 def test_plan_uses_verified_primary_sources() -> None:
@@ -288,8 +203,7 @@ def main() -> None:
         test_durable_multipart_schema,
         test_r2_multipart_protocol,
         test_api_requires_durable_completion_and_cleanup,
-        test_phone_cleanup_never_targets_sd_source,
-        test_android_reader_is_bounded_and_seekable,
+        test_browser_reads_large_files_in_bounded_pieces,
         test_plan_uses_verified_primary_sources,
     ]
     for test in tests:

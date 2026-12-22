@@ -50,9 +50,7 @@ mobile/.env.local
 mobile/node_modules/
 mobile/.expo/
 mobile/dist/
-mobile/android/
-mobile/ios/
-mobile/google-service-account.json
+mobile/.e2e-dist/
 
 # Web API
 web-api/.env.local

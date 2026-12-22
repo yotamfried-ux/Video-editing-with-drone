@@ -3,10 +3,8 @@ import {
   View,
   StyleSheet,
   KeyboardAvoidingView,
-  Platform,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { hapticSuccess } from '@/shared/lib/haptics';
 import { showAlert } from '@/shared/lib/alert';
 import { SafeArea } from '@/shared/components/SafeArea';
 import { Text } from '@/shared/components/Text';
@@ -38,7 +36,6 @@ export default function NewSupportTicketScreen() {
       return;
     }
     setSending(false);
-    await hapticSuccess();
     showAlert('Sent!', "We received your message and will reply soon.", [
       { text: 'OK', onPress: () => router.back() },
     ]);
@@ -47,7 +44,7 @@ export default function NewSupportTicketScreen() {
   return (
     <SafeArea width="form">
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior="height"
         style={styles.container}
       >
         <Text variant="display">Contact Support</Text>

@@ -45,7 +45,6 @@ def main() -> int:
     smoke = read("scripts/test_production_upload_api_smoke.py")
     r2 = read("scripts/test_real_r2_multipart_upload.py")
     cors = read("scripts/verify_r2_cors.py")
-    eas = read("scripts/record_eas_build_evidence.py")
     status_route = read("web-api/src/app/api/operator/upload/multipart/status/route.ts")
     app = read("mobile/app.json")
     failure_audit = read("docs/audit/production-release-preflight-failure-20260726.md")
@@ -63,8 +62,6 @@ def main() -> int:
             "migrate-and-verify:",
             "real-r2-probe:",
             "production-api-smoke:",
-            "build-android-preview:",
-            "needs: production-api-smoke",
             "uses: ./.github/actions/gcp-database",
             "id-token: write",
             "if-no-files-found: error",
@@ -80,7 +77,6 @@ def main() -> int:
             "migrate-and-verify:",
             "real-r2-probe:",
             "production-api-smoke:",
-            "build-android-preview:",
         ],
         "release job order",
     )
@@ -162,45 +158,6 @@ def main() -> int:
             "GAP-023 remains open",
         ],
         "failed production preflight audit",
-    )
-
-    build_android = workflow.split("  build-android-preview:", 1)[1]
-    require(build_android, ["node-version: '22'"], "EAS Node runtime")
-    forbid(build_android, ["node-version: '20'"], "obsolete EAS Node runtime")
-
-    require(
-        workflow,
-        [
-            "eas-version: 18.9.1",
-            "Verify pinned EAS CLI supports exact build-ID download",
-            '[[ "$EAS_VERSION" == \'18.9.1\' ]]',
-            "Expected EAS CLI 18.9.1",
-            "eas build:download --help | grep -q -- '--build-id'",
-            "Pinned EAS CLI does not support build:download --build-id.",
-            'eas build:download --build-id "${{ steps.eas-build.outputs.build_id }}" --non-interactive',
-            "find . -maxdepth 1 -type f -name '*.apk' -delete",
-            "find . -maxdepth 1 -type f -name '*.apk' -print -quit",
-        ],
-        "supported EAS build-ID download pairing",
-    )
-    forbid(
-        workflow,
-        [
-            "eas-version: 18.8.1",
-            "eas build:download --id ",
-            'cd "$RUNNER_TEMP/eas-download"',
-        ],
-        "unsupported EAS build download pairing",
-    )
-    require_order(
-        workflow,
-        [
-            "Setup EAS from Expo's official GitHub Action",
-            "Verify pinned EAS CLI supports exact build-ID download",
-            "Build Android preview in EAS and capture build ID",
-            "Download exact EAS APK by build ID",
-        ],
-        "EAS compatibility preflight order",
     )
 
     forbid(
@@ -381,30 +338,12 @@ def main() -> int:
     require(
         cors,
         [
-            "native_android_upload_client",
+            'required("R2_BROWSER_UPLOAD_ORIGIN")',
             'required("CLOUDFLARE_API_TOKEN")',
             "wildcard origin",
             "exact origin with PUT and exposed ETag",
         ],
         "R2 CORS verifier",
-    )
-    require(
-        eas,
-        [
-            "EAS build is not finished successfully",
-            "EAS build platform is not ANDROID",
-            "EAS build profile is not preview",
-            "EAS build commit mismatch",
-            "EAS build channel mismatch",
-            '("updateChannel", "name")',
-            '("runtime", "version")',
-            "artifact_url_redacted",
-            "artifact_url_query_recorded",
-            "artifact_sha256",
-            '"installed_on_device": False',
-            '"SportReelSourceReader"',
-        ],
-        "EAS evidence verifier",
     )
     forbid(
         app,

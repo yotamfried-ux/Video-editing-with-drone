@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { View, StyleSheet, ScrollView, Platform, Pressable, AppState } from 'react-native';
+import { View, StyleSheet, ScrollView, AppState, useWindowDimensions } from 'react-native';
 import { showAlert } from '@/shared/lib/alert';
-import * as ImagePicker from 'expo-image-picker';
-import * as FileSystem from 'expo-file-system';
+import {
+  getRegisteredBrowserFile,
+  registerBrowserSourceFile,
+} from '@/features/operator/lib/browserSourceReader';
 import { useRouter } from 'expo-router';
 import { SafeArea } from '@/shared/components/SafeArea';
 import { Text } from '@/shared/components/Text';
@@ -17,21 +19,9 @@ import { DeliveryStatusCard } from '@/features/operator/components/DeliveryStatu
 import { CleanVideoStorageCard } from '@/features/operator/components/CleanVideoStorageCard';
 import { usePipelineStatus } from '@/features/operator/hooks/usePipelineStatus';
 import { operatorFetch } from '@/features/operator/lib/operatorApi';
-import {
-  sweepAbandonedUploadCache,
-  uploadLargeExternalSource,
-} from '@/features/operator/lib/multipartUploadClient';
-import { isRetryableUploadError, runQueue, withRetry } from '@/features/operator/lib/uploadQueue';
+import { uploadLargeFile } from '@/features/operator/lib/multipartUploadClient';
+import { hasIncompleteUploads, isRetryableUploadError, runQueue, withRetry } from '@/features/operator/lib/uploadQueue';
 import { reserveUploadBatch } from '@/features/operator/lib/uploadBatch';
-import {
-  hasIncompleteUploads,
-  mapBackgroundJobToItemPatch,
-} from '@/features/operator/lib/backgroundUploadClient';
-import {
-  getBackgroundUploadClient,
-  isBackgroundUploadAvailable,
-} from '@/features/operator/lib/backgroundUploadRuntime';
-import type { BackgroundUploadJob } from '../../../modules/sportreel-source-reader';
 import type {
   OperatorUploadInitResponse,
   PipelineDispatchResponse,
@@ -41,11 +31,11 @@ import type {
   ReprocessRow,
   UploadVerifyResponse,
 } from '@/features/operator/types/contracts';
-import { Colors, Spacing } from '@/shared/constants/theme';
+import { Colors, Spacing, WIDE_BREAKPOINT } from '@/shared/constants/theme';
 
 const STAGES = ['idle', 'downloading', 'analyzing', 'editing', 'qa', 'uploading', 'done'];
 const UPLOAD_CONCURRENCY_LIMIT = 3;
-const EXTERNAL_STORAGE_UPLOAD_CONCURRENCY_LIMIT = 1;
+const LARGE_UPLOAD_CONCURRENCY_LIMIT = 1;
 const MAX_UPLOAD_ATTEMPTS = 3;
 const UPLOAD_RETRY_BACKOFF_MS = [2000, 5000];
 const VIDEO_FILE_EXTENSIONS = new Set([
@@ -89,12 +79,10 @@ type UploadFileState = {
   error?: string | null;
   uploadMode?: UploadMode;
   attempt?: number;
-  /** Durable native job that owns this transfer; present when WorkManager executes the upload. */
-  backgroundLocalId?: string;
 };
 
 const GALLERY_UPLOAD_QUEUE_KEY = 'sportreel:gallery-upload-queue:v1';
-const RESTARTED_UPLOAD_ERROR = 'Upload interrupted by app restart. Retry when the connection is stable.';
+const RESTARTED_UPLOAD_ERROR = 'The page was closed during the upload. Select the same video again to continue.';
 let galleryUploadPersistenceChain: Promise<void> = Promise.resolve();
 
 function isRestorableGalleryUpload(value: unknown): value is UploadFileState {
@@ -164,14 +152,6 @@ async function restoreGalleryUploadQueue(): Promise<UploadFileState[]> {
   }
 }
 
-type ExternalVideoCandidate = {
-  id: string;
-  uri: string;
-  filename: string;
-  mimeType: string;
-  selected: boolean;
-};
-
 const STATUS_LABEL: Record<string, string> = {
   pending: 'Waiting for next run',
   queued: 'Re-editing now',
@@ -218,12 +198,58 @@ function latestRunLabel(run: PipelineRun): string {
   return `${RUN_STATUS_LABEL[run.status] ?? run.status} · ${run.id.slice(0, 8)}`;
 }
 
-function selectedAssetFilename(asset: ImagePicker.ImagePickerAsset, index: number): string {
-  return asset.fileName ?? `footage_${Date.now()}_${index + 1}.mp4`;
+const MULTIPART_BROWSER_THRESHOLD_BYTES = 32 * 1024 * 1024;
+
+function pickBrowserVideoFiles(): Promise<File[]> {
+  return new Promise((resolve) => {
+    if (typeof document === 'undefined') {
+      resolve([]);
+      return;
+    }
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.multiple = true;
+    input.accept = 'video/*,.mp4,.mov,.mkv,.m4v';
+    input.style.display = 'none';
+    document.body.appendChild(input);
+    const cleanup = () => {
+      try {
+        document.body.removeChild(input);
+      } catch {}
+    };
+    input.onchange = () => {
+      const picked = input.files ? Array.from(input.files) : [];
+      cleanup();
+      resolve(picked);
+    };
+    input.oncancel = () => {
+      cleanup();
+      resolve([]);
+    };
+    input.click();
+  });
 }
 
-function selectedAssetMimeType(asset: ImagePicker.ImagePickerAsset): string {
-  return asset.mimeType ?? 'video/mp4';
+function browserPutWithProgress(
+  uploadUrl: string,
+  file: File,
+  mimeType: string,
+  onProgress: (pct: number) => void
+): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', uploadUrl, true);
+    xhr.setRequestHeader('Content-Type', mimeType);
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable && ev.total > 0) {
+        onProgress(Math.round((ev.loaded / ev.total) * 100));
+      }
+    };
+    xhr.onload = () => resolve(xhr.status);
+    xhr.onerror = () => reject(new Error('Network error during browser video upload'));
+    xhr.onabort = () => reject(new Error('Browser video upload aborted'));
+    xhr.send(file);
+  });
 }
 
 function filenameFromDocumentUri(uri: string, index: number): string {
@@ -232,7 +258,7 @@ function filenameFromDocumentUri(uri: string, index: number): string {
     const candidate = decoded.split('/').filter(Boolean).pop();
     if (candidate && candidate.includes('.')) return candidate;
   } catch {
-    // Fall through to a deterministic fallback when Android returns a malformed URI.
+    // Fall through to a deterministic fallback for an address without a usable file name.
   }
   return `external_footage_${Date.now()}_${index + 1}.mp4`;
 }
@@ -271,6 +297,7 @@ function mimeTypeForFilename(filename: string): string {
 
 export default function PipelineScreen() {
   const router = useRouter();
+  const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
   const {
     status,
     latestRun,
@@ -299,8 +326,6 @@ export default function PipelineScreen() {
   const [requests, setRequests] = useState<ReprocessRow[]>([]);
   const [triggering, setTriggering] = useState(false);
   const [resetting, setResetting] = useState(false);
-  const [selectingExternalStorage, setSelectingExternalStorage] = useState(false);
-  const [externalCandidates, setExternalCandidates] = useState<ExternalVideoCandidate[]>([]);
   const [uploadItems, setUploadItems] = useState<UploadFileState[]>([]);
   const [lastRunId, setLastRunId] = useState<string | null>(null);
   const [runsRefreshKey, setRunsRefreshKey] = useState(0);
@@ -351,56 +376,6 @@ export default function PipelineScreen() {
     };
   }, []);
 
-  const applyBackgroundJobs = useCallback((jobs: BackgroundUploadJob[]) => {
-    if (!jobs.length) return;
-    setUploadItems((items) => {
-      const known = new Map(items.filter((item) => item.backgroundLocalId).map((item) => [item.backgroundLocalId as string, item]));
-      const merged = items.map((item) => {
-        const job = item.backgroundLocalId ? jobs.find((candidate) => candidate.localId === item.backgroundLocalId) : undefined;
-        return job ? { ...item, ...mapBackgroundJobToItemPatch(job) } : item;
-      });
-      const restored: UploadFileState[] = jobs
-        .filter((job) => !known.has(job.localId) && !items.some((item) => item.uri === job.sourceUri && !item.backgroundLocalId && item.batch_id === job.batchId))
-        .map((job) => ({
-          id: job.localId,
-          uri: job.sourceUri,
-          filename: job.filename,
-          mimeType: 'video/mp4',
-          sourceSizeBytes: job.sourceSizeBytes,
-          uploadMode: 'multipart' as const,
-          backgroundLocalId: job.localId,
-          ...mapBackgroundJobToItemPatch(job),
-        }));
-      // A selection that was just enqueued is still a plain item until its job id is known.
-      const bound = merged.map((item) => {
-        if (item.backgroundLocalId) return item;
-        const job = jobs.find((candidate) => candidate.sourceUri === item.uri && candidate.batchId === item.batch_id);
-        return job ? { ...item, backgroundLocalId: job.localId, ...mapBackgroundJobToItemPatch(job) } : item;
-      });
-      return [...bound, ...restored.filter((r) => !bound.some((item) => item.backgroundLocalId === r.backgroundLocalId))];
-    });
-    const unfinished = jobs.find((job) => job.status !== 'verified') ?? jobs[0];
-    if (unfinished) setActiveBatchId((current) => current ?? unfinished.batchId);
-  }, []);
-
-  const reconcileBackgroundUploads = useCallback(async () => {
-    if (!isBackgroundUploadAvailable()) return;
-    try {
-      applyBackgroundJobs(await getBackgroundUploadClient().reconcile());
-    } catch (error) {
-      console.warn('SportReel background upload reconcile failed', error);
-    }
-  }, [applyBackgroundJobs]);
-
-  // Durable truth wins after relaunch and every return to the foreground.
-  useEffect(() => {
-    void reconcileBackgroundUploads();
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void reconcileBackgroundUploads();
-    });
-    return () => subscription.remove();
-  }, [reconcileBackgroundUploads]);
-
   const updateUploadItem = useCallback((id: string, patch: Partial<UploadFileState>) => {
     setUploadItems((items) => {
       const nextItems = items.map((item) => (item.id === id ? { ...item, ...patch } : item));
@@ -427,19 +402,6 @@ export default function PipelineScreen() {
     const t = setInterval(loadRequests, 15000);
     return () => clearInterval(t);
   }, [loadRequests]);
-
-  useEffect(() => {
-    if (Platform.OS !== 'android') return;
-    sweepAbandonedUploadCache()
-      .then((result) => {
-        if (result.failures.length) {
-          console.warn('SportReel stale upload cache cleanup had failures', result.failures);
-        }
-      })
-      .catch((error) => {
-        console.warn('SportReel stale upload cache cleanup failed', error);
-      });
-  }, []);
 
   // Shared by Run pipeline and Reset and rerun so both give the same tracked experience:
   // remember the run id, refresh status and history immediately, and confirm with the id.
@@ -519,23 +481,18 @@ export default function PipelineScreen() {
       filename: session.filename || item.filename,
     });
 
-    const task = FileSystem.createUploadTask(
+    const browserFile = getRegisteredBrowserFile(item.uri);
+    if (!browserFile) {
+      throw new Error('Browser file handle is no longer in memory; re-select the video file to upload.');
+    }
+    const httpStatus = await browserPutWithProgress(
       session.uploadUrl,
-      item.uri,
-      {
-        httpMethod: 'PUT',
-        uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
-        headers: { 'Content-Type': item.mimeType },
-      },
-      (progress) => {
-        const expected = progress.totalBytesExpectedToSend || 1;
-        const pct = Math.round((progress.totalBytesSent / expected) * 100);
-        updateUploadItem(item.id, { progress: pct });
-      }
+      browserFile,
+      item.mimeType,
+      (pct) => updateUploadItem(item.id, { progress: pct })
     );
-    const uploadResult = await task.uploadAsync();
-    if (!uploadResult || uploadResult.status >= 300) {
-      throw new Error(`Upload failed with status ${uploadResult?.status}`);
+    if (httpStatus >= 300 || httpStatus === 0) {
+      throw new Error(`Upload failed with status ${httpStatus}`);
     }
 
     if (session.storage_key) {
@@ -562,11 +519,12 @@ export default function PipelineScreen() {
 
     let sourceSizeBytes = item.sourceSizeBytes;
     if (!Number.isSafeInteger(sourceSizeBytes) || Number(sourceSizeBytes) <= 0) {
-      const info = await FileSystem.getInfoAsync(item.uri, { size: true });
-      if (!info.exists || info.isDirectory || !Number.isSafeInteger(info.size) || Number(info.size) <= 0) {
+      const browserFile = getRegisteredBrowserFile(item.uri);
+      const sz = browserFile?.size ?? 0;
+      if (!Number.isSafeInteger(sz) || sz <= 0) {
         throw new Error(`Cannot determine a stable positive source size for ${item.filename}.`);
       }
-      sourceSizeBytes = Number(info.size);
+      sourceSizeBytes = sz;
       item.sourceSizeBytes = sourceSizeBytes;
     }
 
@@ -594,7 +552,7 @@ export default function PipelineScreen() {
 
   const uploadMultipartItem = async (item: UploadFileState): Promise<void> => {
     updateUploadItem(item.id, { status: 'initializing', progress: 0, error: null });
-    const result = await uploadLargeExternalSource({
+    const result = await uploadLargeFile({
       sourceUri: item.uri,
       filename: item.filename,
       mimeType: item.mimeType,
@@ -651,21 +609,12 @@ export default function PipelineScreen() {
 
   const runUploadQueue = (items: UploadFileState[]): Promise<PromiseSettledResult<void>[]> => {
     const concurrencyLimit = items.some((item) => item.uploadMode === 'multipart')
-      ? EXTERNAL_STORAGE_UPLOAD_CONCURRENCY_LIMIT
+      ? LARGE_UPLOAD_CONCURRENCY_LIMIT
       : UPLOAD_CONCURRENCY_LIMIT;
     return runQueue(items, (item) => uploadItemWithRetry(item), concurrencyLimit);
   };
 
   const retryUploadItem = async (item: UploadFileState) => {
-    if (item.backgroundLocalId) {
-      try {
-        const job = await getBackgroundUploadClient().retry(item.backgroundLocalId);
-        if (job) applyBackgroundJobs([job]);
-      } catch (e) {
-        handleOperatorError(e);
-      }
-      return;
-    }
     try {
       await uploadItemWithRetry(item);
     } catch (e) {
@@ -677,21 +626,14 @@ export default function PipelineScreen() {
     const failedItems = uploadItems.filter((item) => item.status === 'failed');
     if (!failedItems.length) return;
 
-    const backgroundFailed = failedItems.filter((item) => item.backgroundLocalId);
-    if (backgroundFailed.length) {
-      await Promise.all(backgroundFailed.map((item) => retryUploadItem(item)));
-      if (backgroundFailed.length === failedItems.length) return;
-    }
-
     try {
-      const foregroundFailed = failedItems.filter((item) => !item.backgroundLocalId);
-      const results = await runUploadQueue(foregroundFailed);
+      const results = await runUploadQueue(failedItems);
       const stillFailed = results.filter((uploadResult) => uploadResult.status === 'rejected');
       if (stillFailed.length) {
-        showAlert('Some uploads still failing', `${stillFailed.length} of ${foregroundFailed.length} file${foregroundFailed.length === 1 ? '' : 's'} failed again. Check your connection and tap Retry all failed once it is stable.`);
+        showAlert('Some uploads still failing', `${stillFailed.length} of ${failedItems.length} file${failedItems.length === 1 ? '' : 's'} failed again. Check your connection and press Retry all failed once it is stable.`);
         return;
       }
-      showAlert('Uploaded to queue', `${foregroundFailed.length} previously failed file${foregroundFailed.length === 1 ? '' : 's'} uploaded, size-verified, and locally cleaned.`);
+      showAlert('Uploaded to queue', `${failedItems.length} previously failed file${failedItems.length === 1 ? '' : 's'} uploaded and verified.`);
     } catch (e) {
       handleOperatorError(e);
     }
@@ -715,168 +657,58 @@ export default function PipelineScreen() {
       const results = await runUploadQueue(items);
       const failed = results.filter((uploadResult) => uploadResult.status === 'rejected');
       if (failed.length) {
-        showAlert('Some uploads failed', `${failed.length} of ${items.length} files failed after automatic part retries. Fix the connection or reconnect the source, then tap Retry all failed.`);
+        showAlert('Some uploads failed', `${failed.length} of ${items.length} files failed after automatic part retries. Check the connection, then press Retry all failed.`);
         return;
       }
 
-      const completedBatchId = items.map((item) => item.batch_id).find(Boolean) ?? activeBatchId;
       showAlert(
         'Uploaded to queue',
-        `${items.length} file${items.length === 1 ? '' : 's'} verified in RAW batch ${completedBatchId?.slice(0, 16) ?? 'current'}. App-owned temporary upload data was removed. The original SD / USB files were preserved.`
+        `${items.length} video${items.length === 1 ? ' is' : 's are'} uploaded and verified. Press Run pipeline now when all your videos are in.`
       );
     } catch (e) {
-      handleOperatorError(e);
-    }
-  };
-
-  // Long-running transfer ownership moves to the Android WorkManager worker; JS only enqueues and observes.
-  const handOffToBackgroundWorker = async (items: UploadFileState[]) => {
-    setUploadItems(items);
-    try {
-      const { batchId, jobs } = await getBackgroundUploadClient().enqueueBatch(
-        items.map((item) => ({ id: item.id, uri: item.uri, filename: item.filename, mimeType: item.mimeType, batch_id: item.batch_id })),
-        activeBatchId
-      );
-      setActiveBatchId(batchId);
-      setUploadItems((current) => current.map((item) => ({ ...item, batch_id: batchId })));
-      applyBackgroundJobs(jobs);
-      showAlert(
-        'Uploading in the background',
-        `${items.length} video${items.length === 1 ? '' : 's'} queued in batch ${batchId.slice(0, 16)}. Uploads keep running if you leave the app, and resume automatically if the connection drops or the app restarts.`
-      );
-    } catch (e) {
-      const message = e instanceof Error ? e.message : 'Could not start background upload';
-      setUploadItems((current) => current.map((item) => (item.backgroundLocalId ? item : { ...item, status: 'failed', error: message })));
       handleOperatorError(e);
     }
   };
 
   const uploadFootage = async () => {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      showAlert('Permission required', 'Please allow access to your media library.');
-      return;
-    }
-
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: 'videos',
-      allowsMultipleSelection: true,
-      videoMaxDuration: 7200,
-    });
-    if (result.canceled || !result.assets?.length) return;
-
-    const items: UploadFileState[] = result.assets.map((asset, index) => {
-      const filename = selectedAssetFilename(asset, index);
+    const files = await pickBrowserVideoFiles();
+    if (!files.length) return;
+    const items: UploadFileState[] = files.map((file, index) => {
+      const filename = file.name || `footage_${Date.now()}_${index + 1}.mp4`;
+      const mimeType = file.type || mimeTypeForFilename(filename);
+      const uri = registerBrowserSourceFile(file);
+      const isLarge = file.size >= MULTIPART_BROWSER_THRESHOLD_BYTES;
       return {
         id: `${Date.now()}_${index}_${filename}`,
-        uri: asset.uri,
+        uri,
         filename,
-        mimeType: selectedAssetMimeType(asset),
-        sourceSizeBytes: asset.fileSize ?? undefined,
-        clientUploadId: `gallery_${Date.now()}_${index}_${Math.random().toString(36).slice(2, 12)}`,
+        mimeType,
+        sourceSizeBytes: file.size,
+        clientUploadId: `web_${Date.now()}_${index}_${Math.random().toString(36).slice(2, 12)}`,
         progress: 0,
         status: 'queued',
-        batch_id: activeBatchId,
+        batch_id: null,
         error: null,
-        uploadMode: 'single_put',
+        uploadMode: isLarge ? 'multipart' : 'single_put',
       };
     });
     await uploadSelectedItems(items);
   };
 
-  const toggleExternalCandidate = (id: string) => {
-    setExternalCandidates((candidates) =>
-      candidates.map((candidate) =>
-        candidate.id === id ? { ...candidate, selected: !candidate.selected } : candidate
-      )
-    );
-  };
-
-  const uploadSelectedExternalVideos = async () => {
-    const selectedCandidates = externalCandidates.filter((candidate) => candidate.selected);
-    if (!selectedCandidates.length) {
-      showAlert('Select videos', 'Choose at least one video from the folder before uploading.');
-      return;
-    }
-
-    const items: UploadFileState[] = selectedCandidates.map((candidate, index) => ({
-      id: `${Date.now()}_external_${index}_${candidate.filename}`,
-      uri: candidate.uri,
-      filename: candidate.filename,
-      mimeType: candidate.mimeType,
-      progress: 0,
-      status: 'queued',
-      batch_id: activeBatchId,
-      error: null,
-      uploadMode: 'multipart',
-    }));
-
-    setExternalCandidates([]);
-    if (isBackgroundUploadAvailable()) {
-      await handOffToBackgroundWorker(items);
-      return;
-    }
-    await uploadSelectedItems(items);
-  };
-
-  const uploadExternalStorageFolder = async () => {
-    if (Platform.OS !== 'android') {
-      showAlert('Android only', 'Direct SD / USB video selection is currently available on Android.');
-      return;
-    }
-
-    setSelectingExternalStorage(true);
-    try {
-      const permission = await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
-      if (!permission.granted) return;
-      if (isBackgroundUploadAvailable()) {
-        // Persist the read grant so the WorkManager worker can still open these files after process death.
-        void getBackgroundUploadClient().persistTreePermission(permission.directoryUri).catch(() => undefined);
-      }
-
-      const documentUris = await FileSystem.StorageAccessFramework.readDirectoryAsync(permission.directoryUri);
-      const videoDocuments = documentUris
-        .map((uri, index) => ({ uri, filename: filenameFromDocumentUri(uri, index) }))
-        .filter((document) => isSupportedVideoFilename(document.filename))
-        .sort((left, right) => left.filename.localeCompare(right.filename));
-
-      if (!videoDocuments.length) {
-        setExternalCandidates([]);
-        showAlert(
-          'No videos found',
-          'Choose the SD / USB folder that directly contains the video clips, then try again.'
-        );
-        return;
-      }
-
-      setExternalCandidates(
-        videoDocuments.map((document, index) => ({
-          id: `${permission.directoryUri}_${index}_${document.filename}`,
-          uri: document.uri,
-          filename: document.filename,
-          mimeType: mimeTypeForFilename(document.filename),
-          selected: false,
-        }))
-      );
-    } catch (e) {
-      handleOperatorError(e);
-    } finally {
-      setSelectingExternalStorage(false);
-    }
-  };
-
-  const hasActiveBackgroundUpload = uploadItems.some((item) => item.backgroundLocalId && !['verified', 'failed'].includes(item.status));
-  useEffect(() => {
-    if (!hasActiveBackgroundUpload) return;
-    const timer = setInterval(() => { void reconcileBackgroundUploads(); }, 2000);
-    return () => clearInterval(timer);
-  }, [hasActiveBackgroundUpload, reconcileBackgroundUploads]);
-
   const uploadBusy = uploadItems.some((item) => ['queued', 'initializing', 'uploading'].includes(item.status));
+
+  // An upload runs in this tab, so closing it stops the upload: let the browser ask first.
+  useEffect(() => {
+    if (!uploadBusy) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [uploadBusy]);
+
   const verifiedUploads = uploadItems.filter((item) => item.status === 'verified').length;
   const failedUploadCount = uploadItems.filter((item) => item.status === 'failed').length;
   const uploadsIncomplete = hasIncompleteUploads(uploadItems);
-  const busy = triggering || resetting || selectingExternalStorage || uploadBusy;
+  const busy = triggering || resetting || uploadBusy;
 
   return (
     <SafeArea width="operator">
@@ -892,13 +724,14 @@ export default function PipelineScreen() {
               : `Global live status · polls every 5s${status?.updated_at ? ` · updated ${new Date(status.updated_at).toLocaleTimeString()}` : ''}`}
           </Text>
 
-          <CleanVideoStorageCard />
-
+          {/* Actions on the left, history on the right; one column on a narrow window. */}
+          <View style={[styles.columns, wide && styles.columnsWide]}>
+          <View style={[styles.column, wide && styles.columnWide]}>
           <Card bordered style={{ gap: Spacing.md }}>
             <View style={{ gap: Spacing.xs }}>
               <Text variant="title">Global live progress</Text>
               <Text variant="caption" color={Colors.textSecondary}>
-                Run Pipeline processes videos in the RAW folder. Reset restores processed sources before rerunning.
+                Upload videos, then run the pipeline on them. Reset puts already processed videos back in the queue and runs again.
               </Text>
               {activeBatchId && <Text variant="caption" color={Colors.accent}>Current upload batch: {activeBatchId.slice(0, 24)}</Text>}
               {lastBatchId && !activeBatchId && <Text variant="caption" color={Colors.textSecondary}>Last completed batch: {lastBatchId.slice(0, 24)}</Text>}
@@ -920,84 +753,19 @@ export default function PipelineScreen() {
               </Text>
             )}
 
-            <Button testID="pipeline-run" label={triggering ? 'Triggering...' : 'Run pipeline now'} onPress={runPipeline} disabled={busy} variant="secondary" style={{ minHeight: 44 }} />
+            <Button testID="pipeline-run" label={triggering ? 'Triggering...' : 'Run pipeline now'} onPress={runPipeline} disabled={busy} variant="primary" icon="play" style={{ minHeight: 44 }} />
             <Button
-              label={uploadBusy ? `Uploading ${verifiedUploads}/${uploadItems.length}...` : 'Upload from gallery'}
+              label={uploadBusy ? `Uploading ${verifiedUploads}/${uploadItems.length}...` : 'Select video files'}
               onPress={uploadFootage}
               testID="pipeline-upload-gallery"
               disabled={busy}
               variant="secondary"
               style={{ minHeight: 44 }}
             />
-            {Platform.OS === 'android' && (
-              <>
-                <Button
-                  testID="pipeline-upload-external"
-                  label={selectingExternalStorage ? 'Opening SD / USB...' : 'Choose videos from SD / USB'}
-                  onPress={uploadExternalStorageFolder}
-                  disabled={busy}
-                  variant="secondary"
-                  style={{ minHeight: 44 }}
-                />
-                <Text variant="caption" color={Colors.textSecondary}>
-                  Large SD / USB videos upload in resumable parts without a full phone copy. The source remains on the card; only app-owned temporary upload data is cleaned after exact R2 verification.
-                </Text>
-                {externalCandidates.length > 0 && (
-                  <View style={styles.externalSelectionPanel}>
-                    <View style={styles.metaRow}>
-                      <Text variant="caption" color={Colors.textPrimary}>
-                        Select videos · {externalCandidates.filter((candidate) => candidate.selected).length}/{externalCandidates.length}
-                      </Text>
-                      <Button
-                        label="Clear"
-                        onPress={() => setExternalCandidates((candidates) => candidates.map((candidate) => ({ ...candidate, selected: false })))}
-                        disabled={busy}
-                        variant="ghost"
-                        style={{ minHeight: 34 }}
-                      />
-                    </View>
-                    <Button
-                      testID="pipeline-external-select-all"
-                      label="Select all"
-                      onPress={() => setExternalCandidates((candidates) => candidates.map((candidate) => ({ ...candidate, selected: true })))}
-                      disabled={busy}
-                      variant="ghost"
-                      style={{ minHeight: 36 }}
-                    />
-                    {externalCandidates.map((candidate) => (
-                      <Pressable
-                        key={candidate.id}
-                        onPress={() => toggleExternalCandidate(candidate.id)}
-                        disabled={busy}
-                        accessibilityRole="checkbox"
-                        accessibilityState={{ checked: candidate.selected, disabled: busy }}
-                        style={({ pressed }) => [
-                          styles.externalSelectionRow,
-                          candidate.selected && styles.externalSelectionRowSelected,
-                          pressed && !busy && { opacity: 0.75 },
-                        ]}
-                      >
-                        <View style={[styles.selectionIndicator, candidate.selected && styles.selectionIndicatorSelected]}>
-                          <Text variant="caption" color={candidate.selected ? Colors.background : Colors.textSecondary}>
-                            {candidate.selected ? '✓' : ''}
-                          </Text>
-                        </View>
-                        <Text variant="caption" color={Colors.textPrimary} numberOfLines={2} style={{ flex: 1 }}>
-                          {candidate.filename}
-                        </Text>
-                      </Pressable>
-                    ))}
-                    <Button
-                      testID="pipeline-upload-selected"
-                      label={`Upload selected (${externalCandidates.filter((candidate) => candidate.selected).length})`}
-                      onPress={uploadSelectedExternalVideos}
-                      disabled={busy || !externalCandidates.some((candidate) => candidate.selected)}
-                      variant="secondary"
-                      style={{ minHeight: 44 }}
-                    />
-                  </View>
-                )}
-              </>
+            {uploadBusy && (
+              <Text testID="pipeline-upload-keep-open" variant="caption" color={Colors.textSecondary}>
+                Keep this tab open until every video is verified.
+              </Text>
             )}
             <Button testID="pipeline-reset" label={resetting ? 'Resetting...' : 'Reset and rerun'} onPress={confirmReset} disabled={busy} variant="secondary" style={{ minHeight: 44, borderColor: Colors.danger }} />
             {uploadItems.length > 0 && (
@@ -1043,6 +811,8 @@ export default function PipelineScreen() {
             )}
           </Card>
 
+          </View>
+          <View style={[styles.column, wide && styles.columnWide]}>
           <PipelineRunsCard refreshKey={runsRefreshKey} highlightRunId={lastRunId} />
           <DeliveryStatusCard />
 
@@ -1089,6 +859,10 @@ export default function PipelineScreen() {
               ))}
             </Card>
           )}
+          </View>
+          </View>
+
+          <CleanVideoStorageCard />
         </ScrollView>
       </View>
     </SafeArea>
@@ -1097,6 +871,10 @@ export default function PipelineScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, padding: Spacing.lg },
+  columns: { gap: Spacing.md },
+  columnsWide: { flexDirection: 'row', alignItems: 'flex-start' },
+  column: { gap: Spacing.md },
+  columnWide: { flex: 1, minWidth: 0 },
   stageRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
   dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: Colors.cardBorder },
   metaRow: { flexDirection: 'row', justifyContent: 'space-between', gap: Spacing.sm },
@@ -1108,38 +886,6 @@ const styles = StyleSheet.create({
     borderColor: Colors.cardBorder,
     borderRadius: 8,
     padding: Spacing.sm,
-  },
-  externalSelectionPanel: {
-    gap: Spacing.sm,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
-    borderRadius: 8,
-    padding: Spacing.sm,
-  },
-  externalSelectionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
-    borderRadius: 8,
-    padding: Spacing.sm,
-  },
-  externalSelectionRowSelected: {
-    borderColor: Colors.accent,
-  },
-  selectionIndicator: {
-    width: 24,
-    height: 24,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  selectionIndicatorSelected: {
-    backgroundColor: Colors.accent,
-    borderColor: Colors.accent,
   },
   staleNotice: {
     gap: Spacing.xs,

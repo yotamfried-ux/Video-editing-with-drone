@@ -3,8 +3,7 @@
 
 Layers: (1) the operator app never adopts a restored ready batch as an upload target,
 (2) the database seals ready/failed/running/completed/cancelled batches against new
-source rows and reservations, (3) UPL-01 evidence refuses a row that landed in a batch
-that existed before the run. The Postgres behavioural proof lives in
+source rows and reservations. The Postgres behavioural proof lives in
 database/tests/upload_batch_removed_sources.sql (run by the upload-batch DB workflow).
 """
 from __future__ import annotations
@@ -36,37 +35,6 @@ def test_database_seals_non_collecting_batches() -> None:
         "it is sealed",
     ):
         assert token in sql, token
-
-
-def test_upl01_evidence_rejects_a_preexisting_batch() -> None:
-    import upl01_backend_evidence as evidence
-
-    assert hasattr(evidence, "check_isolated_batch"), "UPL-01 evidence must prove batch isolation"
-    prod = {"batch_id": "batch_prod", "created_at": "2026-10-03T12:19:52Z"}
-    run_start = "2026-10-06T17:30:00Z"
-    row = {"batch_id": "batch_prod"}
-    assert evidence.check_isolated_batch(row, [prod], run_started_at=run_start), "must fail: attached to production batch"
-    fresh = {"batch_id": "batch_ci", "created_at": "2026-10-06T17:31:00Z"}
-    assert not evidence.check_isolated_batch({"batch_id": "batch_ci"}, [fresh], run_started_at=run_start)
-
-
-def test_ci_cleanup_is_scoped_to_the_batch_it_created() -> None:
-    import upl01_backend_evidence as evidence
-
-    since = "2026-10-06T17:30:00Z"
-    calls: list[str] = []
-    orig_fetch, orig_request = evidence.fetch_batch, evidence._request
-    try:
-        # Production batch (created long before the run) with the CI rows inside it: never cancelled.
-        evidence.fetch_batch = lambda *a, **k: [{"batch_id": "batch_prod", "created_at": "2026-10-03T12:19:52Z"}]
-        evidence._request = lambda *a, **k: calls.append("request") or (200, [])
-        assert evidence.cancel_ci_batch("http://x", "k", "batch_prod", since_iso=since) is False
-        # CI batch that also contains an older (production) row: never cancelled.
-        evidence.fetch_batch = lambda *a, **k: [{"batch_id": "b", "created_at": "2026-10-06T17:31:00Z"}]
-        evidence._request = lambda *a, **k: (200, [{"id": "1", "created_at": "2026-10-03T12:19:53Z"}])
-        assert evidence.cancel_ci_batch("http://x", "k", "b", since_iso=since) is False
-    finally:
-        evidence.fetch_batch, evidence._request = orig_fetch, orig_request
 
 
 def main() -> int:

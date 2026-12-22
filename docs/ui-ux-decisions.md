@@ -13,7 +13,7 @@ Source of the choices: the Engineering-OS knowledge library (`docs/ui-ux/README.
 | Vengeance UI, Animate UI, Uiverse, Forge UI, UI Lora | not used in the app | They are web libraries (React DOM, Tailwind, Radix). They cannot render in React Native. Two of them are marked "upstream not verified" in the library | — |
 
 Cost: none. Rollback: `npm uninstall react-native-paper` and revert `FormField`, `paperTheme`, the reel screen
-switch and spinner. Verification: type-check, jest, `expo export`, and the Android Maestro journeys in CI.
+switch and spinner. Verification: type-check, jest, `expo export`, and browser journeys.
 
 The existing tokens (`Colors`, `Spacing`, `Radius`, `Typography`) stay the single source of truth; Paper reads
 them through `src/shared/constants/paperTheme.ts`.
@@ -31,7 +31,7 @@ them through `src/shared/constants/paperTheme.ts`.
 | Do not rely on colour alone (Accessibility) | Owned, preview and action states carry an icon and text |
 | Truthful copy, no fake urgency (Conversion, content playbook) | The "sold" badge said "Purchased" to every viewer; it now says "Sold" |
 | Feedback on press; respect reduced motion (Motion playbook) | Light haptic on primary and destructive buttons; the skeleton stays still with reduce-motion on |
-| Safe areas (Quality gate) | Reel screen controls follow the device insets instead of fixed offsets, which Android 16 edge-to-edge requires |
+| Safe areas (Quality gate) | Reel screen controls follow the device insets instead of fixed offsets |
 
 ## Second pass (same day): the remaining screens
 

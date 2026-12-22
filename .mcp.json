@@ -7,13 +7,6 @@
       ],
       "env": {}
     },
-    "maestro": {
-      "command": "maestro",
-      "args": [
-        "mcp"
-      ],
-      "env": {}
-    },
     "playwright": {
       "command": "npx",
       "args": [

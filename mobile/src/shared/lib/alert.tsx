@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '@/shared/components/Text';
 import { Colors, Spacing } from '@/shared/constants/theme';
 
@@ -26,10 +26,6 @@ function emit(): void {
 }
 
 export function showAlert(title: string, message?: string, buttons?: DialogButton[]): void {
-  if (Platform.OS !== 'web') {
-    Alert.alert(title, message, buttons);
-    return;
-  }
   const resolvedButtons: DialogButton[] =
     buttons && buttons.length > 0 ? buttons : [{ text: 'OK' }];
   queue = [...queue, { title, message, buttons: resolvedButtons }];
@@ -40,15 +36,12 @@ export function ConfirmDialogHost(): React.ReactElement | null {
   const [items, setItems] = useState<QueuedDialog[]>(queue);
 
   useEffect(() => {
-    if (Platform.OS !== 'web') return;
     const listener: Listener = (next) => setItems(next);
     listeners.add(listener);
     return () => {
       listeners.delete(listener);
     };
   }, []);
-
-  if (Platform.OS !== 'web') return null;
 
   const active = items[0];
   if (!active) return null;

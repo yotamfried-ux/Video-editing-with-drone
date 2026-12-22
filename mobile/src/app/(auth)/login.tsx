@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import {
   StyleSheet,
   KeyboardAvoidingView,
-  Platform,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeArea } from '@/shared/components/SafeArea';
@@ -69,7 +68,7 @@ export default function LoginScreen() {
   return (
     <SafeArea width="form">
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior="height"
         style={styles.container}
       >
         <Text variant="display" style={{ textAlign: 'center' }}>

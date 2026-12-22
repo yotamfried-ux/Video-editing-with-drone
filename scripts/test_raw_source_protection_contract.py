@@ -58,12 +58,6 @@ ALLOWED: dict[str, tuple[str, list[str]]] = {
     "scripts/video_storage_cleanup_e2e.py": (
         "QA harness teardown removes only keys tagged e2e_clean_ (never real objects)",
         ["e2e_clean_"]),
-    "scripts/background_upload_evidence.py": (
-        "QA purge of a qualification batch, refused unless purge_guard proves it is a disposable test batch",
-        ["purge_guard(rows, a.batch_id)", "purge refused"]),
-    "scripts/app_review_delivery_e2e.py": (
-        "QA cleanup of the two synthetic files this e2e seeded itself (blocked_name/ready_name)",
-        ["blocked_name", "ready_name"]),
     "scripts/test_real_r2_multipart_upload.py": ("real-R2 test deletes only the keys it created", []),
     "scripts/test_real_r2_conditional_copy.py": ("real-R2 test deletes only the keys it created", []),
     ".github/workflows/upload-foundation-release.yml": (

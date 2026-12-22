@@ -27,7 +27,7 @@ SportReel does **not** collect face photos, create face embeddings, or match a R
 | Firebase Identity Platform | Sign-in, e-mail verification and password reset (one tenant for SportReel). |
 | Cloudflare R2 or Google Drive | RAW, PROCESSED, REVIEW, APPROVED, preview, and payment/delivery object state. |
 | Cloud Run | Hosts `web-api/` with the app's web build, and runs the pipeline job. |
-| Expo / EAS | Builds and publishes `mobile/`. |
+| Expo web build | `mobile/` is the web app; its static build is served by `web-api`. |
 | GitHub Actions | Runs checks and releases to Google Cloud; can also run the pipeline and delivery. |
 | Gemini | Semantic video understanding and model-assisted QA. |
 | Ultralytics YOLO + BoT-SORT | Mandatory detector/tracker evidence for athlete localization and continuity. |
@@ -109,33 +109,24 @@ EXPO_PUBLIC_API_BASE_URL=https://<cloud-run-host>   # optional
 `mobile/.env` is gitignored and is read only by local runs. Only public client values belong there, because it is
 bundled into the app. The database connection string and `OPERATOR_SECRET` never go here.
 
-EAS builds ignore `mobile/.env` and read the `env` block of the matching
-profile in `mobile/eas.json`. `publicEnv.test.ts` fails if the committed
-defaults and the `eas.json` profiles drift apart.
-
-Validation and release:
+The release image is built with the `EXPO_PUBLIC_*` repository variables (see `docs/infrastructure/DEPLOY.md`).
 
 ```bash
 cd mobile
 npm ci
 npm run type-check
 npm test
-npx eas-cli@latest login
-eas build --platform all --profile preview
-eas build --platform all --profile production
-eas submit --platform ios
-eas submit --platform android
+npm run build            # expo export --platform web
+cd ../web-api
+npm run sync-spa         # copies the build into web-api/public
 ```
 
-Store-review requirements:
+Before a public release:
 
-- Provide the current Privacy Policy and Terms URLs.
-- State accurately that the app does not collect facial biometric templates or use face recognition for account matching.
-- Explain that computer vision is used server-side to track a featured athlete inside operator-uploaded sports footage.
-- Disclose external payment flows where required.
-- Explain the hidden operator section and provide review access instructions.
-
-After release, verify the active EAS update/build ID rather than assuming the latest source is live.
+- The Privacy Policy and Terms pages (`/legal/privacy`, `/legal/terms`) are current.
+- They state accurately that the app collects no facial biometric templates and matches nobody by face recognition,
+  and that computer vision follows the featured athlete inside operator-uploaded sports footage.
+- External payment flows are disclosed where required.
 
 ---
 

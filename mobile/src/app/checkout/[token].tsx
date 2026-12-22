@@ -1,5 +1,5 @@
 import React from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeArea } from '@/shared/components/SafeArea';
 import { Text } from '@/shared/components/Text';
@@ -61,9 +61,7 @@ export default function CheckoutScreen() {
             onPress={start}
           />
           <Text variant="caption" color={Colors.textSecondary}>
-            {Platform.OS === 'web'
-              ? 'You continue on the payment provider\'s secure page and return here after paying.'
-              : 'Payment opens on a secure page in your browser. After paying, come back to SportReel.'}
+            You continue on the payment provider's secure page and return here after paying.
           </Text>
         </Card>
       </View>

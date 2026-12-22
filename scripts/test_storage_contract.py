@@ -35,8 +35,6 @@ def require_upload_queue_contract(pipeline_screen: str) -> None:
         upload_block,
         [
             "Uploaded to queue",
-            "App-owned temporary upload data was removed",
-            "The original SD / USB files were preserved",
         ],
     )
 

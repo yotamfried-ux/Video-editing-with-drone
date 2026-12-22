@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Platform } from 'react-native';
+import { AppState } from 'react-native';
 import { accessToken, authedFetch } from '@/shared/lib/authedFetch';
 import { useAuthStore } from '@/shared/hooks/useAuth';
 
@@ -66,19 +66,13 @@ export function useReelOwnership(token: string | undefined) {
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') void refresh();
     });
-    let cleanupWeb: (() => void) | undefined;
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      const onFocus = () => void refresh();
-      window.addEventListener('focus', onFocus);
-      window.addEventListener('pageshow', onFocus);
-      cleanupWeb = () => {
-        window.removeEventListener('focus', onFocus);
-        window.removeEventListener('pageshow', onFocus);
-      };
-    }
+    const onFocus = () => void refresh();
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('pageshow', onFocus);
     return () => {
       sub.remove();
-      cleanupWeb?.();
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('pageshow', onFocus);
     };
   }, [refresh]);
 

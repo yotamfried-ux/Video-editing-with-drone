@@ -1,8 +1,7 @@
-import { getSportReelSourceReader } from '../../../../modules/sportreel-source-reader/src/SportReelSourceReaderModule';
+import { browserSourceReader } from './browserSourceReader';
 import { operatorFetch } from './operatorApi';
 import { isRetryableUploadError, withRetry } from './uploadQueue';
 import {
-  activeMultipartTemporaryUris,
   findDurableMultipartUpload,
   getOrCreatePendingMultipartStart,
   removeDurableMultipartUpload,
@@ -11,10 +10,6 @@ import {
   type DurableMultipartPart,
   type DurableMultipartUpload,
 } from './multipartUploadLedger';
-import {
-  cleanupVerifiedUploadArtifacts,
-  sweepStaleSportReelUploadArtifacts,
-} from './uploadLocalCleanup';
 
 const MAX_PART_ATTEMPTS = 3;
 const PART_RETRY_BACKOFF_MS = [2000, 5000];
@@ -142,7 +137,8 @@ async function persistFailure(
   });
 }
 
-async function confirmLocalCleanup(
+/** The server closes a verified upload only after the client says that it left no copies behind. A browser makes none. */
+async function finishVerifiedUpload(
   input: LargeUploadInput,
   ledger: DurableMultipartUpload,
   verifiedAt: string | null
@@ -155,65 +151,32 @@ async function confirmLocalCleanup(
   });
 
   try {
-    const evidence = await cleanupVerifiedUploadArtifacts({
-      sourceUri: pending.sourceUri,
-      expectedSourceSize: pending.sourceSizeBytes,
-      temporaryUris: pending.temporaryUris,
-    });
-
     await operatorFetch('/api/operator/upload/multipart/cleanup', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         upload_id: pending.uploadId,
         cleanup_status: 'confirmed',
-        artifact_count: evidence.artifactCount,
-        reclaimed_bytes: evidence.reclaimedBytes,
-        source_preserved: evidence.sourcePreserved,
+        artifact_count: 0,
+        reclaimed_bytes: 0,
+        source_preserved: true,
       }),
     });
-
     await removeDurableMultipartUpload(pending.localId);
-    emit(input, pending, 'verified', pending.expectedPartCount, pending.expectedPartCount);
-    return {
-      uploadId: pending.uploadId,
-      batchId: pending.batchId,
-      storageKey: pending.storageKey,
-      sourceSizeBytes: pending.sourceSizeBytes,
-      verifiedAt,
-    };
   } catch (error) {
-    const reader = getSportReelSourceReader();
-    let sourcePreserved = false;
-    try {
-      const source = await reader.inspectSource(pending.sourceUri);
-      sourcePreserved = source.sizeBytes === pending.sourceSizeBytes;
-    } catch {
-      sourcePreserved = false;
-    }
-
-    if (sourcePreserved) {
-      try {
-        await operatorFetch('/api/operator/upload/multipart/cleanup', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            upload_id: pending.uploadId,
-            cleanup_status: 'failed',
-            artifact_count: 0,
-            reclaimed_bytes: 0,
-            source_preserved: true,
-            error: error instanceof Error ? error.message : 'Local cleanup failed',
-          }),
-        });
-      } catch {
-        // Keep the local ledger so cleanup evidence can be reconciled on the next app start.
-      }
-    }
-
+    // The entry stays, so a retry confirms again without sending the video again.
     await persistFailure(pending, error);
     throw error;
   }
+
+  emit(input, pending, 'verified', pending.expectedPartCount, pending.expectedPartCount);
+  return {
+    uploadId: pending.uploadId,
+    batchId: pending.batchId,
+    storageKey: pending.storageKey,
+    sourceSizeBytes: pending.sourceSizeBytes,
+    verifiedAt,
+  };
 }
 
 async function reconcileWithServer(
@@ -253,7 +216,6 @@ async function uploadOnePart(
   ledger: DurableMultipartUpload,
   partNumber: number
 ): Promise<DurableMultipartPart> {
-  const reader = getSportReelSourceReader();
   const offset = (partNumber - 1) * ledger.partSizeBytes;
   const expectedSize = expectedPartSize(ledger, partNumber);
 
@@ -272,7 +234,7 @@ async function uploadOnePart(
         throw new Error(`Part ${partNumber} size changed: expected ${expectedSize}, server returned ${partTarget.size_bytes}.`);
       }
 
-      const bytes = await reader.readRange(ledger.sourceUri, offset, expectedSize);
+      const bytes = await browserSourceReader.readRange(ledger.sourceUri, offset, expectedSize);
       if (bytes.byteLength !== expectedSize) {
         throw new Error(`Part ${partNumber} read returned ${bytes.byteLength} bytes; expected ${expectedSize}.`);
       }
@@ -319,21 +281,17 @@ async function resumeUpload(
   input: LargeUploadInput,
   initialLedger: DurableMultipartUpload
 ): Promise<LargeUploadResult> {
-  const reader = getSportReelSourceReader();
-  const source = await reader.inspectSource(initialLedger.sourceUri);
-  if (!source.seekable) {
-    throw new Error('source_not_seekable: selected SD / USB provider cannot resume by byte offset.');
-  }
+  const source = await browserSourceReader.inspectSource(initialLedger.sourceUri);
   if (source.sizeBytes !== initialLedger.sourceSizeBytes) {
     throw new Error(`Selected source changed size from ${initialLedger.sourceSizeBytes} to ${source.sizeBytes}.`);
   }
   if (initialLedger.partSizeBytes > source.maxRangeBytes) {
-    throw new Error(`Native source reader limit ${source.maxRangeBytes} is smaller than part size ${initialLedger.partSizeBytes}.`);
+    throw new Error(`Browser read limit ${source.maxRangeBytes} is smaller than part size ${initialLedger.partSizeBytes}.`);
   }
 
   let { ledger, status } = await reconcileWithServer(input, initialLedger);
   if (status.status === 'verified') {
-    return confirmLocalCleanup(input, ledger, null);
+    return finishVerifiedUpload(input, ledger, null);
   }
   if (['aborted', 'superseded', 'size_mismatch'].includes(status.status)) {
     throw new Error(`Multipart upload cannot resume from server status ${status.status}.`);
@@ -376,22 +334,18 @@ async function resumeUpload(
       throw new Error('R2 multipart completion did not return an exact size-matched verified source.');
     }
 
-    return confirmLocalCleanup(input, ledger, completedUpload.verified_at);
+    return finishVerifiedUpload(input, ledger, completedUpload.verified_at);
   } catch (error) {
     await persistFailure(ledger, error);
     throw error;
   }
 }
 
-export async function uploadLargeExternalSource(
+export async function uploadLargeFile(
   input: LargeUploadInput
 ): Promise<LargeUploadResult> {
   emit(input, null, 'inspecting', 0, 0);
-  const reader = getSportReelSourceReader();
-  const source = await reader.inspectSource(input.sourceUri);
-  if (!source.seekable) {
-    throw new Error('source_not_seekable: choose an SD / USB provider that supports random access.');
-  }
+  const source = await browserSourceReader.inspectSource(input.sourceUri);
   if (!Number.isSafeInteger(source.sizeBytes) || source.sizeBytes <= 0) {
     throw new Error('The selected source does not expose a stable positive size.');
   }
@@ -443,7 +397,6 @@ export async function uploadLargeExternalSource(
     partSizeBytes: started.part_size_bytes,
     expectedPartCount: started.expected_part_count,
     completedParts: [],
-    temporaryUris: [],
     status: 'uploading',
     createdAt: now,
     updatedAt: now,
@@ -452,14 +405,4 @@ export async function uploadLargeExternalSource(
   await removePendingMultipartStart(pendingStart.requestId);
 
   return resumeUpload(input, ledger);
-}
-
-export async function sweepAbandonedUploadCache(): Promise<{
-  artifactCount: number;
-  reclaimedBytes: number;
-  failures: string[];
-}> {
-  return sweepStaleSportReelUploadArtifacts({
-    activeTemporaryUris: await activeMultipartTemporaryUris(),
-  });
 }

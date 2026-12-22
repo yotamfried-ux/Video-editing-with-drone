@@ -1,4 +1,4 @@
-import { Platform, useWindowDimensions } from 'react-native';
+import { useWindowDimensions } from 'react-native';
 import { Tabs } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Colors, WIDE_BREAKPOINT } from '@/shared/constants/theme';
@@ -26,7 +26,9 @@ export default function TabsLayout() {
           borderTopColor: 'rgba(255,255,255,0.06)',
           borderTopWidth: 1,
           // The browser reserves no safe area, and the default height cuts the labels.
-          ...(Platform.OS === 'web' ? { height: 70, paddingTop: 6, paddingBottom: 8 } : null),
+          height: 70,
+          paddingTop: 6,
+          paddingBottom: 8,
         },
         tabBarActiveTintColor: Colors.accent,
         tabBarInactiveTintColor: Colors.textSecondary,

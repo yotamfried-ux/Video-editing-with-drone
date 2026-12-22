@@ -1,0 +1,291 @@
+// What a customer and the operator do in the browser, against the stack that run.sh starts.
+const { chromium } = require('playwright');
+const { Client } = require('../web-api/node_modules/pg');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const OUT = process.argv[2];
+const BASE = process.env.E2E_BASE_URL;
+const SECRET = process.env.OPERATOR_SECRET;
+const PHONE = { width: 390, height: 844 };
+const DESKTOP = { width: 1280, height: 800 };
+const results = [];
+const pageErrors = [];
+let page;
+
+async function step(name, run) {
+  try {
+    await run();
+    results.push(true);
+    console.log('PASS', name);
+  } catch (error) {
+    results.push(false);
+    console.log('FAIL', name, '::', String(error.message).split('\n')[0]);
+    await page.screenshot({ path: path.join(OUT, `FAIL-${results.length}.png`) }).catch(() => {});
+  }
+}
+function check(condition, message) {
+  if (!condition) throw new Error(message);
+}
+async function newPage(browser, viewport, storageState) {
+  const context = await browser.newContext({ viewport, storageState });
+  const opened = await context.newPage();
+  opened.setDefaultTimeout(10_000);
+  opened.on('pageerror', (error) => pageErrors.push(error.message));
+  opened.on('response', (r) => r.status() >= 500 && !r.url().includes('/analytics') && pageErrors.push(`${r.status()} ${r.url()}`));
+  return opened;
+}
+const shot = (name) => page.screenshot({ path: path.join(OUT, `${name}.png`) });
+const api = async (url, init = {}) => {
+  const response = await fetch(BASE + url, { ...init, headers: { 'content-type': 'application/json', 'x-operator-secret': SECRET } });
+  return { status: response.status, body: await response.json().catch(() => null) };
+};
+const approve = (body) => api('/api/operator/drafts/approve', { method: 'POST', body: JSON.stringify(body) });
+const jobs = () => fs.readFileSync(process.env.E2E_JOBS_LOG, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
+async function closeMessages() {
+  const ok = page.getByText('OK', { exact: true });
+  while (await ok.count()) await ok.first().click();
+}
+async function choose(files) {
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByTestId('pipeline-upload-gallery').click();
+  await (await chooser).setFiles(files);
+}
+
+async function customer(browser) {
+  page = await newPage(browser, PHONE);
+  const email = `maya-${Date.now()}@example.com`;
+  const thumb = () => page.locator('[data-testid^=reel-thumb]').first();
+
+  await step('a visitor lands on the clips without signing in', async () => { await page.goto(BASE); await thumb().waitFor(); });
+  await step('a wrong password is explained', async () => {
+    await page.goto(`${BASE}/login`);
+    await page.getByTestId('login-email').fill('nobody@example.com');
+    await page.getByTestId('login-password').fill('wrong-pass');
+    await page.getByTestId('login-submit').click();
+    await page.getByText('The email or password is not right.').first().waitFor();
+  });
+  await step('sign-up waits for the e-mail to be verified', async () => {
+    await page.goto(`${BASE}/register`);
+    await page.getByTestId('register-email').fill(email);
+    await page.getByTestId('register-password').fill('secret-pass1');
+    await page.getByTestId('register-continue').click();
+    await page.getByTestId('register-verified').click();
+    await page.getByTestId('register-verify-error').waitFor();
+  });
+  await step('opening the link in the e-mail finishes sign-up', async () => {
+    const codes = await (await fetch(`${process.env.E2E_AUTH_URL}/emulator/v1/projects/demo-sportreel/tenants/demo-tenant/oobCodes`)).json();
+    await fetch(codes.oobCodes.filter((code) => code.email === email).pop().oobLink);
+    await page.getByTestId('register-name').waitFor({ timeout: 15_000 });
+    await page.getByTestId('register-name').fill('Maya Levi');
+    await page.getByTestId('register-finish').click();
+    await thumb().waitFor();
+    await shot('discover-phone');
+  });
+  await step('a reload keeps the customer signed in, with their name', async () => {
+    await page.goto(`${BASE}/profile`);
+    await page.getByText('Maya Levi').first().waitFor();
+  });
+  await step('a new name is kept', async () => {
+    await page.getByTestId('profile-name-input').fill('Maya L');
+    const saved = page.waitForResponse((r) => r.url().includes('/api/me/profile') && r.request().method() !== 'GET');
+    await page.getByTestId('profile-save-name').click();
+    await saved;
+    await page.reload();
+    await page.getByText('Maya L', { exact: true }).first().waitFor();
+  });
+  await step('a support question is sent', async () => {
+    await page.goto(`${BASE}/support/new`);
+    await page.locator('textarea').first().fill('Where is my clip?');
+    const sent = page.waitForResponse((r) => r.url().includes('/api/support/tickets') && r.request().method() === 'POST');
+    await page.locator('[data-testid*=send],[data-testid*=submit]').first().click();
+    check((await sent).status() === 201, 'the question was not stored');
+  });
+  await step('the preview plays and can be paused', async () => {
+    await page.goto(`${BASE}/reel/demo-reel-0001`);
+    await page.getByTestId('reel-price').waitFor();
+    await page.waitForFunction(() => { const v = document.querySelector('video'); return v && !v.paused && v.currentTime > 0; });
+    await page.getByTestId('player-toggle').click();
+    await page.waitForFunction(() => document.querySelector('video').paused);
+    await shot('reel-phone');
+  });
+  await step('buying leads to the payment step', async () => {
+    await page.getByTestId('reel-buy').click();
+    await page.getByTestId('checkout-continue').waitFor();
+  });
+  await step('sold and missing clips are explained', async () => {
+    await page.goto(`${BASE}/reel/demo-reel-0007`);
+    await page.getByTestId('reel-sold').waitFor();
+    await page.goto(`${BASE}/reel/does-not-exist`);
+    await page.getByText('Clip unavailable').waitFor();
+  });
+  return page;
+}
+
+async function operator(browser, signedIn) {
+  page = await newPage(browser, DESKTOP, await signedIn.context().storageState({ indexedDB: true }));
+  const open = (screen) => page.getByTestId(`operator-nav-${screen}`).click();
+
+  await step('the operator unlocks the console with the secret', async () => {
+    await page.goto(`${BASE}/profile`);
+    const logo = page.getByTestId('profile-operator-entry');
+    for (let i = 0; i < 5; i += 1) await logo.click();
+    await page.getByTestId('operator-secret-input').fill(SECRET);
+    await page.getByTestId('operator-secret-save').click();
+    await page.getByText('Secret is configured on this device').waitFor();
+  });
+  for (const screen of ['analytics', 'pricing', 'reels', 'athletes', 'support', 'pipeline', 'review']) {
+    await step(`the ${screen} screen loads its data`, async () => {
+      await open(screen);
+      await page.waitForURL(new RegExp(screen));
+      await page.waitForLoadState('networkidle').catch(() => {});
+      check(await page.getByTestId('operator-load-error').count() === 0, 'the screen shows a loading error');
+    });
+  }
+  await step('a price is checked and stored in agorot', async () => {
+    await open('pricing');
+    const input = page.getByTestId('pricing-input-cycling');
+    await input.fill('1');
+    check(await page.getByTestId('pricing-save-cycling').isDisabled(), 'a price under 2 shekels can be saved');
+    await input.fill('64.5');
+    const saved = page.waitForResponse((r) => r.url().includes('/api/pricing') && r.request().method() === 'POST');
+    await page.getByTestId('pricing-save-cycling').click();
+    check((await saved).ok(), 'the price was refused');
+    const { body } = await api('/api/pricing');
+    check(body.pricing.find((row) => row.sport === 'cycling').price_ils === 6450, 'another price was stored');
+  });
+  await step('a support reply is stored', async () => {
+    await open('support');
+    await page.getByLabel('Reply').first().fill('We are on it');
+    const sent = page.waitForResponse((r) => r.request().method() === 'PATCH');
+    await page.getByText('Send Reply').first().click();
+    check((await sent).ok(), 'the reply was refused');
+  });
+
+  await step('a small video is uploaded and verified', async () => {
+    await open('pipeline');
+    await choose({ name: 'DJI_0001.mp4', mimeType: 'video/mp4', buffer: Buffer.alloc(200_000, 7) });
+    await page.getByTestId('upload-item-status-verified').waitFor({ timeout: 30_000 });
+    await closeMessages();
+  });
+  await step('large videos are sent in parts, with a request to keep the tab open', async () => {
+    const files = [['big-1.mp4', 40, 5], ['big-2.mp4', 33, 6]].map(([name, megabytes, fill]) => {
+      const file = path.join(OUT, name);
+      fs.writeFileSync(file, Buffer.alloc(megabytes * 1_048_576, fill));
+      return file;
+    });
+    const parts = [];
+    page.on('request', (r) => r.method() === 'PUT' && r.url().includes('partNumber=') && parts.push(r.url()));
+    await choose(files);
+    await page.getByTestId('pipeline-upload-keep-open').waitFor();
+    await page.getByTestId('upload-item-status-verified').nth(1).waitFor({ timeout: 45_000 });
+    files.forEach((file) => fs.rmSync(file));
+    check(parts.length > 2, `only ${parts.length} parts were sent`);
+    await shot('upload-desktop');
+    await closeMessages();
+  });
+  await step('a run is requested once, and a second one is refused', async () => {
+    await page.getByTestId('pipeline-run').click();
+    await page.getByTestId('confirm-dialog-host').waitFor();
+    await closeMessages();
+    check(jobs().filter((job) => job.PIPELINE_MODE === 'run' && job.TRACKED_RUN_ID).length === 1, 'the pipeline job was not requested once');
+    check((await api('/api/operator/pipeline/start-raw', { method: 'POST' })).status === 409, 'a second run was accepted');
+  });
+
+  const mixed = 'review/surf_two_videos_part1.mp4';
+  await step('a draft is refused when it failed QA or its athlete was not confirmed', async () => {
+    check((await approve({ file_id: 'review/surf_dan_part1.mp4', same_athlete_confirmed_for: 'r3' })).status === 409, 'a failed draft was approved');
+    check((await approve({ file_id: mixed })).status === 409, 'approved without an answer');
+    check((await approve({ file_id: mixed, same_athlete_confirmed_for: 'older' })).status === 409, 'approved with an answer about another version');
+  });
+  await step('the operator approves a draft', async () => {
+    await open('review');
+    await page.getByTestId('review-approve-surf_maya_part1_mp4').click();
+    const approved = page.waitForResponse((r) => r.url().includes('/drafts/approve'));
+    await page.getByText('Approve', { exact: true }).last().click();
+    check((await approved).ok(), 'the approval was refused');
+    await closeMessages();
+  });
+  await step('the operator confirms that one athlete is in both videos', async () => {
+    await shot('review-desktop');
+    await page.getByText('Confirm athlete and approve').first().click();
+    const approved = page.waitForResponse((r) => r.url().includes('/drafts/approve'));
+    await page.getByText('Same athlete, approve').last().click();
+    check((await approved).ok(), 'the approval was refused');
+    await closeMessages();
+    const delivered = jobs().filter((job) => job.PIPELINE_MODE === 'deliver').map((job) => job.DELIVERY_APPROVED_FILE_NAME);
+    check(delivered.length === 2, `delivery was requested for ${JSON.stringify(delivered)}`);
+  });
+  await step('a failed request is shown, and trying again works', async () => {
+    await page.route('**/api/analytics', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"boom"}' }));
+    await open('analytics');
+    await page.getByTestId('operator-load-error').first().waitFor();
+    await page.unroute('**/api/analytics');
+    await page.getByText('Try Again').first().click();
+    await page.getByText('Conversion Funnel').waitFor();
+  });
+  await step('cleaning removes the edited videos after a confirmation, and never an original', async () => {
+    const db = new Client({ connectionString: process.env.DATABASE_URL });
+    await db.connect();
+    await db.query("UPDATE pipeline_runs SET status = 'succeeded', finished_at = now()");
+    await db.query("UPDATE delivery_runs SET status = 'failed', finished_at = now()");
+    await db.end();
+    const stored = async (prefix) => (await (await fetch(`${process.env.R2_ENDPOINT_URL}/${process.env.R2_BUCKET}?list-type=2&prefix=${prefix}`)).text()).split('<Key>').length - 1;
+    const originals = await stored('raw/');
+    check(originals === 3 && await stored('review/') > 0, 'the uploads and drafts are not in storage');
+    await open('pipeline');
+    await page.getByTestId('clean-video-storage-open').click();
+    await page.getByTestId('clean-video-storage-preview').waitFor();
+    await page.getByTestId('clean-video-storage-understand').click();
+    await page.getByTestId('clean-video-storage-confirm').click();
+    await page.getByTestId('clean-video-storage-success').waitFor({ timeout: 30_000 });
+    check(await stored('review/') === 0, 'drafts are still in storage');
+    check(await stored('reels/') === 0, 'published clips are still in storage');
+    check(await stored('raw/') === originals, 'original videos were deleted');
+    await page.getByTestId('clean-video-storage-done').click();
+  });
+  await page.setViewportSize(PHONE);
+  await step('the operator screens fit a phone', async () => {
+    for (const screen of ['pipeline', 'review']) {
+      await open(screen);
+      await page.waitForLoadState('networkidle').catch(() => {});
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      check(wide <= 0, `${screen} is ${wide}px too wide`);
+      await shot(`${screen}-phone`);
+    }
+  });
+}
+
+async function afterPayment(signedIn) {
+  page = signedIn;
+  await step('the payment page waits for confirmation, then offers the download', async () => {
+    let asked = 0;
+    await page.route('**/api/checkout/session?*', (route) => {
+      asked += 1;
+      const body = asked < 2 ? { paid: false, status: 'checkout_created' } : { paid: true, delivery_ready: true, download_url: `${BASE}/x` };
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
+    });
+    await page.goto(`${BASE}/checkout/success?session_id=cs_1`);
+    await page.getByText('Confirming your payment').waitFor();
+    await page.getByText('Download full clip').waitFor();
+    await page.goto(`${BASE}/checkout/cancel`);
+    await page.getByText('No charge was made').waitFor();
+  });
+  await step('signing out works', async () => {
+    await page.goto(`${BASE}/profile`);
+    await page.getByTestId('profile-sign-out').click();
+    await page.getByText('Sign in to view your profile').waitFor();
+  });
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  const signedIn = await customer(browser);
+  await operator(browser, signedIn);
+  await afterPayment(signedIn);
+  await browser.close();
+  const errors = [...new Set(pageErrors)];
+  if (errors.length) console.log(`Unexpected page errors:\n${errors.join('\n')}`);
+  console.log(`${results.filter(Boolean).length}/${results.length} journeys passed`);
+  process.exit(results.every(Boolean) && !errors.length ? 0 : 1);
+})().catch((error) => { console.error(error); process.exit(1); });

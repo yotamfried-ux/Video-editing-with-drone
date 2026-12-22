@@ -2,7 +2,7 @@ import { apiFetch } from '@/shared/lib/api';
 import { getCurrentIdToken, signOutFirebase } from '@/shared/lib/firebase';
 
 /**
- * Permanently delete the signed-in account (App Store 5.1.1(v), Google Play account deletion).
+ * Permanently delete the signed-in account.
  * The server identifies the account from the caller's verified Firebase ID token.
  */
 export async function deleteAccount(): Promise<void> {

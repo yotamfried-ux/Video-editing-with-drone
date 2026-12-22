@@ -21,7 +21,6 @@ export type DurableMultipartUpload = {
   partSizeBytes: number;
   expectedPartCount: number;
   completedParts: DurableMultipartPart[];
-  temporaryUris: string[];
   status: 'uploading' | 'completing' | 'cleanup_pending' | 'failed';
   createdAt: string;
   updatedAt: string;
@@ -68,7 +67,6 @@ function isValidUpload(value: unknown): value is DurableMultipartUpload {
     && Number.isSafeInteger(upload.expectedPartCount)
     && Number(upload.expectedPartCount) > 0
     && Array.isArray(upload.completedParts)
-    && Array.isArray(upload.temporaryUris)
     && ['uploading', 'completing', 'cleanup_pending', 'failed'].includes(upload.status ?? '')
     && typeof upload.createdAt === 'string'
     && typeof upload.updatedAt === 'string';
@@ -161,7 +159,7 @@ export function getOrCreatePendingMultipartStart(input: {
     if (existing) return existing;
 
     const now = new Date().toISOString();
-    const requestId = `android_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}_${Math.random().toString(36).slice(2, 10)}`;
+    const requestId = `web_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}_${Math.random().toString(36).slice(2, 10)}`;
     const pending: PendingMultipartStart = {
       requestId,
       sourceUri: input.sourceUri,
@@ -205,9 +203,4 @@ export function removeDurableMultipartUpload(localId: string): Promise<void> {
     ledger.uploads = ledger.uploads.filter((upload) => upload.localId !== localId);
     await writeLedger(ledger);
   });
-}
-
-export async function activeMultipartTemporaryUris(): Promise<ReadonlySet<string>> {
-  const uploads = await listDurableMultipartUploads();
-  return new Set(uploads.flatMap((upload) => upload.temporaryUris));
 }

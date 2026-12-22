@@ -1,4 +1,4 @@
-name: Payment Plugin and Store Readiness Check
+name: Payment Plugin Check
 
 on:
   workflow_dispatch:

@@ -4,7 +4,7 @@ import { pgQuery } from '@/lib/database';
 import { enforceRateLimit } from '@/lib/ratelimit';
 
 /**
- * Delete the caller's own account (App Store guideline 5.1.1(v), Google Play account-deletion policy).
+ * Delete the caller's own account.
  *
  * The caller proves who they are with their Firebase ID token (SportReel tenant); the user id
  * to delete is read from the verified token and mapped to `public.app_users.id`, never from the

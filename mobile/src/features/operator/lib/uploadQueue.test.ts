@@ -1,6 +1,7 @@
 import {
   assignSharedUploadBatchId,
   createClientBatchId,
+  hasIncompleteUploads,
   isRetryableUploadError,
   runQueue,
   withRetry,
@@ -35,6 +36,15 @@ describe('upload batch identity', () => {
       { batch_id: 'batch_a' },
       { batch_id: 'batch_b' },
     ])).toThrow('Selected uploads span multiple durable batches');
+  });
+});
+
+describe('hasIncompleteUploads', () => {
+  it('is false only when every video is verified', () => {
+    expect(hasIncompleteUploads([])).toBe(false);
+    expect(hasIncompleteUploads([{ status: 'verified' }, { status: 'verified' }])).toBe(false);
+    expect(hasIncompleteUploads([{ status: 'verified' }, { status: 'uploading' }])).toBe(true);
+    expect(hasIncompleteUploads([{ status: 'failed' }])).toBe(true);
   });
 });
 

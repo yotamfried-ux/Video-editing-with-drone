@@ -31,6 +31,7 @@ Only the providers in the table above are in use. Do not initialize any other ho
 
 - Staging URLs: `https://video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app` (HTTP 200) and `https://sportreel-studio-staging-fmgnh3sbfa-uc.a.run.app` (HTTP 403 auth gate).
 - CI: GitHub Actions. `cloudbuild.yaml` runs the Python tests.
+- Client: a web app only. `mobile/` holds its source (Expo web); there is no Android or iOS build. Browser test of the whole app: `e2e/run.sh`, workflow `Web App E2E`.
 - Releases: `.github/workflows/deploy.yml` on every merge to `main`. Setup, order of steps and rollback: [docs/infrastructure/DEPLOY.md](docs/infrastructure/DEPLOY.md).
 - Live checks of any address: `scripts/live_check.py`, `scripts/live_browser_check.cjs` and the `Live check` workflow. All read-only.
 - `sportreel-studio-staging` is not released from here: the entry point it runs with is not in this repository.

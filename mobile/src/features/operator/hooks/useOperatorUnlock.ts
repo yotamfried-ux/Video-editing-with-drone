@@ -1,27 +1,36 @@
 import { create } from 'zustand';
-import * as LocalAuthentication from 'expo-local-authentication';
+import { verifyRegisteredBrowserBiometric } from '../lib/browserBiometric';
+
+const UNLOCK_TTL_MS = 60 * 60 * 1000;
+let lockTimer: ReturnType<typeof setTimeout> | null = null;
 
 interface OperatorUnlockState {
   unlocked: boolean;
-  /** Runs biometric auth (no-op if already unlocked). Returns success. */
   unlock: () => Promise<boolean>;
   lock: () => void;
 }
 
-// Session-scoped operator unlock. Biometric runs once at the entry point
-// (profile 5-tap); every (operator) screen just checks the flag. This avoids
-// re-prompting on every internal navigation and the remount loops caused by
-// wrapping the navigator in an auth gate.
+/**
+ * WEB-04: Browser operator unlock state (auto-locks after 60m or Exit without wiping
+ * the encrypted WebCrypto IndexedDB device vault; explicit Remove in Settings clears it).
+ */
 export const useOperatorUnlock = create<OperatorUnlockState>((set, get) => ({
   unlocked: false,
   unlock: async () => {
-    if (get().unlocked) return true;
-    const result = await LocalAuthentication.authenticateAsync({
-      promptMessage: 'Operator access requires authentication',
-      fallbackLabel: 'Use Passcode',
-    });
-    if (result.success) set({ unlocked: true });
-    return result.success;
+    const ok = await verifyRegisteredBrowserBiometric();
+    if (!ok) return false;
+    if (lockTimer) clearTimeout(lockTimer);
+    lockTimer = setTimeout(() => {
+      get().lock();
+    }, UNLOCK_TTL_MS);
+    set({ unlocked: true });
+    return true;
   },
-  lock: () => set({ unlocked: false }),
+  lock: () => {
+    if (lockTimer) {
+      clearTimeout(lockTimer);
+      lockTimer = null;
+    }
+    set({ unlocked: false });
+  },
 }));

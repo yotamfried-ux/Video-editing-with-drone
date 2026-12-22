@@ -23,7 +23,7 @@ export default function ReelScreen() {
   const { data, loading, error } = useReelStream(token);
   const { ownership, status: ownershipStatus, ownershipError, refresh: refreshOwnership, busy, error: followError, setFollowing } = useReelOwnership(token);
   const [ended, setEnded] = useState(false);
-  // Android 16 draws under the system bars: keep the controls clear of them on every device.
+  // Keep the controls clear of a phone's notch and home bar.
   const insets = useSafeAreaInsets();
   const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
   const goBack = () => (router.canGoBack() ? router.back() : router.replace('/(tabs)/discover'));
@@ -115,7 +115,7 @@ export default function ReelScreen() {
                 <View style={{ flex: 1 }}>
                   <Text variant="body">Tell me about more clips of this athlete</Text>
                   <Text variant="caption" color={Colors.textSecondary}>
-                    We will send a notification when a new clip of them is ready.
+                    We will e-mail you when a new clip of them is ready.
                   </Text>
                 </View>
                 <Switch
