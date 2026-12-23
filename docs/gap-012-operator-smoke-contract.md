@@ -23,4 +23,4 @@ Operator Smoke now has a deploy-free CI check for:
 - PASS report rendering
 - FAIL report rendering
 
-This closes a non-deploy validation gap and does not require Vercel.
+This closes a non-deploy validation gap and does not require the web host.

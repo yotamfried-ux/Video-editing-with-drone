@@ -25,6 +25,8 @@ class OnsetPolicy:
     max_lead_sec: float = 2.0
     step_sec: float = 1.0
     in_progress_min_relative_motion: float | None = None
+    # What the build-up looks like, for the model that looks at the seconds before the start (pipeline.observed_onset).
+    buildup_description: str = "the run-up or first movement that leads straight into the action"
 
 
 @dataclass(frozen=True)

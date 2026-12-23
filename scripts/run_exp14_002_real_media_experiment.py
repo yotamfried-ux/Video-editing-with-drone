@@ -294,7 +294,7 @@ def main() -> int:
 
         worker_env = {
             k: v for k, v in os.environ.items()
-            if not k.startswith(("R2_", "CLOUDFLARE_", "SUPABASE_"))
+            if not k.startswith(("R2_", "CLOUDFLARE_", "DB_REST_", "DATABASE_", "CLOUD_SQL_"))
         }
         worker_env["PYTHONPATH"] = os.pathsep.join([str(ROOT), str(ROOT / "scripts")])
 

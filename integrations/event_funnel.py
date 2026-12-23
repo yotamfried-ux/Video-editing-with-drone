@@ -16,6 +16,7 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 _lock = threading.Lock()
+_left_out: dict[str, str] = {}      # event_uid -> why this run left the event out of every reel
 
 
 def _path() -> str:
@@ -42,3 +43,42 @@ def record_compile(athlete: str, appearances: Any, reels: Any) -> None:
                sources=[os.path.basename(str(a.get("path", ""))) for a in apps])
     except Exception as exc:
         logger.debug("event funnel compile record failed: %s", exc)
+
+
+def _windows(event: dict[str, Any]) -> list[list[float]]:
+    """Every window this event was known by, because later stages move `start` and `end`."""
+    origin = event.get("chunk_source_start") or 0.0
+    analyzer = event.get("analyzer_window") if isinstance(event.get("analyzer_window"), dict) else {}
+    pairs = [(event.get("start"), event.get("end")), (analyzer.get("start"), analyzer.get("end"))]
+    try:
+        pairs.append((float(origin) + float(event["chunk_local_start"]), float(origin) + float(event["chunk_local_end"])))
+    except (KeyError, TypeError, ValueError):
+        pass
+    out: list[list[float]] = []
+    for start, end in pairs:
+        try:
+            pair = [round(float(start), 3), round(float(end), 3)]
+        except (TypeError, ValueError):
+            continue
+        if pair not in out:
+            out.append(pair)
+    return out
+
+
+def record_left_out(source: Any, event: dict[str, Any], reason: str, *, person_id: Any = None) -> None:
+    """An analysed event is deliberately left out of every reel. EVERY stage that does this must call it: the
+    decision audit reads these rows, and an athlete whose event vanishes without one fails the publishable gate."""
+    if event.get("event_uid"):
+        _left_out[str(event["event_uid"])] = reason
+    try:
+        record("event_left_out", source=os.path.basename(str(source or "")), reason=reason,
+               person_id=str(person_id or event.get("person_id") or ""), event_uid=event.get("event_uid"),
+               event_type=event.get("type"), windows=_windows(event))
+    except Exception as exc:
+        logger.debug("event funnel left-out record failed: %s", exc)
+
+
+def all_left_out_reason(events: list[dict[str, Any]]) -> str | None:
+    """Why an athlete has no reel, when every one of their events was deliberately left out; None if one just vanished."""
+    reasons = [_left_out.get(str(event.get("event_uid") or "")) for event in events]
+    return ";".join(sorted(set(reasons))) if reasons and all(reasons) else None  # type: ignore[arg-type]

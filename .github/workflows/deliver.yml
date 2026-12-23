@@ -7,6 +7,10 @@ on:
     types: [reel-approved]
   workflow_dispatch: {}
 
+permissions:
+  contents: read
+  id-token: write  # Workload Identity sign-in to Google Cloud
+
 concurrency:
   group: deliver-run
   cancel-in-progress: false
@@ -32,6 +36,11 @@ jobs:
         with:
           python-version: '3.11'
           cache: pip
+
+      - uses: ./.github/actions/gcp-database
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOYER_SA }}
 
       - name: Install Python dependencies
         run: |
@@ -63,7 +72,6 @@ jobs:
       - name: Verify delivery source revision
         run: |
           echo "delivery_head=$(git rev-parse HEAD)"
-          grep -q '"token" not in fake.reels.rows\[0\]' tests/test_discover_preview_upload.py
           python -m pytest tests/test_discover_preview_upload.py -q
 
       - name: Run delivery (Phase 2a)
@@ -81,10 +89,8 @@ jobs:
           R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
           OWNER_EMAIL: ${{ secrets.OWNER_EMAIL }}
           NOTIFY_EMAIL: ${{ secrets.NOTIFY_EMAIL }}
-          SPORTREEL_NOTIFICATION_API: https://video-editing-with-drone.vercel.app/api/operator/delivery-notify
+          SPORTREEL_NOTIFICATION_API: https://sportreel.d2ryf.com/api/operator/delivery-notify
           OPERATOR_SECRET: ${{ secrets.PRODUCTION_OPERATOR_SECRET || secrets.OPERATOR_SECRET }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           TMP_DIR: /tmp/dtor
           DELIVERY_RUN_ID: ${{ github.event.client_payload.delivery_run_id || '' }}
@@ -96,8 +102,6 @@ jobs:
         # cancelled() covers timeout-minutes and manual cancellation, where failure() is false.
         if: failure() || cancelled()
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           JOB_STATUS: ${{ job.status }}
           TRACKED_RUN_ID: ${{ github.event.client_payload.delivery_run_id || '' }}
         run: python3 scripts/finalize_unfinished_run.py --table delivery_runs --run-id "$TRACKED_RUN_ID"

@@ -9,6 +9,8 @@ interface StreamData {
   previewSeconds?: number | null;
   fullSeconds?: number | null;
   sold?: boolean;
+  /** Price in agorot; null when it is not configured or the clip was sold. */
+  priceIls?: number | null;
 }
 
 export function useReelStream(token: string) {

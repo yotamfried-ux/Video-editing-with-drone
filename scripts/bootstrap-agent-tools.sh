@@ -78,29 +78,5 @@ fi
 say "Graphify MCP is persisted by project .mcp.json"
 echo "Claude Code may request a one-time trust approval for project MCP servers on a fresh host."
 
-if have_version maestro "$MAESTRO_VERSION"; then
-  say "Maestro $MAESTRO_VERSION already installed; skipping"
-else
-  say "Installing Maestro $MAESTRO_VERSION"
-  if ! command -v java >/dev/null 2>&1; then
-    echo "Java 17+ is required by Maestro." >&2
-    exit 2
-  fi
-  if ! command -v unzip >/dev/null 2>&1; then
-    echo "unzip is required to install Maestro." >&2
-    exit 2
-  fi
-  install_root="$HOME/.cache/sportreel-tools/maestro/$MAESTRO_VERSION"
-  zip_file="$(mktemp --suffix=.zip)"
-  trap 'rm -f "$zip_file"' EXIT
-  curl -fsSL     "https://github.com/mobile-dev-inc/Maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"     -o "$zip_file"
-  rm -rf "$install_root"
-  mkdir -p "$install_root"
-  unzip -q "$zip_file" -d "$install_root"
-  ln -sfn "$install_root/maestro/bin/maestro" "$HOME/.local/bin/maestro"
-  rm -f "$zip_file"
-  trap - EXIT
-fi
-
 say "Verifying final tool state"
 exec bash "$ROOT/scripts/verify-agent-tools.sh"

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
 import { requireOperator } from '@/lib/operator-auth';
 
 // GET /api/analytics — operator-only revenue + funnel summary.
@@ -18,23 +18,23 @@ export async function GET(req: NextRequest) {
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
 
   const [todayRes, weekRes, monthRes, reelsRes, funnelRes] = await Promise.all([
-    supabaseAdmin
+    dbClient
       .from('analytics_events')
       .select('revenue_ils')
       .eq('event_type', 'payment_completed')
       .gte('created_at', todayStart),
-    supabaseAdmin
+    dbClient
       .from('analytics_events')
       .select('revenue_ils')
       .eq('event_type', 'payment_completed')
       .gte('created_at', weekStart),
-    supabaseAdmin
+    dbClient
       .from('analytics_events')
       .select('revenue_ils')
       .eq('event_type', 'payment_completed')
       .gte('created_at', monthStart),
-    supabaseAdmin.from('reels').select('status'),
-    supabaseAdmin.from('analytics_events').select('event_type'),
+    dbClient.from('reels').select('status'),
+    dbClient.from('analytics_events').select('event_type'),
   ]);
 
   const sum = (rows: { revenue_ils: number | null }[] | null) =>

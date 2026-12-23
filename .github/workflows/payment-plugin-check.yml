@@ -1,4 +1,4 @@
-name: Payment Plugin and Store Readiness Check
+name: Payment Plugin Check
 
 on:
   workflow_dispatch:
@@ -9,6 +9,15 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,4 +37,9 @@ jobs:
         working-directory: web-api
         env:
           NODE_ENV: test
-        run: npx -y tsx@4.20.6 --test scripts/entitlement-adversarial.test.ts
+          PGHOST: localhost
+          PGUSER: postgres
+          TEST_DATABASE_URL: postgresql://postgres@localhost:5432/sportreel_test
+        run: |
+          bash scripts/prepare-test-db.sh sportreel_test
+          npx -y tsx@4.20.6 --test scripts/entitlement-adversarial.test.ts

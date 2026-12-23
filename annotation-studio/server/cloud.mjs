@@ -131,8 +131,8 @@ const baseName = key => key.slice(key.lastIndexOf('/') + 1);
 export const SOURCE_PREFIXES = ['raw/', 'processed/'];                 // originals only; review/ approved/ previews/ are outputs
 const STATE_PREFIX = 'metadata/source_state/';
 
-/** Durable upload records exported from Supabase (source_uploads rows) or from raw_recovery.py's report. */
-/** Minimal RFC-4180 CSV reader (quoted fields, doubled quotes, CRLF) for a Supabase "export as CSV" of source_uploads. */
+/** Durable upload records exported from the database (source_uploads rows) or from raw_recovery.py's report. */
+/** Minimal RFC-4180 CSV reader (quoted fields, doubled quotes, CRLF) for a "CSV export" of source_uploads. */
 export function parseCsv(text) {
   const rows = []; let row = [], cur = '', q = false;
   for (let i = 0; i < text.length; i++) {

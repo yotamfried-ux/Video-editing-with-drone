@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
 import { requireOperator } from '@/lib/operator-auth';
 import type { OperatorSuggestion, OperatorSupportResponse, OperatorSupportTicket } from '@/types/operator-contracts';
 
@@ -12,11 +12,11 @@ export async function GET(req: NextRequest) {
   }
 
   const [tickets, suggestions] = await Promise.all([
-    supabaseAdmin
+    dbClient
       .from('support_tickets')
       .select('id, message, status, operator_reply, created_at')
       .order('created_at', { ascending: false }),
-    supabaseAdmin
+    dbClient
       .from('suggestions')
       .select('id, message, created_at')
       .order('created_at', { ascending: false }),

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Behavioral authorization-boundary probe for the Next.js web-api.
 
-Starts the *built* web-api (`next start`) against a recording stub of the
-Supabase REST surface, then for every operator-protected handler (discovered
+Starts the *built* web-api (`next start`) against a real PostgreSQL built from the
+repository migrations, reached through a proxy that records every SQL statement, then for every operator-protected handler (discovered
 from source: any handler whose body calls ``requireOperator``, plus re-export
 aliases of one) proves:
 
@@ -11,14 +11,15 @@ aliases of one) proves:
   rate-limit row, no write) -- i.e. authorization happens first.
 
 A positive control sends the correct secret to every protected GET handler and
-requires that it gets past the gate (not 401) and reaches the stub backend, so
+requires that it gets past the gate (not 401) and reaches the database, so
 the probe cannot pass vacuously against a server that rejects everything.
 
 It also checks public Discover input normalization: hostile ``page``/``limit``
 values on ``GET /api/sessions`` must reach the backend as a numeric range with
 offset >= 0 and 1 <= limit <= 50 (never NaN / negative).
 
-Usage (after `npm ci && npx next build` in web-api/):
+Usage (after `npm ci && npx next build` in web-api/, and web-api/scripts/prepare-test-db.sh sportreel_test):
+    TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:5432/sportreel_test \
     python scripts/web_api_operator_auth_boundary.py
 """
 from __future__ import annotations
@@ -34,7 +35,6 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -97,34 +97,56 @@ def protected_handlers() -> list[tuple[str, str]]:
     return sorted((m, route_url(r)) for r, ms in found.items() for m in ms)
 
 
-class RecordingBackend:
-    def __init__(self) -> None:
+class RecordingDatabase:
+    """TCP proxy in front of PostgreSQL that records the SQL text of every statement the server sends."""
+
+    def __init__(self, upstream: str) -> None:
+        parts = urllib.parse.urlsplit(upstream)
         self.calls: list[str] = []
-        backend = self
+        self.target = (parts.hostname or "127.0.0.1", parts.port or 5432)
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        user = (parts.username or "postgres") + (f":{parts.password}" if parts.password else "")
+        self.url = parts._replace(netloc=f"{user}@127.0.0.1:{self.listener.getsockname()[1]}").geturl()
+        threading.Thread(target=self._accept, daemon=True).start()
 
-        class Handler(BaseHTTPRequestHandler):
-            def _any(self) -> None:
-                length = int(self.headers.get("Content-Length") or 0)
-                if length:
-                    self.rfile.read(length)
-                backend.calls.append(f"{self.command} {self.path}")
-                body = b"[]"
-                if "/rpc/consume_api_rate_limit" in self.path:
-                    body = json.dumps([{"allowed": True}]).encode()
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+    def _accept(self) -> None:
+        while True:
+            try:
+                client, _ = self.listener.accept()
+            except OSError:
+                return
+            server = socket.create_connection(self.target)
+            threading.Thread(target=self._to_server, args=(client, server), daemon=True).start()
+            threading.Thread(target=self._to_client, args=(server, client), daemon=True).start()
 
-            do_GET = do_POST = do_PATCH = do_DELETE = do_HEAD = do_PUT = _any
+    def _to_client(self, server: socket.socket, client: socket.socket) -> None:
+        try:
+            while data := server.recv(65536):
+                client.sendall(data)
+        except OSError:
+            pass
+        client.close()
 
-            def log_message(self, *args) -> None:
-                pass
-
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.url = f"http://127.0.0.1:{self.server.server_port}"
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+    def _to_server(self, client: socket.socket, server: socket.socket) -> None:
+        # Client messages are: [type byte][int32 length][payload]; only the first (startup) has no type byte.
+        buffer, typed = b"", 0
+        try:
+            while data := client.recv(65536):
+                buffer += data
+                while len(buffer) >= typed + 4:
+                    end = typed + int.from_bytes(buffer[typed:typed + 4], "big")
+                    if len(buffer) < end:
+                        break
+                    kind, payload, buffer = buffer[:typed], buffer[typed + 4:end], buffer[end:]
+                    typed = 1
+                    if kind == b"Q":
+                        self.calls.append(payload.split(b"\0")[0].decode())
+                    elif kind == b"P":
+                        self.calls.append(payload.split(b"\0")[1].decode())
+                server.sendall(data)
+        except OSError:
+            pass
+        server.close()
 
 
 def free_port() -> int:
@@ -157,15 +179,17 @@ def main() -> int:
         print("FAIL web-api is not built; run `npx next build` in web-api/ first", file=sys.stderr)
         return 1
 
-    backend = RecordingBackend()
+    upstream = os.getenv("TEST_DATABASE_URL", "").strip()
+    if not upstream:
+        print("FAIL TEST_DATABASE_URL is required", file=sys.stderr)
+        return 1
+    backend = RecordingDatabase(upstream)
     port = free_port()
     env = {k: v for k, v in os.environ.items()
-           if not k.startswith(("SUPABASE_", "GITHUB_", "UPSTASH_", "R2_", "STRIPE_", "RESEND_"))}
-    env.update(SUPABASE_URL=backend.url, SUPABASE_SERVICE_KEY="probe-service-key",
-               OPERATOR_SECRET=SECRET, NEXT_TELEMETRY_DISABLED="1",
+           if not k.startswith(("DB_REST_", "DATABASE_", "CLOUD_SQL_", "GITHUB_", "UPSTASH_", "R2_", "STRIPE_", "RESEND_"))}
+    env.update(DATABASE_URL=backend.url, OPERATOR_SECRET=SECRET, NEXT_TELEMETRY_DISABLED="1",
                NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost")
-    import shutil as _shutil
-    server = subprocess.Popen([_shutil.which("npx") or "npx", "next", "start", "-p", str(port)], cwd=WEB, env=env,
+    server = subprocess.Popen(["node", "node_modules/next/dist/bin/next", "start", "-p", str(port)], cwd=WEB, env=env,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     base = f"http://127.0.0.1:{port}"
     failures: list[str] = []
@@ -193,9 +217,8 @@ def main() -> int:
         for query in ("page=abc", "page=0", "page=-3", "limit=-5", "limit=abc", "limit=999", "page=2&limit=10"):
             before = len(backend.calls)
             status = request(base, "GET", f"/api/sessions?{query}", None)
-            calls = [c for c in backend.calls[before:] if "/rest/v1/reels" in c]
-            params = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(calls[0].split(" ", 1)[1]).query)) if calls else {}
-            offset, limit = params.get("offset", ""), params.get("limit", "")
+            sql = " ".join(c for c in backend.calls[before:] if "reels" in c)
+            limit, offset = (m.group(1) if (m := re.search(rf"\b{word}\s+(\S+)", sql, re.I)) else "" for word in ("limit", "offset"))
             if status != 200 or not (offset.isdigit() and limit.isdigit() and 1 <= int(limit) <= 50):
                 failures.append(f"[discover] /api/sessions?{query} -> {status}, offset={offset!r} limit={limit!r}")
 
@@ -207,7 +230,7 @@ def main() -> int:
             if status == 401:
                 failures.append(f"[positive] {method} {path} rejected the correct secret")
             reached += len(backend.calls) > before
-        # Some handlers read storage (R2/Drive) before Supabase, so only require
+        # Some handlers read storage (R2/Drive) before the database, so only require
         # that the authorized requests as a group demonstrably reach the backend.
         if not reached:
             failures.append("[positive] no authorized GET reached the backend; probe wiring is broken")
@@ -217,7 +240,7 @@ def main() -> int:
             server.wait(timeout=10)
         except subprocess.TimeoutExpired:
             server.kill()
-        backend.server.shutdown()
+        backend.listener.close()
 
     checked = len(handlers) * len(BAD_SECRETS)
     if failures:

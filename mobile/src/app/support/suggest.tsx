@@ -3,10 +3,8 @@ import {
   View,
   StyleSheet,
   KeyboardAvoidingView,
-  Platform,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { hapticSuccess } from '@/shared/lib/haptics';
 import { showAlert } from '@/shared/lib/alert';
 import { SafeArea } from '@/shared/components/SafeArea';
 import { Text } from '@/shared/components/Text';
@@ -38,16 +36,15 @@ export default function SuggestScreen() {
       return;
     }
     setSending(false);
-    await hapticSuccess();
     showAlert('Thank you!', 'Your suggestion helps us make better clips.', [
       { text: 'OK', onPress: () => router.back() },
     ]);
   };
 
   return (
-    <SafeArea>
+    <SafeArea width="form">
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior="height"
         style={styles.container}
       >
         <Text variant="display">Suggest an Improvement</Text>

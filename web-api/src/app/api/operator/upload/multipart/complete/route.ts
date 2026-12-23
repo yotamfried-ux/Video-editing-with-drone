@@ -17,9 +17,6 @@ import {
 export async function POST(req: NextRequest) {
   if (!requireOperator(req)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const limited = await enforceRateLimit(req, 'operator-multipart-complete', 30, 3600);
-  if (limited) return limited;
-
   let body: { upload_id?: string };
   try {
     body = await req.json();
@@ -29,6 +26,9 @@ export async function POST(req: NextRequest) {
 
   const uploadId = (body.upload_id ?? '').trim();
   if (!uploadId) return NextResponse.json({ error: 'upload_id required' }, { status: 400 });
+  // Per upload, not per caller: a day of 4K footage is thousands of parts and dozens of files.
+  const limited = await enforceRateLimit(req, 'operator-multipart-complete', 30, 3600, uploadId);
+  if (limited) return limited;
 
   try {
     const completion = await beginMultipartCompletion(uploadId);

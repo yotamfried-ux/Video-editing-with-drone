@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
+import { sendSupportReplyEmail } from '@/lib/email';
 import { requireOperator } from '@/lib/operator-auth';
 import { enforceRateLimit } from '@/lib/ratelimit';
 
@@ -8,7 +9,7 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   // Operator-only: replying to a support ticket impersonates SportReel support
-  // and pushes a notification to the athlete. Without this guard anyone could
+  // and e-mails the customer. Without this guard anyone could
   // forge replies (phishing). Mirrors the gate on /api/pricing. Authorize before
   // rate limiting so a rejected caller causes no backend write.
   if (!requireOperator(req)) {
@@ -25,7 +26,7 @@ export async function PATCH(
     return NextResponse.json({ error: 'Reply text required' }, { status: 400 });
   }
 
-  const { data: ticket } = await supabaseAdmin
+  const { data: ticket } = await dbClient
     .from('support_tickets')
     .update({
       operator_reply: reply,
@@ -33,30 +34,24 @@ export async function PATCH(
       replied_at: new Date().toISOString(),
     })
     .eq('id', id)
-    .select('user_id, reels(sport)')
+    .select('user_id')
     .single();
 
   if (!ticket) return NextResponse.json({ error: 'Ticket not found' }, { status: 404 });
 
-  // Push notification to athlete
-  const { data: profile } = await supabaseAdmin
-    .from('athlete_profiles')
-    .select('push_token')
-    .eq('user_id', ticket.user_id)
-    .single();
-
-  if (profile?.push_token) {
-    await fetch('https://exp.host/--/api/v2/push/send', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        to: profile.push_token,
-        title: 'Support reply from SportReel',
-        body: 'We replied to your support request. Tap to view.',
-        data: { screen: 'support' },
-      }),
-    }).catch(() => {}); // non-critical
+  // The reply is saved either way; the answer says whether the customer was also told by e-mail.
+  let emailed = false;
+  if (ticket.user_id) {
+    const { data: user } = await dbClient.from('app_users').select('email').eq('id', ticket.user_id).maybeSingle();
+    if (user?.email) {
+      try {
+        await sendSupportReplyEmail(String(user.email), reply);
+        emailed = true;
+      } catch (error) {
+        console.error('Support reply e-mail failed:', error instanceof Error ? error.message : 'unknown error');
+      }
+    }
   }
 
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, emailed });
 }

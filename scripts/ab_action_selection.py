@@ -7,7 +7,7 @@ noise), and each candidate variant. Selected actions are compared by time overla
 control. A variant passes only when its agreement with the control is within the noise floor of
 control-vs-control, so ordinary LLM randomness is not mistaken for a regression (or hidden by one).
 
-Nothing is written to storage or Supabase. The analysis cache is disabled so every run is a real call.
+Nothing is written to storage or the database. The analysis cache is disabled so every run is a real call.
 """
 from __future__ import annotations
 

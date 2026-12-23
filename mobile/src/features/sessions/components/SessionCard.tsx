@@ -10,16 +10,18 @@ interface Props {
 }
 
 export function SessionCard({ recording_date, sport, reelCount }: Props) {
-  const date = new Date(recording_date).toLocaleDateString('en-US', {
+  // A plain YYYY-MM-DD is a calendar day, not midnight UTC: parsed as UTC it shows the day before west of Greenwich.
+  const [y, m, d] = recording_date.slice(0, 10).split('-').map(Number);
+  const date = new Date(y, m - 1, d).toLocaleDateString('en-US', {
     weekday: 'long',
     month: 'long',
     day: 'numeric',
   });
   return (
     <View style={styles.header}>
-      <Text variant="title">{date}</Text>
+      <Text variant="headline">{date}</Text>
       <Text variant="caption" color={Colors.textSecondary}>
-        {sport} · {reelCount} clip{reelCount !== 1 ? 's' : ''}
+        {sport ? sport[0].toUpperCase() + sport.slice(1) : 'Session'} · {reelCount} clip{reelCount !== 1 ? 's' : ''}
       </Text>
     </View>
   );
@@ -28,6 +30,5 @@ export function SessionCard({ recording_date, sport, reelCount }: Props) {
 const styles = StyleSheet.create({
   header: {
     paddingVertical: Spacing.md,
-    paddingHorizontal: Spacing.md,
   },
 });

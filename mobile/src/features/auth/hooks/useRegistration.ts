@@ -1,55 +1,99 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { authedFetch } from '@/shared/lib/authedFetch';
-import { supabase } from '@/shared/lib/supabase';
+import { authErrorMessage } from '@/shared/lib/authErrors';
+import { refreshEmailVerified, sendVerificationEmail } from '@/shared/lib/firebase';
+import { sessionClient } from '@/shared/lib/session';
 
-type Step = 'credentials' | 'profile' | 'done';
+/** The API accepts only verified emails, so verification comes before anything that is saved on the server. */
+export type RegistrationStep = 'credentials' | 'verify' | 'profile' | 'done';
 
-export function useRegistration(initialStep: Step = 'credentials') {
-  const [step, setStep] = useState<Step>(initialStep);
+export function useRegistration(initialStep: 'credentials' | 'profile' = 'credentials') {
+  const [step, setStep] = useState<RegistrationStep>('credentials');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
-  const [userId, setUserId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
+  // Resuming (from sign-in, or after a page reload): continue at the first step that is still missing.
   useEffect(() => {
     if (initialStep === 'credentials') return;
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session) {
-        setUserId(session.user.id);
-        setEmail(session.user.email ?? '');
-      } else {
-        setStep('credentials');
-      }
+    sessionClient.auth.getUser().then(({ data: { user } }) => {
+      if (!user) return;
+      setEmail(user.email ?? '');
+      setStep(user.email_verified ? 'profile' : 'verify');
     });
   }, [initialStep]);
 
   const submitCredentials = async () => {
+    if (!email.trim()) {
+      setError('Enter your email address.');
+      return;
+    }
     if (password.length < 6) {
       setError('Password must be at least 6 characters');
       return;
     }
     setLoading(true);
     setError(null);
-    const { data, error: signUpError } = await supabase.auth.signUp({ email, password });
+    const { data, error: signUpError } = await sessionClient.auth.signUp({ email: email.trim(), password });
+    setLoading(false);
     if (signUpError) {
       setError(signUpError.message);
-      setLoading(false);
       return;
     }
-    if (!data?.session) {
-      setError('Check your email and click the confirmation link, then open the app again.');
-      setLoading(false);
-      return;
+    setStep(data?.user?.email_verified ? 'profile' : 'verify');
+  };
+
+  const checkVerified = useCallback(async (quiet = false) => {
+    if (!quiet) {
+      setLoading(true);
+      setError(null);
+      setNotice(null);
     }
-    setUserId(data?.user?.id ?? null);
-    setLoading(false);
-    setStep('profile');
+    try {
+      if (await refreshEmailVerified()) {
+        setError(null);
+        setNotice(null);
+        setStep('profile');
+      } else if (!quiet) {
+        setError('Not verified yet. Open the link in the email, then try again.');
+      }
+    } catch (err) {
+      if (!quiet) setError(authErrorMessage(err));
+    } finally {
+      if (!quiet) setLoading(false);
+    }
+  }, []);
+
+  // The link opens in another tab or app: notice it without making the user press anything.
+  useEffect(() => {
+    if (step !== 'verify') return;
+    const timer = setInterval(() => { void checkVerified(true); }, 5000);
+    return () => clearInterval(timer);
+  }, [step, checkVerified]);
+
+  const resendVerification = async () => {
+    setError(null);
+    setNotice(null);
+    try {
+      await sendVerificationEmail();
+      setNotice('Sent. It can take a minute to arrive.');
+    } catch (err) {
+      setError(authErrorMessage(err));
+    }
+  };
+
+  const useAnotherEmail = async () => {
+    await sessionClient.auth.signOut();
+    setPassword('');
+    setError(null);
+    setNotice(null);
+    setStep('credentials');
   };
 
   const submitProfile = async () => {
-    if (!userId) return;
     if (!name.trim()) {
       setError('Please enter your name');
       return;
@@ -61,26 +105,16 @@ export function useRegistration(initialStep: Step = 'credentials') {
         method: 'PUT',
         body: JSON.stringify({ name: name.trim() }),
       });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save profile');
+      setStep('done');
+    } catch {
+      setError('Could not save your name. Please try again.');
+    } finally {
       setLoading(false);
-      return;
     }
-    setLoading(false);
-    setStep('done');
   };
 
   return {
-    step,
-    email,
-    setEmail,
-    password,
-    setPassword,
-    name,
-    setName,
-    loading,
-    error,
-    submitCredentials,
-    submitProfile,
+    step, email, setEmail, password, setPassword, name, setName, loading, error, notice,
+    submitCredentials, checkVerified, resendVerification, useAnotherEmail, submitProfile,
   };
 }

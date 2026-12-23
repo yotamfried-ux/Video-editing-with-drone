@@ -1,0 +1,72 @@
+name: Web App E2E
+
+# The whole app in a real browser: sign-up, clips, checkout, uploads, runs, review, approval and storage cleaning.
+# Everything runs on the CI machine (PostgreSQL, Google's sign-in emulator, an S3 server); no secret is used.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'mobile/**'
+      - 'web-api/**'
+      - 'database/migrations/**'
+      - 'e2e/**'
+      - '.github/workflows/web-app-e2e.yml'
+
+concurrency:
+  group: web-app-e2e-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  journeys:
+    runs-on: ubuntu-24.04  # the pinned browser supports this version
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            web-api/package-lock.json
+            mobile/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install dependencies
+        run: |
+          (cd web-api && npm ci --no-audit --no-fund) & web=$!
+          (cd mobile && npm ci --no-audit --no-fund) & app=$!
+          python -m pip install --quiet --disable-pip-version-check boto3 "moto[server]" "psycopg[binary]" & py=$!
+          command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+          wait $web; wait $app; wait $py
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/browser" playwright@1.56.1
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Browser journeys
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          NODE_PATH: ${{ runner.temp }}/browser/node_modules
+        run: bash e2e/run.sh "$RUNNER_TEMP/e2e"
+      - name: Screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-app-e2e
+          path: ${{ runner.temp }}/e2e
+          retention-days: 7
+          if-no-files-found: warn

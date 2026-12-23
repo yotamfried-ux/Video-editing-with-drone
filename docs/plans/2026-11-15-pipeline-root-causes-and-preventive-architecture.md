@@ -13,7 +13,7 @@ There is no engineering basis for promising that all future unseen drone footage
 2. Every submitted batch reaches a **terminal, accountable state** for each eligible detected athlete: \`PUBLISHED_VERIFIED\` OR \`REVIEW_REQUIRED\` OR \`SOURCE_LIMITED\` OR \`HARD_REJECTED\`; no silent disappearances.
 3. Every confirmed bug becomes a deterministic regression fixture and policy invariant so that the *known class* cannot silently regress.
 4. Novel/ambiguous cases are caught by evidence completeness/uncertainty gates and escalated safely, **not guaranteed to be auto-fixed or auto-published**.
-5. Preserve existing immutable GT-v1 (24 SHA-identified sources, 45 approved segments, 42 include / 3 exclude), protected raw media, existing R2/Supabase, silent 2160×3840 30fps output, full viable surf action coverage, no face-based app-user recognition.
+5. Preserve existing immutable GT-v1 (24 SHA-identified sources, 45 approved segments, 42 include / 3 exclude), protected raw media, existing R2/the database, silent 2160×3840 30fps output, full viable surf action coverage, no face-based app-user recognition.
 
 Do NOT cheat by reducing the denominator of eligible athletes, silently dropping hard cases, weakening QA, or learning test labels in the production inference path.
 
@@ -84,10 +84,10 @@ Use \`CONFIRMED_CODE_MECHANISM\` versus \`RUN_ASSOCIATION_NEEDS_REPLAY\`; do not
 ### RC-06 — QA tasks are persisted but not driven to verified closure (P0)
 
 **Mechanism confirmed:**
-- \`integrations/supabase_uploader.py::upsert_qa_reedit_task\` intentionally sets \`status=qa_blocked\` and says it is not consumed until operator Send.
+- \`integrations/reel_store.py::upsert_qa_reedit_task\` intentionally sets \`status=qa_blocked\` and says it is not consumed until operator Send.
 - \`fetch_pending_reprocess\` only picks \`pending\`.
 - \`pipeline/orchestrator.py::_handle_reprocess_requests\` requeues source video(s) and marks the request \`queued\`.
-- \`integrations/supabase_uploader.py::close_queued_reprocess\` runs \`UPDATE ... WHERE status='queued'\` **globally**, marking all queued tasks \`done\` without an explicit per-request final QA comparison. \`pipeline/orchestrator.py\` invokes that at phase end when operator note keys were applied. This is a genuine lifecycle correctness gap, independent of the 179 unattempted historical tasks.
+- \`integrations/reel_store.py::close_queued_reprocess\` runs \`UPDATE ... WHERE status='queued'\` **globally**, marking all queued tasks \`done\` without an explicit per-request final QA comparison. \`pipeline/orchestrator.py\` invokes that at phase end when operator note keys were applied. This is a genuine lifecycle correctness gap, independent of the 179 unattempted historical tasks.
 - \`pipeline/qa_gate_policy.py::_persist_qa_reedit_task\` catches failures, logs a warning and skips persistence. \`scripts/verify_qa_reedit_tasks.py\` checks existence of active tasks, not verified closure.
 - Operator GET \`/api/operator/reprocess\` limits to latest 20, so the complete historical backlog is not exposed through that endpoint.
 
@@ -212,7 +212,7 @@ Final \`publishable\` is **derived on the trusted server from the entire object*
 **PR-5 — Business gate and independent release verification.**
 - Signed immutable output-level proofs and batch-level execution/product verdict.
 - Reconcile GitHub-success-but-product-partial behavior. Ensure delivery and approval honor exact proof digest/revision and reject stale passes.
-- Export evaluator artifacts and run diagnostics to existing R2/CI/Supabase paths with role isolation; no new infrastructure required.
+- Export evaluator artifacts and run diagnostics to existing R2/CI/database paths with role isolation; no new infrastructure required.
 
 **PR-6 — Qualification against NEW full pipeline run (approval required for paid/full production execution).**
 - Offline deterministic + synthetic+real GT subset first, no new cloud spend until needed.
@@ -253,16 +253,16 @@ A test is not sufficient until it is shown **red against baseline then green aga
 - **GATE-E QA convergence:** new tasks either resolved with linked independent QA or explicitly terminal manual/source-limited; no global close, no orphaned task, no unbounded retries. Old tasks accurately classified.
 - **GATE-F Product release:** actor, event, EDL, QA, media specs and paid-access proofs independently agree. \`PASS\` required per output; a batch may report PARTIAL until all eligible athletes accounted for.
 - **GATE-G Reproducibility:** exact source hashes, commit, model version, dataset and evaluator versions, 2 identical offline replays and a controlled full run. Tests/metrics attached to PRs.
-- **GATE-H Operational integrity:** rollback, secure secrets, no leaked GT into inference, existing R2/Supabase only, no production modifications or unapproved spend.
+- **GATE-H Operational integrity:** rollback, secure secrets, no leaked GT into inference, existing R2/database only, no production modifications or unapproved spend.
 
 Verdicts: \`PRODUCTION_READY\`, \`CONDITIONALLY_READY\`, \`NOT_READY\`. Never report PRODUCTION_READY based only on CI green, an LLM QA score, merged code or an artifact without pixel-level validation.
 
 ## 6. Immediate execution instruction for engineering agent
 
-1. Read these exact files: \`pipeline/stages/identity.py\`, \`pipeline/identity_failsafe.py\`, \`pipeline/real_identity_gate.py\`, \`pipeline/identity_decision_engine.py\`, \`pipeline/performance_reel_policy.py\`, \`pipeline/window_refinement.py\`, \`pipeline/complete_action_window_policy.py\`, \`pipeline/edl_export.py\`, \`pipeline/qa_gate_policy.py\`, \`integrations/supabase_uploader.py\`, \`pipeline/orchestrator.py\`, \`pipeline/bootstrap.py\` and \`web-api/src/app/api/operator/reprocess/route.ts\`. Compare exact runtime behavior at the current main SHA.
+1. Read these exact files: \`pipeline/stages/identity.py\`, \`pipeline/identity_failsafe.py\`, \`pipeline/real_identity_gate.py\`, \`pipeline/identity_decision_engine.py\`, \`pipeline/performance_reel_policy.py\`, \`pipeline/window_refinement.py\`, \`pipeline/complete_action_window_policy.py\`, \`pipeline/edl_export.py\`, \`pipeline/qa_gate_policy.py\`, \`integrations/reel_store.py\`, \`pipeline/orchestrator.py\`, \`pipeline/bootstrap.py\` and \`web-api/src/app/api/operator/reprocess/route.ts\`. Compare exact runtime behavior at the current main SHA.
 2. Implement **PR-0 first**. Before changing heuristic thresholds, show red reproductions for each confirmed mismatch and typed decision lineage demonstrating where the first wrong decision arises.
 3. Split independent fixes into the PRs above and prevent cross-PR monkey-patch conflicts with actual-bootstrap test. Do not auto-merge if required evidence missing.
-4. Preserve full raw and GT data, no production writes or paid model/rerun calls without authorization. Read-only Supabase and GitHub artifacts suffice for initial evaluator development.
+4. Preserve full raw and GT data, no production writes or paid model/rerun calls without authorization. Read-only database and GitHub artifacts suffice for initial evaluator development.
 5. Report at each milestone: first-failing stage, exact source/event IDs, before/after metrics, unit+integration+real-video test evidence, costs, regression risks and remaining UNKNOWN.
 6. Final status only after current code and fresh real outputs are verified — known failure classes are *guarded* even if unseen AI inputs still need review.
 

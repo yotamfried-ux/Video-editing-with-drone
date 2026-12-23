@@ -1,9 +1,13 @@
 """Cloud SQL PostgreSQL (psycopg) client with PostgREST-compatible interface."""
 from __future__ import annotations
 
+import datetime as _dt
+import json
 import os
 import re
+import uuid
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 
 try:
@@ -44,6 +48,60 @@ def get_database_url() -> str:
     return url
 
 
+def _to_wire(value: Any) -> Any:
+    """Return what the PostgREST API returned: callers compare ids as text and serialize rows to JSON."""
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    if isinstance(value, (_dt.datetime, _dt.date, _dt.time)):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return int(value) if value == value.to_integral_value() else float(value)
+    if isinstance(value, dict):
+        return {k: _to_wire(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_to_wire(v) for v in value]
+    return value
+
+
+def _wire_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [_to_wire(row) for row in rows]
+
+
+_TABLE_INFO: dict[tuple[str, str, str], tuple[frozenset[str], tuple[str, ...]]] = {}
+
+
+def _table_info(conn: Any, schema: str, table: str) -> tuple[frozenset[str], tuple[str, ...]]:
+    """(json columns, primary key columns) of a table, read once per process."""
+    key = (conn.info.dsn, schema, table)
+    if key not in _TABLE_INFO:
+        with conn.cursor() as cur:
+            cur.execute(
+                """SELECT a.attname AS name, a.atttypid IN ('json'::regtype, 'jsonb'::regtype) AS is_json,
+                          array_position(i.indkey::int2[], a.attnum) AS pk_pos
+                     FROM pg_attribute a
+                     LEFT JOIN pg_index i ON i.indrelid = a.attrelid AND i.indisprimary
+                    WHERE a.attrelid = to_regclass(%s) AND a.attnum > 0 AND NOT a.attisdropped""",
+                (f"{_quote_ident(schema)}.{_quote_ident(table)}",))
+            rows = cur.fetchall()
+        if not rows:
+            raise RuntimeError(f"relation {schema}.{table} does not exist")
+        _TABLE_INFO[key] = (
+            frozenset(row["name"] for row in rows if row["is_json"]),
+            tuple(row["name"] for row in sorted((row for row in rows if row["pk_pos"] is not None),
+                                                key=lambda row: row["pk_pos"])))
+    return _TABLE_INFO[key]
+
+
+def _adapt(value: Any, is_json: bool) -> Any:
+    """Bind a Python value; JSON columns always receive JSON (also for lists and plain strings)."""
+    if value is None:
+        return None
+    if is_json or isinstance(value, dict):
+        from psycopg.types.json import Jsonb
+        return Jsonb(value, dumps=lambda obj: json.dumps(obj, default=str))
+    return value
+
+
 @dataclass
 class PgResponse:
     data: Any
@@ -58,7 +116,7 @@ class _NotMigratedBucket:
         def _fail(*_args: Any, **_kwargs: Any) -> Any:
             raise RuntimeError(
                 f"NOT_MIGRATED: storage.from_({self._bucket!r}).{name} requires STORAGE_DECISION "
-                "(SportReel uses Cloudflare R2; legacy Supabase Storage bucket APIs are removed)."
+                "(SportReel uses Cloudflare R2; legacy storage bucket APIs are removed)."
             )
 
         return _fail
@@ -90,10 +148,32 @@ class _NotMigratedAuth:
 def _parse_select(columns: str | None) -> str:
     if not columns or columns.strip() in ("", "*"):
         return "*"
-    parts = [p.strip() for p in columns.split(",") if p.strip() and "(" not in p and ")" not in p]
+    if "(" in columns:
+        raise ValueError(f"Embedded resources are not supported by the Cloud SQL client: {columns}")
+    parts = [p.strip() for p in columns.split(",") if p.strip()]
     if not parts:
         return "*"
     return ", ".join(_quote_col(p) for p in parts)
+
+
+class _NotFilter:
+    """Both spellings of negation: ``.not_.is_(col, val)`` and ``.not_(col, op, val)``."""
+
+    def __init__(self, query: "_PgQueryBuilder") -> None:
+        self._query = query
+
+    def __call__(self, col: str, op: str, val: Any) -> "_PgQueryBuilder":
+        self._query._filters.append(("not", col, (op.rstrip("_"), val)))
+        return self._query
+
+    def __getattr__(self, op: str):
+        if op.rstrip("_") not in _FILTER_OPS:
+            raise AttributeError(op)
+        return lambda col, val: self(col, op, val)
+
+
+_COMPARISONS = {"eq": "=", "neq": "<>", "gt": ">", "gte": ">=", "lt": "<", "lte": "<=", "like": "LIKE", "ilike": "ILIKE"}
+_FILTER_OPS = {*_COMPARISONS, "is", "in"}
 
 
 class _PgQueryBuilder:
@@ -191,9 +271,13 @@ class _PgQueryBuilder:
         self._filters.append(("in", col, list(vals)))
         return self
 
-    def not_(self, col: str, op: str, val: Any) -> "_PgQueryBuilder":
-        self._filters.append(("not", col, (op, val)))
+    def like(self, col: str, pattern: str) -> "_PgQueryBuilder":
+        self._filters.append(("like", col, pattern))
         return self
+
+    @property
+    def not_(self) -> _NotFilter:
+        return _NotFilter(self)
 
     def order(self, col: str, desc: bool = False, nullsfirst: bool | None = None) -> "_PgQueryBuilder":
         direction = "DESC" if desc else "ASC"
@@ -222,58 +306,36 @@ class _PgQueryBuilder:
         self._mode = "maybe_single"
         return self
 
+    def _clause(self, op: str, col: str, val: Any, params: list[Any]) -> str:
+        qcol = _quote_col(col)
+        if op in _COMPARISONS:
+            params.append(val)
+            return f"{qcol} {_COMPARISONS[op]} %s"
+        if op == "is":
+            text = "null" if val is None else str(val).lower()
+            if text not in ("null", "true", "false"):
+                raise ValueError(f"Unsupported IS value for {col}: {val!r}")
+            return f"{qcol} IS {text.upper()}"
+        if op == "in":
+            if not val:
+                return "FALSE"
+            params.extend(val)
+            return f"{qcol} IN ({', '.join(['%s'] * len(val))})"
+        if op == "not":
+            return f"NOT ({self._clause(val[0], col, val[1], params)})"
+        # A filter that is silently dropped widens an UPDATE or DELETE to other rows.
+        raise ValueError(f"Unsupported filter: {op}")
+
     def _build_where(self, params: list[Any]) -> str:
         if not self._filters:
             return ""
-        clauses: list[str] = []
-        for op, col, val in self._filters:
-            qcol = _quote_col(col)
-            if op == "eq":
-                params.append(val)
-                clauses.append(f"{qcol} = %s")
-            elif op == "neq":
-                params.append(val)
-                clauses.append(f"{qcol} <> %s")
-            elif op == "gt":
-                params.append(val)
-                clauses.append(f"{qcol} > %s")
-            elif op == "gte":
-                params.append(val)
-                clauses.append(f"{qcol} >= %s")
-            elif op == "lt":
-                params.append(val)
-                clauses.append(f"{qcol} < %s")
-            elif op == "lte":
-                params.append(val)
-                clauses.append(f"{qcol} <= %s")
-            elif op == "ilike":
-                params.append(val)
-                clauses.append(f"{qcol} ILIKE %s")
-            elif op == "is":
-                if val is None or str(val).lower() == "null":
-                    clauses.append(f"{qcol} IS NULL")
-                elif val is True or str(val).lower() == "true":
-                    clauses.append(f"{qcol} IS TRUE")
-                elif val is False or str(val).lower() == "false":
-                    clauses.append(f"{qcol} IS FALSE")
-                else:
-                    params.append(val)
-                    clauses.append(f"{qcol} IS NOT DISTINCT FROM %s")
-            elif op == "in":
-                if not val:
-                    clauses.append("FALSE")
-                else:
-                    placeholders = ", ".join(["%s"] * len(val))
-                    params.extend(val)
-                    clauses.append(f"{qcol} IN ({placeholders})")
-            elif op == "not":
-                sub_op, sub_val = val
-                if sub_op == "is" and (sub_val is None or str(sub_val).lower() == "null"):
-                    clauses.append(f"{qcol} IS NOT NULL")
-                else:
-                    params.append(sub_val)
-                    clauses.append(f"NOT ({qcol} = %s)")
-        return " WHERE " + " AND ".join(clauses)
+        return " WHERE " + " AND ".join(self._clause(op, col, val, params) for op, col, val in self._filters)
+
+    def _schema_and_table(self) -> tuple[str, str]:
+        if "." in self._table:
+            schema, table = self._table.split(".", 1)
+            return schema, table
+        return self._schema, self._table
 
     def execute(self) -> PgResponse:
         params: list[Any] = []
@@ -302,6 +364,7 @@ class _PgQueryBuilder:
                     items = self._payload if isinstance(self._payload, list) else [self._payload]
                     if not items:
                         return PgResponse(data=[])
+                    json_cols, primary_key = _table_info(conn, *self._schema_and_table())
                     cols = list(dict.fromkeys(k for item in items for k in item.keys()))
                     col_list = ", ".join(_quote_ident(c) for c in cols)
                     tuples: list[str] = []
@@ -311,14 +374,14 @@ class _PgQueryBuilder:
                             if c not in item:
                                 vals_sql.append("DEFAULT")
                             else:
-                                params.append(item[c])
+                                params.append(_adapt(item[c], c in json_cols))
                                 vals_sql.append("%s")
                         tuples.append("(" + ", ".join(vals_sql) + ")")
                     sql = f"INSERT INTO {self._qualified} ({col_list}) VALUES {', '.join(tuples)}"
                     if self._action == "upsert":
                         conflict_cols = ", ".join(
                             _quote_ident(c.strip())
-                            for c in (self._on_conflict or "id").split(",")
+                            for c in (self._on_conflict or ",".join(primary_key)).split(",")
                             if c.strip()
                         )
                         if self._ignore_duplicates:
@@ -335,15 +398,20 @@ class _PgQueryBuilder:
                     entries = list((self._payload or {}).items())
                     if not entries:
                         return PgResponse(data=[])
+                    if not self._filters:
+                        raise ValueError(f"Refusing to update every row of {self._table}")
+                    json_cols, _ = _table_info(conn, *self._schema_and_table())
                     set_parts: list[str] = []
                     for k, v in entries:
-                        params.append(v)
+                        params.append(_adapt(v, k in json_cols))
                         set_parts.append(f"{_quote_ident(k)} = %s")
                     where_sql = self._build_where(params)
                     sql = f"UPDATE {self._qualified} SET {', '.join(set_parts)}{where_sql} RETURNING {self._select_cols}"
                     cur.execute(sql, params)
                     rows = cur.fetchall()
                 elif self._action == "delete":
+                    if not self._filters:
+                        raise ValueError(f"Refusing to delete every row of {self._table}")
                     where_sql = self._build_where(params)
                     sql = f"DELETE FROM {self._qualified}{where_sql} RETURNING {self._select_cols}"
                     cur.execute(sql, params)
@@ -351,6 +419,9 @@ class _PgQueryBuilder:
                 else:
                     raise ValueError(f"Unsupported action: {self._action}")
 
+        rows = _wire_rows(rows)
+        if self._mode != "many" and len(rows) > 1:
+            raise RuntimeError(f"Multiple rows returned for .{self._mode}()")
         if self._mode == "single":
             if not rows:
                 raise RuntimeError("No rows returned for .single()")
@@ -371,14 +442,14 @@ class _PgRpcBuilder:
         values: list[Any] = []
         named: list[str] = []
         for k, v in self._params.items():
-            values.append(v)
+            values.append(_adapt(v, False))
             named.append(f"{_quote_ident(k)} => %s")
         sql = f"SELECT * FROM {_quote_ident(self._schema)}.{_quote_ident(self._fn)}({', '.join(named)})"
         pg, row_fac = _require_psycopg()
         with pg.connect(self._dsn, row_factory=row_fac, autocommit=True) as conn:
             with conn.cursor() as cur:
                 cur.execute(sql, values)
-                rows = cur.fetchall()
+                rows = _wire_rows(cur.fetchall())
         if len(rows) == 1 and len(rows[0]) == 1 and self._fn in rows[0]:
             return PgResponse(data=rows[0][self._fn])
         return PgResponse(data=rows)

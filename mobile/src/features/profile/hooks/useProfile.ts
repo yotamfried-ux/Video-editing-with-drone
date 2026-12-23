@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { authedFetch } from '@/shared/lib/authedFetch';
-import { supabase } from '@/shared/lib/supabase';
+import { sessionClient } from '@/shared/lib/session';
 
 interface Profile {
   id: string;
@@ -17,7 +17,7 @@ export function useProfile() {
     const load = async () => {
       const {
         data: { user },
-      } = await supabase.auth.getUser();
+      } = await sessionClient.auth.getUser();
       if (!user) {
         setLoading(false);
         return;
@@ -33,11 +33,12 @@ export function useProfile() {
     load();
   }, []);
 
-  const updateName = async (name: string) => {
+  /** Returns false when the name was not saved, so the screen can say so. */
+  const updateName = async (name: string): Promise<boolean> => {
     const {
       data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) return;
+    } = await sessionClient.auth.getUser();
+    if (!user) return false;
     try {
       const res = await authedFetch<{ data: Profile | null }>('/api/me/profile', {
         method: 'PUT',
@@ -48,8 +49,9 @@ export function useProfile() {
       } else {
         setProfile((prev) => (prev ? { ...prev, name } : prev));
       }
+      return true;
     } catch {
-      // Keep existing state when the update fails.
+      return false;
     }
   };
 

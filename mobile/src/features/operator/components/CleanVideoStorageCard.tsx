@@ -62,10 +62,11 @@ export function CleanVideoStorageCard() {
       <Button
         testID="clean-video-storage-open"
         label="Clean Video Storage / נקה חומר וידאו"
-        variant="danger"
+        // Outlined, not filled: it opens a confirmation and must not be the loudest thing on the screen.
+        variant="secondary"
         onPress={open}
         disabled={phase.name === 'running' || phase.name === 'loading_preview'}
-        style={{ height: 44 }}
+        style={{ minHeight: 44, borderColor: Colors.danger }}
       />
 
       <Modal visible={modalVisible} transparent animationType="fade" onRequestClose={close}>
@@ -84,17 +85,15 @@ export function CleanVideoStorageCard() {
                   <Text variant="body" color={Colors.danger}>• This action is irreversible.</Text>
                   {inv && (
                     <Text testID="clean-video-storage-preview" variant="caption" color={Colors.textSecondary}>
-                      {`Will remove: ${inv.r2_video_objects} video file(s), ${inv.r2_incomplete_multipart} incomplete upload(s), ${inv.supabase_reels_videos} reel file(s).`}
+                      {`Will remove: ${inv.r2_video_objects} video file(s), ${inv.r2_incomplete_multipart} incomplete upload(s), ${inv.stored_reels_videos} reel file(s).`}
                     </Text>
                   )}
                   {phase.previewError && (
                     <Text variant="caption" color={Colors.danger}>Could not load inventory: {phase.previewError}</Text>
                   )}
-                  {(phase.preview?.active_state.paid_reels ?? 0) > 0 && (
-                    <Text variant="caption" color={Colors.danger}>
-                      Warning: {phase.preview?.active_state.paid_reels} paid reel(s) exist; their files will be removed.
-                    </Text>
-                  )}
+                  <Text testID="clean-video-storage-paid" variant="body">
+                    {`• Clips that customers paid for, or are paying for now, are kept${inv?.paid_videos_kept ? ` (${inv.paid_videos_kept} file(s))` : ''}. Clips that nobody bought are removed from sale.`}
+                  </Text>
                   <Pressable
                     testID="clean-video-storage-understand"
                     accessibilityRole="checkbox"
@@ -152,7 +151,7 @@ export function CleanVideoStorageCard() {
                   ))}
                   {phase.run.after && (
                     <Text variant="caption" color={Colors.textSecondary}>
-                      {`Remaining: ${phase.run.after.r2_video_objects} video file(s), ${phase.run.after.r2_incomplete_multipart} incomplete upload(s), ${phase.run.after.supabase_reels_videos} reel file(s).`}
+                      {`Remaining: ${phase.run.after.r2_video_objects} video file(s), ${phase.run.after.r2_incomplete_multipart} incomplete upload(s), ${phase.run.after.stored_reels_videos} reel file(s).`}
                     </Text>
                   )}
                   <Button testID="clean-video-storage-retry" label="Retry cleanup" variant="danger" onPress={() => start()} />
@@ -188,6 +187,7 @@ const styles = StyleSheet.create({
   sheet: {
     backgroundColor: Colors.card, borderRadius: Radius.lg, padding: Spacing.lg,
     borderWidth: 1, borderColor: Colors.cardBorder, maxHeight: '90%',
+    width: '100%', maxWidth: 560, alignSelf: 'center',
   },
   checkRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, paddingVertical: Spacing.sm },
   box: { width: 22, height: 22, borderRadius: 4, borderWidth: 2, borderColor: Colors.accent },

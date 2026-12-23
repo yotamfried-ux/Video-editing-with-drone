@@ -1,6 +1,6 @@
 import { applicationDefault, getApps, initializeApp, type App } from 'firebase-admin/app';
 import { getAuth, type DecodedIdToken, type TenantAwareAuth } from 'firebase-admin/auth';
-import { pgQuery } from '@/lib/supabase-admin';
+import { pgQuery } from '@/lib/database';
 
 export interface VerifiedSportReelUser {
   userId: string;

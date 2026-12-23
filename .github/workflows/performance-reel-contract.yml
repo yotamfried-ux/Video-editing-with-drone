@@ -31,14 +31,14 @@ on:
       - 'pipeline/bootstrap.py'
       - 'mobile/src/features/operator/types/contracts.ts'
       - 'web-api/src/types/operator-contracts.ts'
-      - 'supabase/migrations/20260717_draft_publishability_authority.sql'
+      - 'database/migrations/20260717_draft_publishability_authority.sql'
       - 'scripts/test_qa_reedit_schema_preflight_contract.py'
       - 'scripts/test_pipeline_quality_contract.py'
       - 'scripts/test_candidate_ledger_contract.py'
       - 'scripts/test_athlete_coverage_report_contract.py'
       - 'scripts/check_qa_reedit_schema.py'
       - 'scripts/build_candidate_decision_ledger.py'
-      - 'integrations/supabase_uploader.py'
+      - 'integrations/reel_store.py'
       - 'integrations/ffmpeg.py'
       - 'integrations/drive.py'
       - 'pipeline/stages/selector_candidates.py'
@@ -131,7 +131,7 @@ jobs:
         run: python scripts/test_athlete_coverage_report_contract.py
       - name: Validate candidate-ledger accountability contract
         run: PYTHONPATH=scripts:. python scripts/test_candidate_ledger_contract.py
-      - name: Validate Supabase authority schema contract
+      - name: Validate database authority schema contract
         run: python scripts/test_qa_reedit_schema_preflight_contract.py
       - name: Validate full pipeline quality contract
         run: python scripts/test_pipeline_quality_contract.py

@@ -17,4 +17,4 @@
   5. `PQ-38` 75% reliable trajectory framing rescue + 4K BT.709 VUI color signaling.
 - **Evaluation Criteria:**
   - Compare both strict `gt_scorecard.py` against untouched `gtv1_frozen.json` (`ae844a94` / `b31fd9b4...27c9`) AND `gt_adjudicated_view.py` (`ADJ-14-001`, `ADJ-14-002`, `POL-14-001`).
-  - Production R2/Supabase fingerprint before vs after must be 100% identical (`0` production mutations).
+  - Production R2/database fingerprint before vs after must be 100% identical (`0` production mutations).

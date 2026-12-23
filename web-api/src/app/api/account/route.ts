@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { deleteSportReelAuthUser, verifySportReelRequest } from '@/lib/firebase-auth';
-import { pgQuery } from '@/lib/supabase-admin';
+import { pgQuery } from '@/lib/database';
 import { enforceRateLimit } from '@/lib/ratelimit';
 
 /**
- * Delete the caller's own account (App Store guideline 5.1.1(v), Google Play account-deletion policy).
+ * Delete the caller's own account.
  *
  * The caller proves who they are with their Firebase ID token (SportReel tenant); the user id
  * to delete is read from the verified token and mapped to `public.app_users.id`, never from the
@@ -20,6 +20,8 @@ export async function DELETE(req: NextRequest) {
   if (!verified) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   try {
+    // Explicit as well as by cascade: a database without the foreign key must not keep notifying.
+    await pgQuery('DELETE FROM public.athlete_follows WHERE user_id = $1', [verified.userId]);
     await pgQuery('DELETE FROM public.app_users WHERE id = $1 AND tenant_id = $2', [
       verified.userId,
       verified.tenantId,

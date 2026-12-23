@@ -163,8 +163,8 @@ def main(argv: list[str] | None = None) -> int:
     import urllib.parse
     import urllib.request
 
-    base = os.environ["SUPABASE_URL"].rstrip("/")
-    key = os.environ.get("SUPABASE_SERVICE_KEY") or os.environ["SUPABASE_SERVICE_ROLE_KEY"]
+    base = os.environ["DB_REST_URL"].rstrip("/")
+    key = os.environ["DB_REST_KEY"]
     q = urllib.parse.urlencode({"batch_id": f"eq.{os.environ['BATCH_ID']}", "removed_at": "is.null", "superseded_at": "is.null",
                                 "select": "storage_key,content_sha256"})
     req = urllib.request.Request(f"{base}/rest/v1/source_uploads?{q}", headers={"apikey": key, "Authorization": f"Bearer {key}"})

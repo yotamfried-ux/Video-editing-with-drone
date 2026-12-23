@@ -2,13 +2,13 @@
 /**
  * W1 / W3 / W4 / W8 live Next.js co-hosting verification:
  * Boots production `next start` against built `web-api` + synced `public/_spa.html` and verifies:
- * 1. `/` preserves Email confirmed landing + Continue to SportReel Web link.
+ * 1. `/` opens the app (SPA shell).
  * 2. `/login`, `/discover`, `/reel/demo_token_1234`, `/review`, `/pipeline` serve SPA shell 200 with security headers.
  * 3. `/_expo/static/js/web/*.js` serves compiled Expo Router bundle 200.
  * 4. `/operator/review` redirects to `/review`.
  * 5. `/checkout/cancel`, `/checkout/success`, `/legal/privacy` remain handled by Next.js.
  * 6. `/api/nonexistent` returns 404 (never SPA HTML), and `/api/operator/drafts` enforces 401 without secret.
- * 7. `operatorSecret.web.ts` never references `localStorage`, `sessionStorage`, or `document.cookie` (WEB-04).
+ * 7. `operatorSecret.ts` never references `localStorage`, `sessionStorage`, or `document.cookie` (WEB-04).
  */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -46,14 +46,14 @@ async function waitReady(baseUrl, timeoutMs = 20000) {
 }
 
 async function main() {
-  // Static WEB-04 check on operatorSecret.web.ts
+  // Static WEB-04 check on operatorSecret.ts
   const opSecSrc = fs.readFileSync(
-    path.join(repoRoot, 'mobile', 'src', 'features', 'operator', 'lib', 'operatorSecret.web.ts'),
+    path.join(repoRoot, 'mobile', 'src', 'features', 'operator', 'lib', 'operatorSecret.ts'),
     'utf8'
   );
   const codeOnly = opSecSrc.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, '');
-  assert.ok(!/localStorage|sessionStorage|cookie/i.test(codeOnly), 'WEB-04: operatorSecret.web.ts must never use persistent browser storage');
-  console.log('PASS WEB-04 operatorSecret.web.ts uses session memory only');
+  assert.ok(!/localStorage|sessionStorage|cookie/i.test(codeOnly), 'WEB-04: operatorSecret.ts must never use persistent browser storage');
+  console.log('PASS WEB-04 operatorSecret.ts uses session memory only');
 
   const port = await freePort();
   const baseUrl = `http://127.0.0.1:${port}`;
@@ -64,9 +64,7 @@ async function main() {
       ...process.env,
       NODE_ENV: 'production',
       OPERATOR_SECRET: 'test-operator-secret-cohost-check',
-      NEXT_PUBLIC_SUPABASE_URL: 'https://bcndgmymnismbxvdeetc.supabase.co',
-      SUPABASE_URL: 'https://bcndgmymnismbxvdeetc.supabase.co',
-      SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-placeholder',
+      DATABASE_URL: 'postgresql://nobody@127.0.0.1:1/unreachable',
     },
     stdio: 'pipe',
   });
@@ -78,8 +76,8 @@ async function main() {
     const homeHtml = await home.text();
     assert.equal(home.status, 200);
     assert.equal(home.headers.get('x-content-type-options'), 'nosniff');
-    assert.ok(homeHtml.includes('Email confirmed') && homeHtml.includes('/discover'));
-    console.log('PASS W1/W3 / preserves Email confirmed landing + web link');
+    assert.ok(homeHtml.includes('id="root"') && homeHtml.includes('/_expo/'));
+    console.log('PASS W1/W3 / opens the app shell');
 
     for (const route of ['/login', '/discover', '/reel/demo_token_12345678', '/review', '/pipeline']) {
       const res = await fetch(`${baseUrl}${route}`);

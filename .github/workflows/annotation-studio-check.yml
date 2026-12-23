@@ -1,7 +1,7 @@
 name: Annotation Studio Check
 
 # Isolated Ground Truth tool. Runs only when its own files change; touches no production
-# secrets, storage, Supabase project, or deployment. Uses synthetic ffmpeg media only.
+# secrets, storage, database project, or deployment. Uses synthetic ffmpeg media only.
 on:
   workflow_dispatch:
 permissions:
@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # the pinned browser supports this version
     timeout-minutes: 30
     services:
       postgres:

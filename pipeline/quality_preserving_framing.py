@@ -215,7 +215,15 @@ def _track_trajectory(video_path: str, event: dict[str, Any]) -> list[dict[str, 
     # A rescued moment whose subject the tracker restarted under new ids carries them, in order, as
     # continuation_track_ids (pipeline.missed_moment_rescue.extend_end_on_track); each is followed only after the
     # previous id was last seen, so the crop keeps panning with the subject instead of holding the lost box.
+    refinement = event.get("window_refinement") if isinstance(event.get("window_refinement"), dict) else {}
+    kept_end = refinement.get("end_kept_for_track")
     chain = [selected_track] + [str(t) for t in (event.get("continuation_track_ids") or []) if str(t).strip()]
+    if kept_end and str(kept_end) not in chain:
+        chain.append(str(kept_end))
+    # The same change of id before the target's own track starts: followed only until the target is first seen.
+    lead_track = str(refinement.get("start_kept_for_track") or "")
+    own_first = min((float(d.time_sec) for d in detections
+                     if str(d.tracker_id) == selected_track and start <= d.time_sec <= end), default=None)
     last_seen: dict[str, float] = {}
     for detection in detections:
         tid = str(detection.tracker_id)
@@ -226,11 +234,13 @@ def _track_trajectory(video_path: str, event: dict[str, Any]) -> list[dict[str, 
         after[nxt] = last_seen.get(prev, after.get(prev, float("-inf")))
     for detection in detections:
         tid = str(detection.tracker_id)
-        if tid not in after:
-            continue
         if not start <= detection.time_sec <= end:
             continue
-        if tid != selected_track and float(detection.time_sec) <= after[tid]:
+        leading = bool(lead_track) and tid == lead_track and own_first is not None \
+            and float(detection.time_sec) < own_first
+        if tid not in after and not leading:
+            continue
+        if not leading and tid != selected_track and float(detection.time_sec) <= after[tid]:
             continue
         frame_w = float(detection.frame_width)
         frame_h = float(detection.frame_height)
@@ -248,7 +258,32 @@ def _track_trajectory(video_path: str, event: dict[str, Any]) -> list[dict[str, 
             "confidence": _number(detection.confidence),
             "visible_ratio": _number(detection.visible_ratio),
         })
-    return samples
+    return _with_observed_points(samples, refinement.get("observed_points"), start, end)
+
+
+def _with_observed_points(samples: list[dict[str, float]], points: Any, start: float, end: float) -> list[dict[str, float]]:
+    """Add where the athlete was seen before the tracker knew them (pipeline.observed_onset), so the crop follows them
+    from the first frame. A point has no box of its own: it takes the size of the tracker's nearest one."""
+    own = sorted(samples, key=lambda item: item["time_sec"])
+    if not own or not isinstance(points, list):
+        return samples
+    added = []
+    for t, x, y in points:
+        if not start - 0.5 <= t <= end:
+            continue
+        near = min(own, key=lambda item: abs(item["time_sec"] - t))
+        if abs(near["time_sec"] - t) <= 0.3:
+            continue
+        half_w, half_h = (near["x2"] - near["x1"]) / 2, (near["y2"] - near["y1"]) / 2
+        added.append({**near, "time_sec": float(t), "center_x": x, "center_y": y, "x1": x - half_w, "x2": x + half_w,
+                      "y1": y - half_h, "y2": y + half_h, "observed": True})
+    return sorted([*samples, *added], key=lambda item: item["time_sec"]) if added else samples
+
+
+def _unseen_edge_sec(samples: list[dict[str, float]], start: float, end: float) -> float:
+    """Longest stretch at either end of the clip in which nothing says where the athlete is."""
+    times = [item["time_sec"] for item in samples]
+    return max(min(times) - start, end - max(times))
 
 
 def follow_enabled() -> bool:
@@ -281,6 +316,8 @@ def build_follow_path(
         return None
     if any(b["time_sec"] - a["time_sec"] > FOLLOW_MAX_GAP_SEC for a, b in zip(good, good[1:])):
         return None
+    if _unseen_edge_sec(good, start, end) > FOLLOW_MAX_GAP_SEC:
+        return None     # 0224: the crop stood still for 7 s where the athlete was not
     frame_w, frame_h = good[0]["frame_width"], good[0]["frame_height"]
     base_w_ratio, base_h_ratio = _base_crop_ratios(frame_w, frame_h)
     crop_w, crop_h = base_w_ratio * frame_w / zoom, base_h_ratio * frame_h / zoom
@@ -391,6 +428,9 @@ def _resolve_track_safe_decision(
             reason=f"{decision.reason}+insufficient_track_trajectory_use_contain",
             zoom=1.0,
         )
+    if _unseen_edge_sec(samples, *start_end) > FOLLOW_MAX_GAP_SEC:
+        return replace(decision, mode="contain", zoom=1.0,
+                       reason=f"{decision.reason}+athlete_position_unknown_at_clip_edge_use_contain")
 
     reliable_samples = [
         sample

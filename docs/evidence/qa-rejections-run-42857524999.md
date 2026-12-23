@@ -1,6 +1,6 @@
 # Why final QA rejected 8 of 13 reels in run 42857524999: the reels or the QA?
 
-Method: each QA finding was compared with the manual catalog (Supabase `ground_truth`, independent of QA) and with
+Method: each QA finding was compared with the manual catalog (database `ground_truth`, independent of QA) and with
 each clip's source window, the end of its recording, and the reel's composition. Script and data: run-time
 analysis in this PR's conversation; the numbers below are reproducible from the catalog and the run's identity
 trace.

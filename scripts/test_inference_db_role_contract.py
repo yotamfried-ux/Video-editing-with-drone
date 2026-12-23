@@ -20,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-MIGRATION = ROOT / "supabase" / "migrations" / "20261119_inference_role.sql"
+MIGRATION = ROOT / "database" / "migrations" / "20261119_inference_role.sql"
 FORBIDDEN = ("draft_feedback", "reprocess_requests")
 DELIVERY = ("athlete_follows", "push_tokens", "athlete_follow_notifications", "delivery_runs", "payments", "purchases")
 FAILS: list[str] = []
@@ -75,12 +75,12 @@ def main() -> int:
     import config
     from pipeline import orchestrator
     os.environ[mp.STRICT_ENV] = "1"
-    old = getattr(config, "SUPABASE_INFERENCE_KEY", "")
-    config.SUPABASE_INFERENCE_KEY = "INFER"
+    old = getattr(config, "DB_INFERENCE_KEY", "")
+    config.DB_INFERENCE_KEY = "INFER"
     try:
         out = orchestrator._handle_reprocess_requests()
     finally:
-        config.SUPABASE_INFERENCE_KEY = old
+        config.DB_INFERENCE_KEY = old
         os.environ.pop(mp.STRICT_ENV, None)
     skipped = any(e["channel"] == "reprocess_requests" and e["action"] == "stage_skipped_inference_role" for e in mp.events())
     check(out == [] and skipped, "D5 reprocess stage skipped under the inference role (recorded)")

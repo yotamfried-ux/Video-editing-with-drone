@@ -16,6 +16,7 @@ from pathlib import Path
 from langsmith import traceable
 
 import config
+from pipeline.event_length import active_source_duration, is_fragment
 from integrations import llm_cache as _llm_cache
 from integrations.gemini import genai, upload_video as _upload_video, delete_video as _delete_video
 from integrations.ffmpeg import get_reel_specs
@@ -349,9 +350,12 @@ def _check_technical_compliance(reel_path: str) -> tuple[dict, bool, list[str]]:
     issues: list[str] = []
     if specs["aspect"] and abs(specs["aspect"] - 9 / 16) > 0.02:
         issues.append(f"aspect {specs['width']}x{specs['height']} not 9:16")
-    if specs["duration"] is not None and not (
-        config.QA_DUR_OK_MIN <= specs["duration"] <= config.QA_DUR_OK_MAX
-    ):
+    # One reel holds every wave of an athlete, whatever its length (owner rule, editor.one_reel_per_athlete): the length
+    # limit is judged where the number of actions is known (tiered_qa_gate, publishable_reel_policy). Judged here too,
+    # it failed a correct 91.9 s reel of several waves.
+    from pipeline.performance_reel_policy import _one_reel_per_athlete
+    longest = float("inf") if _one_reel_per_athlete() else config.QA_DUR_OK_MAX
+    if specs["duration"] is not None and not config.QA_DUR_OK_MIN <= specs["duration"] <= longest:
         issues.append(
             f"duration {specs['duration']}s outside "
             f"{config.QA_DUR_OK_MIN}-{config.QA_DUR_OK_MAX}s"
@@ -539,6 +543,9 @@ def _is_transient_gemini_error(exc: Exception) -> bool:
     """
     if type(exc).__name__ in {"ServerError", "InternalServerError", "ServiceUnavailable", "DeadlineExceeded", "TooManyRequests"}:
         return True
+    # The connection was dropped or timed out before an answer came (httpx names all of these TransportError).
+    if isinstance(exc, (ConnectionError, TimeoutError)) or any(c.__name__ == "TransportError" for c in type(exc).__mro__):
+        return True
     text = str(exc).lower()
     return bool(_TRANSIENT_STATUS.search(text)) or any(word in text for word in _TRANSIENT_WORDS)
 
@@ -558,6 +565,21 @@ def _with_retry(fn, attempts: int = 3, base_delay: int = 4):
             time.sleep(delay)
 
 
+def ask_for_json(call) -> str:
+    """The text of call(), retried on transient errors and asked for once more when it holds no readable JSON object.
+
+    A cut-off answer says nothing about the footage. A readable answer the caller cannot use is the model's answer
+    and is not asked for again.
+    """
+    text = _with_retry(call)
+    try:
+        json.loads(text[text.index("{"):text.rindex("}") + 1])
+        return text
+    except ValueError:
+        print("  ⏳ Gemini answer was not readable JSON, asking once more...")
+        return _with_retry(call)
+
+
 @traceable(run_type="llm", name="gemini-analyze-chunk")
 def _gemini_call_session(vf, prompt: str, model_name: str, video_name: str, trim_window=None,
                          duration: float | None = None) -> str:
@@ -569,6 +591,7 @@ def _gemini_call_session(vf, prompt: str, model_name: str, video_name: str, trim
     return resp.text
 
 
+_ANALYSIS_ASKS = 2  # a cut-off or malformed answer is asked for once more
 _SHORT_VIDEO_FPS_DEFAULT = "4"
 _SHORT_VIDEO_MAX_SEC_DEFAULT = 60.0
 
@@ -811,6 +834,13 @@ If no action moments exist at all: {"activity": "unknown", "persons": []}
 """
 
 
+def _padded_end(start: float, end: float) -> float:
+    """Default-length end for an event without precise timing, never past the end of the recording."""
+    duration = active_source_duration()
+    padded = start + _MIN_CLIP_SEC
+    return padded if duration is None else max(end, min(padded, duration))
+
+
 def _optional_phase_time(value) -> float | None:
     """Parse an optional setup_start/peak_time/outcome_end field.
 
@@ -872,13 +902,13 @@ def _parse_session(raw_text: str) -> dict:
             end    = float(ev.get("end", start + 10))
             # Drop fragments below MIN_EVENT_SEC instead of padding them out:
             # a 2s ripple padded to 6s is 4s of nothing — it kills the hook.
-            if end - start < config.MIN_EVENT_SEC:
+            if is_fragment(start, end, config.MIN_EVENT_SEC, setup_start=ev.get("setup_start")):
                 logger.info("Dropping %.1fs fragment '%s' @%.1fs (< %.0fs min)",
                             end - start, ev.get("type", "?"), start, config.MIN_EVENT_SEC)
                 continue
             timing = _timing_fields(ev)
             if end - start < _MIN_CLIP_SEC and not timing["timing_precise"]:
-                end = start + _MIN_CLIP_SEC
+                end = _padded_end(start, end)
             crop_x = float(ev.get("crop_x", 0.5))
             crop_x = max(0.0, min(1.0, crop_x))
             crop_y = float(ev.get("crop_y", 0.65))
@@ -1066,25 +1096,29 @@ def analyze_session(video_path: str) -> dict:
             upload_path = proxy_path if proxy_path else chunk_path
             vf = _with_retry(lambda: _upload_video(upload_path))
             from integrations.stage_timer import timed
-            with timed("gemini_native_analysis", source=Path(chunk_path).name, model=_MODEL):
-                response_text = _gemini_call_session(
-                    vf=vf,
-                    prompt=prompt,
-                    model_name=_MODEL,
-                    video_name=Path(upload_path).name,
-                    trim_window=trim_window,
-                    duration=(ts_map.condensed_duration if analysis_windows and ts_map else chunk_duration),
-                )
-            parsed = _parse_session(response_text)
+            for ask in range(1, _ANALYSIS_ASKS + 1):
+                with timed("gemini_native_analysis", source=Path(chunk_path).name, model=_MODEL):
+                    response_text = _gemini_call_session(
+                        vf=vf,
+                        prompt=prompt,
+                        model_name=_MODEL,
+                        video_name=Path(upload_path).name,
+                        trim_window=trim_window,
+                        duration=(ts_map.condensed_duration if analysis_windows and ts_map else chunk_duration),
+                    )
+                try:
+                    parsed = _parse_session(response_text)
+                    break
+                except json.JSONDecodeError as e:
+                    print(f"⚠️ JSON parse error from Gemini ({ask}/{_ANALYSIS_ASKS}) for '{Path(chunk_path).name}': {e}")
+                    if ask == _ANALYSIS_ASKS:
+                        # An unreadable answer is not "nobody rode here": raise, so the source is reported and retried.
+                        raise RuntimeError(f"Gemini returned unreadable JSON {ask} times: {e}") from e
             if ts_map is not None:
                 parsed = ts_map.remap_session_to_source(parsed)
             if cache_key:
                 _llm_cache.put(cache_key, response_text, model=_MODEL, source=Path(chunk_path).name)
             return parsed
-        except json.JSONDecodeError as e:
-            logger.error("Gemini JSON parse error: %s", e)
-            print(f"⚠️ JSON parse error from Gemini: {e}")
-            return {"activity": "unknown", "persons": [], "style": {}, "session_peak": 0}
         finally:
             if vf:
                 _delete_video(vf)
@@ -1100,7 +1134,8 @@ def analyze_session(video_path: str) -> dict:
 
     try:
         if not is_chunked:
-            result = _analyze_one(video_path)
+            from pipeline.chunk_timeline_runtime import widen_short_events
+            result = widen_short_events(_analyze_one(video_path), active_source_duration())
             n = len(result["persons"])
             print(f"✅ Activity: '{result['activity']}' | {n} person(s) identified")
         else:
@@ -1161,13 +1196,13 @@ def _parse_analysis(raw_text: str) -> dict:
         start  = float(ev.get("start", 0))
         end    = float(ev.get("end", start + 10))
         # Drop fragments below MIN_EVENT_SEC instead of padding them out (see _parse_session)
-        if end - start < config.MIN_EVENT_SEC:
+        if is_fragment(start, end, config.MIN_EVENT_SEC, setup_start=ev.get("setup_start")):
             logger.info("Dropping %.1fs fragment '%s' @%.1fs (< %.0fs min)",
                         end - start, ev.get("type", "?"), start, config.MIN_EVENT_SEC)
             continue
         timing = _timing_fields(ev)
         if end - start < _MIN_CLIP_SEC and not timing["timing_precise"]:
-            end = start + _MIN_CLIP_SEC
+            end = _padded_end(start, end)
         crop_x = max(0.0, min(1.0, float(ev.get("crop_x", 0.5))))
         crop_y = max(0.0, min(1.0, float(ev.get("crop_y", 0.65))))
         raw_edit = ev.get("edit") or {}

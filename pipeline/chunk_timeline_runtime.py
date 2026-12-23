@@ -13,6 +13,8 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
+from pipeline.event_length import MIN_RECORDING_EDGE_RIDE_SEC, RECORDING_EDGE_SEC, widen_to_minimum
+
 _MIN_USABLE_EVENT_SEC = 4.0
 _BOUNDARY_TOLERANCE_SEC = 1.0
 _ACTIVE_SOURCE: ContextVar[tuple[str, float] | None] = ContextVar("sportreel_chunk_source", default=None)
@@ -44,6 +46,7 @@ def build_chunk_specs(source_duration_sec: float, segment_sec: float, chunk_coun
             "source_start": round(start, 3),
             "duration": round(duration, 3),
             "source_end": round(min(source_duration_sec, start + duration), 3),
+            "is_last_chunk": start + duration >= source_duration_sec - 0.01,
         })
     return specs
 
@@ -160,6 +163,44 @@ def _resolve_interpretation(
     return max(evaluated, key=lambda item: item["usable_overlap"])
 
 
+def _widen_short_action(start: float, end: float, *, offset: float, duration: float,
+                        spec: dict[str, Any], min_duration_sec: float) -> tuple[float, float] | None:
+    """Real footage that brings a short action to the minimum length, or None when it is too short to be one.
+
+    The analyzer's own minimum was applied before this (event_length.is_fragment), so an action that passed it is not
+    dropped here for a few tenths of a second.
+    """
+    if end - start < MIN_RECORDING_EDGE_RIDE_SEC or duration < min_duration_sec:
+        return None
+    min_duration_sec = min(duration, min_duration_sec + 0.1)   # the editor re-checks the minimum after rounding
+    if spec.get("is_last_chunk") and duration - end <= RECORDING_EDGE_SEC:
+        end = duration
+        return max(0.0, min(start, end - min_duration_sec)), end
+    if offset <= 0.0 and start <= RECORDING_EDGE_SEC:
+        return 0.0, min(duration, max(end, min_duration_sec))
+    if start <= RECORDING_EDGE_SEC or duration - end <= RECORDING_EDGE_SEC:
+        return None                       # half of an action split between two chunks, not a short one
+    return widen_to_minimum(start, end, duration, min_duration_sec)
+
+
+def widen_short_events(result: dict[str, Any], duration: float | None) -> dict[str, Any]:
+    """The same rule for a recording analysed in one piece, whose events never pass through normalize_chunk_window."""
+    if not duration:
+        return result
+    spec = {"is_last_chunk": True}
+    for person in result.get("persons", []) or []:
+        for event in person.get("events", []) or []:
+            start, end = _num(event.get("start")), _num(event.get("end"))
+            if start is None or end is None or start < 0 or end > duration or end - start >= _MIN_USABLE_EVENT_SEC:
+                continue
+            widened = _widen_short_action(start, end, offset=0.0, duration=duration, spec=spec,
+                                               min_duration_sec=_MIN_USABLE_EVENT_SEC)
+            if widened is not None:
+                event["start"], event["end"] = round(widened[0], 2), min(duration, round(widened[1], 2))
+                event["short_action_widened"] = True
+    return result
+
+
 def normalize_chunk_window(
     start_value: Any,
     end_value: Any,
@@ -214,7 +255,15 @@ def normalize_chunk_window(
         "chunk_start": offset,
         "chunk_duration": duration,
     }
-    if clamped_start >= duration or clamped_end - clamped_start < min_duration_sec:
+    if clamped_start < duration and clamped_end - clamped_start < min_duration_sec and not was_clamped \
+            and resolved["timestamp_encoding"] == "decimal_seconds":
+        widened = _widen_short_action(clamped_start, clamped_end, offset=offset, duration=duration, spec=spec,
+                                           min_duration_sec=min_duration_sec)
+        if widened is not None:
+            clamped_start, clamped_end = widened
+            common.update({"short_action_widened": True, "chunk_local_start": round(clamped_start, 3),
+                           "chunk_local_end": round(clamped_end, 3)})
+    if clamped_start >= duration or clamped_end - clamped_start < min_duration_sec - 0.005:
         return {"valid": False, "reason": "insufficient_time_inside_chunk", **common}
 
     global_start = offset + clamped_start

@@ -8,7 +8,7 @@ See [INFRASTRUCTURE.md](INFRASTRUCTURE.md).
 2. **Determine the target environment** (local, CI, staging, or production) before running commands.
 3. **Verify infrastructure facts** against live cloud/repo configuration when documentation appears outdated or contradictory.
 4. **Use only verified infrastructure** appropriate to this project and environment (see `INFRASTRUCTURE.md`).
-5. **NEVER initialize a retired provider** (e.g., Supabase, Vercel, Render, Hetzner n8n, Azure, Upstash) based on historical documentation.
+5. **NEVER initialize a retired provider** (anything that is not listed as active in `INFRASTRUCTURE.md`) based on historical documentation.
 6. **Never assume infrastructure used in another project** applies to this project.
 7. **Use the correct verification and deployment commands** documented in `INFRASTRUCTURE.md`.
 8. **Respect the Zero Local Projects policy:** prefer GitHub APIs, remote CI, and GCP over downloading/running heavyweight stacks locally.

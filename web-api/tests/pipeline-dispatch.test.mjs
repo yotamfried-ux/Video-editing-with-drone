@@ -3,9 +3,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  dispatchPipelineRun, isBlockingRun, buildRunMeta, buildWorkflowInputs,
+  dispatchPipelineRun, isBlockingRun, buildRunMeta,
   ACTIVE_RUN_WINDOW_MS, UNSTARTED_RUN_GRACE_MS,
 } from '../src/lib/pipeline-dispatch-core.ts';
+import { deliveryJob, dispatchJob, pipelineJob } from '../src/lib/job-dispatch-core.ts';
 
 const T0 = Date.parse('2026-10-16T12:00:00.000Z');
 
@@ -83,7 +84,7 @@ test('full-clean reset forwards full_clean and records it', async () => {
 });
 
 test('full_clean is ignored for normal processing', () => {
-  assert.equal(buildWorkflowInputs('process', true, 'x').full_clean, 'false');
+  assert.equal(pipelineJob({ runId: 'x', ref: 'main', fullClean: true }).github.body.inputs.full_clean, 'false');
   assert.equal(buildRunMeta('process', true).full_clean_requested, false);
 });
 
@@ -110,7 +111,7 @@ test('network exception during dispatch persists dispatch_failed', async () => {
   assert.match(store.rows[0].error, /network down/);
 });
 
-test('Supabase insert failure returns 500 and never calls GitHub', async () => {
+test('database insert failure returns 500 and never calls GitHub', async () => {
   const store = makeStore({ failInsert: true }); const { deps, calls } = makeDeps(store);
   const res = await dispatchPipelineRun({ mode: 'process' }, deps);
   assert.equal(res.status, 500); assert.equal(calls.length, 0);
@@ -192,4 +193,38 @@ test('failure to record workflow_dispatched does not fail a successful dispatch'
   const logged = []; deps.logError = (m) => logged.push(m);
   assert.equal((await dispatchPipelineRun({ mode: 'process' }, deps)).status, 200);
   assert.ok(logged.length > 0);
+});
+
+const JOB = 'projects/p/locations/us-central1/jobs/sportreel-pipeline-runner';
+const envOf = (call) => Object.fromEntries(call.body.overrides.containerOverrides[0].env.map((e) => [e.name, e.value]));
+
+test('a configured Cloud Run job replaces GitHub and receives the run id and reset flags', async () => {
+  const store = makeStore(); const { deps, calls } = makeDeps(store, { githubStatus: 200 });
+  const res = await dispatchPipelineRun({ mode: 'reset_and_rerun', fullClean: true },
+    { ...deps, repo: undefined, token: undefined, cloudRunJob: JOB, cloudRunToken: async () => 'access' });
+  assert.equal(res.status, 200); assert.equal(res.body.github_actions_url, null);
+  assert.equal(calls[0].url, `https://run.googleapis.com/v2/${JOB}:run`);
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer access');
+  assert.deepEqual(envOf(calls[0]), { PIPELINE_MODE: 'run', TRACKED_RUN_ID: store.rows[0].id, RESET: 'true', FULL_CLEAN: 'true' });
+  assert.equal(store.rows[0].github_event, 'cloud_run_job');
+});
+
+test('a refused Cloud Run dispatch or missing credentials ends the run row', async () => {
+  for (const cloudRunToken of [async () => 'access', async () => { throw new Error('metadata down'); }]) {
+    const store = makeStore(); const { deps } = makeDeps(store, { githubStatus: 403 });
+    const res = await dispatchPipelineRun({ mode: 'process' }, { ...deps, cloudRunJob: JOB, cloudRunToken });
+    assert.equal(res.status, 502); assert.equal(store.rows[0].status, 'dispatch_failed');
+  }
+});
+
+test('delivery names the approved file, and only network errors have an unknown outcome', async () => {
+  const job = deliveryJob({ runId: 'd1', fileId: 'approved/a.mp4', fileName: 'a.mp4', storageBackend: 'r2' });
+  const { deps, calls } = makeDeps(makeStore(), { githubStatus: 200 });
+  const target = { ...deps, cloudRunJob: JOB, cloudRunToken: async () => 'access' };
+  assert.deepEqual(await dispatchJob(job, target), { ok: true });
+  assert.equal(envOf(calls[0]).DELIVERY_APPROVED_FILE_ID, 'approved/a.mp4');
+  const refused = makeDeps(makeStore(), { githubStatus: 500 }).deps;
+  assert.equal((await dispatchJob(job, refused)).unknown, false);
+  const lost = makeDeps(makeStore(), { throwFetch: true }).deps;
+  assert.equal((await dispatchJob(job, lost)).unknown, true);
 });

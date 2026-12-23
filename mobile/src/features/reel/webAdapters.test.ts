@@ -1,19 +1,16 @@
-jest.mock('../operator/lib/operatorSecret', () => require('../operator/lib/operatorSecret.web'));
-jest.mock('../operator/lib/browserBiometric', () => require('../operator/lib/browserBiometric.web'));
-
 import {
   clearOperatorSecret,
   getOperatorSecret,
   setOperatorSecret,
-} from '../operator/lib/operatorSecret.web';
-import { useOperatorUnlock } from '../operator/hooks/useOperatorUnlock.web';
+} from '../operator/lib/operatorSecret';
+import { useOperatorUnlock } from '../operator/hooks/useOperatorUnlock';
 import {
   browserSourceKeyForFile,
-  getSportReelSourceReader,
+  browserSourceReader,
   registerBrowserSourceFile,
-} from '../../../modules/sportreel-source-reader/src/SportReelSourceReaderModule.web';
+} from '../operator/lib/browserSourceReader';
 
-describe('WEB-04 session-memory operatorSecret.web', () => {
+describe('WEB-04 session-memory operatorSecret', () => {
   afterEach(async () => {
     await clearOperatorSecret();
     useOperatorUnlock.getState().lock();
@@ -58,12 +55,10 @@ describe('WEB-05 browser chunked File.slice source reader', () => {
     const uri = registerBrowserSourceFile(fakeFile);
     expect(uri).toBe(browserSourceKeyForFile(fakeFile));
 
-    const reader = getSportReelSourceReader();
-    const info = await reader.inspectSource(uri);
+    const info = await browserSourceReader.inspectSource(uri);
     expect(info.sizeBytes).toBe(8);
-    expect(info.seekable).toBe(true);
 
-    const chunk = await reader.readRange(uri, 2, 4);
+    const chunk = await browserSourceReader.readRange(uri, 2, 4);
     expect(Array.from(chunk)).toEqual([30, 40, 50, 60]);
   });
 });

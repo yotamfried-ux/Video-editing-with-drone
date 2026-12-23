@@ -12,6 +12,7 @@ recovering distant athletes and bridging fragmented tracks.
 """
 from __future__ import annotations
 
+import bisect
 import math
 import os
 from collections import defaultdict
@@ -24,6 +25,10 @@ DEFAULT_GAP_MIN_SEC = 1.0
 DEFAULT_GAP_MAX_SEC = 6.0
 DEFAULT_WINDOW_PAD_SEC = 1.5
 DEFAULT_MAX_ESCALATION_COVERAGE_RATIO = 0.55
+CROSS_PASS_MAX_SAMPLE_GAP_SEC = 0.35
+CROSS_PASS_MIN_SAMPLES = 3
+CROSS_PASS_MIN_MEDIAN_IOU = 0.5
+CROSS_PASS_MIN_ON_PATH = 0.8
 
 
 def adaptive_inference_enabled() -> bool:
@@ -228,6 +233,84 @@ def _iou(box_a: list[float] | tuple[float, ...], box_b: list[float] | tuple[floa
     return inter / denom if denom > 0.0 else 0.0
 
 
+def _box(det: Mapping[str, Any]) -> list[float] | None:
+    box = det.get("bbox_xyxy") or det.get("xyxy")
+    return [float(v) for v in box] if isinstance(box, (list, tuple)) and len(box) == 4 else None
+
+
+def unify_cross_pass_tracks(detections: list[dict[str, Any]]) -> dict[str, int]:
+    """Give one athlete one track id when both passes tracked them (in place).
+
+    The passes sample different frames (every 5th and every 2nd), so matching boxes frame by frame leaves the same
+    rider under two ids, each seen in only part of the window. A primary track and a high-resolution track are the
+    same person when the primary boxes lie on the high-resolution path at the times between its samples. Measured on
+    19 real sidecars, that overlap is either about 0 (other people) or above 0.6, with almost nothing in between.
+    Tracks that are ever seen in the same frame are never joined.
+    """
+    samples: dict[tuple[Any, Any], list[tuple[float, list[float]]]] = defaultdict(list)
+    frames: dict[tuple[Any, Any], set[int]] = defaultdict(set)
+    high_res: set[tuple[Any, Any]] = set()
+    for det in detections:
+        box = _box(det)
+        if det.get("track_id") is None or box is None:
+            continue
+        key = (det.get("class_id", 0), det["track_id"])
+        samples[key].append((float(det.get("time_sec") or 0.0), box))
+        frames[key].add(int(det.get("frame_index") or 0))
+        if det.get("adaptive_pass") == "high_res_window":
+            high_res.add(key)
+    for items in samples.values():
+        items.sort(key=lambda item: item[0])
+
+    pairs: list[tuple[int, float, tuple[Any, Any], tuple[Any, Any]]] = []
+    for fine in high_res:
+        path = samples[fine]
+        times = [t for t, _ in path]
+        for coarse in samples:
+            if coarse in high_res or coarse[0] != fine[0]:
+                continue
+            overlaps: list[float] = []
+            for t, box in samples[coarse]:
+                i = bisect.bisect_left(times, t)
+                if not 0 < i < len(times) or times[i] - times[i - 1] > CROSS_PASS_MAX_SAMPLE_GAP_SEC:
+                    continue
+                (t0, before), (t1, after) = path[i - 1], path[i]
+                w = (t - t0) / (t1 - t0) if t1 > t0 else 0.0
+                overlaps.append(_iou([a + w * (b - a) for a, b in zip(before, after)], box))
+            if len(overlaps) < CROSS_PASS_MIN_SAMPLES:
+                continue
+            overlaps.sort()
+            median = overlaps[len(overlaps) // 2]
+            on_path = sum(v > 0.3 for v in overlaps) / len(overlaps)
+            if median >= CROSS_PASS_MIN_MEDIAN_IOU and on_path >= CROSS_PASS_MIN_ON_PATH:
+                pairs.append((len(overlaps), median, fine, coarse))
+
+    group_of = {key: key for key in samples}
+    members = {key: [key] for key in samples}
+    joined = conflicts = 0
+    for _, _, fine, coarse in sorted(pairs, key=lambda p: (-p[0], -p[1], str(p[2]), str(p[3]))):
+        a, b = group_of[fine], group_of[coarse]
+        if a == b:
+            continue
+        if frames[a] & frames[b]:
+            conflicts += 1
+            continue
+        frames[a] |= frames.pop(b)
+        for key in members.pop(b):
+            group_of[key] = a
+            members[a].append(key)
+        joined += 1
+
+    names = {group: max(keys, key=lambda k: (len(samples[k]), str(k)))[1] for group, keys in members.items()}
+    for det in detections:
+        group = group_of.get((det.get("class_id", 0), det.get("track_id")))
+        if group is None or names[group] == det["track_id"]:
+            continue
+        det["pass_track_id"] = det["track_id"]
+        det["track_id"] = det["raw_track_id"] = names[group]
+    return {"cross_pass_tracks_joined": joined, "cross_pass_joins_refused_same_frame": conflicts}
+
+
 def merge_escalated_detections(
     primary_detections: list[dict[str, Any]],
     escalated_detections: list[dict[str, Any]],
@@ -300,6 +383,7 @@ def merge_escalated_detections(
             primary_by_frame[f_idx].append(new_det)
             recovered += 1
 
+    unified = unify_cross_pass_tracks(out)
     out.sort(key=lambda d: (float(d.get("time_sec") or 0.0), int(d.get("frame_index") or 0), int(d.get("track_id") or 0)))
     return out, {
         "escalated": True,
@@ -307,6 +391,7 @@ def merge_escalated_detections(
         "weak_windows": weak_windows,
         "recovered_detections_count": recovered,
         "upgraded_detections_count": upgraded,
+        **unified,
         "improved": (recovered + upgraded) > 0,
     }
 
@@ -316,4 +401,5 @@ __all__ = [
     "find_weak_perception_windows",
     "merge_escalated_detections",
     "should_escalate_windows",
+    "unify_cross_pass_tracks",
 ]

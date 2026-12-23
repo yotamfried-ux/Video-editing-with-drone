@@ -33,7 +33,7 @@ TERMINAL_STATUSES = {
 
 
 def build_request(
-    *, table: str, run_id: str, supabase_url: str, service_key: str,
+    *, table: str, run_id: str, db_rest_url: str, service_key: str,
     github_run_id: str, github_run_url: str, now: str, job_status: str = "",
 ) -> urllib.request.Request:
     terminal = ",".join(TERMINAL_STATUSES[table])
@@ -42,7 +42,7 @@ def build_request(
         "status": "failed",
         "stage": "failed",
         "error": (
-            f"GitHub workflow {job_status or 'failed'} before the tracked step recorded a result"
+            f"The run {job_status or 'failed'} before the tracked step recorded a result"
             + (f": {github_run_url}" if github_run_url else "")
         ),
         "finished_at": now,
@@ -53,7 +53,7 @@ def build_request(
     if github_run_url:
         body["github_run_url"] = github_run_url
     return urllib.request.Request(
-        f"{supabase_url.rstrip('/')}/rest/v1/{table}?{query}",
+        f"{db_rest_url.rstrip('/')}/rest/v1/{table}?{query}",
         data=json.dumps(body).encode("utf-8"),
         method="PATCH",
         headers={
@@ -72,13 +72,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     run_id = args.run_id.strip()
-    supabase_url = os.getenv("SUPABASE_URL", "").strip()
-    service_key = os.getenv("SUPABASE_SERVICE_KEY", "").strip()
+    db_rest_url = os.getenv("DB_REST_URL", "").strip()
+    service_key = os.getenv("DB_REST_KEY", "").strip()
     if not run_id:
         print(f"finalize: no {args.table} id for this workflow run; nothing to finalize")
         return 0
-    if not supabase_url or not service_key:
-        print("finalize: SUPABASE_URL / SUPABASE_SERVICE_KEY missing; cannot finalize", file=sys.stderr)
+    if not db_rest_url or not service_key:
+        print("finalize: DB_REST_URL / DB_REST_KEY missing; cannot finalize", file=sys.stderr)
         return 0
 
     server = os.getenv("GITHUB_SERVER_URL", "").strip()
@@ -86,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
     gh_run_id = os.getenv("GITHUB_RUN_ID", "").strip()
     gh_run_url = f"{server}/{repo}/actions/runs/{gh_run_id}" if server and repo and gh_run_id else ""
     request = build_request(
-        table=args.table, run_id=run_id, supabase_url=supabase_url, service_key=service_key,
+        table=args.table, run_id=run_id, db_rest_url=db_rest_url, service_key=service_key,
         github_run_id=gh_run_id, github_run_url=gh_run_url,
         now=datetime.now(timezone.utc).isoformat(),
         # GitHub's job.status: "failure" or "cancelled" (timeout-minutes also reports cancelled).

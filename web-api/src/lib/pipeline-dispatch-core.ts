@@ -2,8 +2,9 @@
 //
 // Both "Run pipeline" (start-raw) and "Reset and rerun" (reset-raw) go through
 // dispatchPipelineRun so they always create a durable pipeline_runs row, pass its id
-// to GitHub Actions, and share the same single-flight protection. The module has no
-// imports so behaviour tests can run it directly with injected fakes.
+// to the job runner, and share the same single-flight protection. It imports only the equally
+// dependency-free job dispatcher, so behaviour tests can run it directly with injected fakes.
+import { dispatchJob, pipelineJob, type FetchImpl } from './job-dispatch-core.ts';
 
 export type DispatchMode = 'process' | 'reset_and_rerun';
 
@@ -35,14 +36,13 @@ export interface RunStore {
 
 export type DispatchDeps = {
   store: RunStore;
-  fetchImpl: (url: string, init: { method: string; headers: Record<string, string>; body: string }) =>
-    Promise<{ status: number; text(): Promise<string> }>;
+  fetchImpl: FetchImpl;
   describeGithubError: (status: number, bodyText: string) => string;
-  repo: string;
-  token: string;
+  repo?: string;
+  token?: string;
   ref: string;
   cloudRunJob?: string;
-  cloudRunToken?: string;
+  cloudRunToken?: () => Promise<string>;
   now?: () => number;
   logError?: (message: string, detail?: unknown) => void;
 };
@@ -61,16 +61,6 @@ export function buildRunMeta(mode: DispatchMode, fullClean: boolean): Record<str
     batch_id: '',
     reset_requested: mode === 'reset_and_rerun',
     full_clean_requested: mode === 'reset_and_rerun' && fullClean,
-  };
-}
-
-export function buildWorkflowInputs(mode: DispatchMode, fullClean: boolean, runId: string): Record<string, string> {
-  const reset = mode === 'reset_and_rerun';
-  return {
-    reset: String(reset),
-    full_clean: String(reset && fullClean),
-    batch_id: '',
-    pipeline_run_id: runId,
   };
 }
 
@@ -107,14 +97,14 @@ export async function dispatchPipelineRun(
   const now = deps.now ?? Date.now;
   const logError = deps.logError ?? (() => {});
   const fullClean = opts.mode === 'reset_and_rerun' && opts.fullClean === true;
-  const actionsUrl = workflowUrl(deps.repo);
+  const actionsUrl = deps.cloudRunJob || !deps.repo ? null : workflowUrl(deps.repo);
 
   const { data: run, error: insertError } = await store.insertRun({
     source: 'manual',
     status: 'queued',
     stage: 'dispatching',
     progress: 0,
-    github_event: 'workflow_dispatch',
+    github_event: deps.cloudRunJob ? 'cloud_run_job' : 'workflow_dispatch',
     github_run_url: actionsUrl,
     input_files: [],
     meta: buildRunMeta(opts.mode, fullClean),
@@ -148,71 +138,14 @@ export async function dispatchPipelineRun(
     return { status: 409, body: { error: message, pipeline_run_id: run.id, active_pipeline_run_id: earlier.id } };
   }
 
-  const cloudRunJob = (deps.cloudRunJob ?? process.env.CLOUD_RUN_PIPELINE_JOB ?? '').trim();
-  try {
-    if (cloudRunJob) {
-      let accessToken = (deps.cloudRunToken ?? '').trim();
-      if (!accessToken) {
-        const metaRes = await fetch(
-          'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token',
-          { headers: { 'Metadata-Flavor': 'Google' } },
-        );
-        if (!metaRes.ok) {
-          throw new Error(`Metadata token fetch failed (${metaRes.status})`);
-        }
-        const metaJson = (await metaRes.json()) as { access_token?: string };
-        accessToken = metaJson.access_token ?? '';
-      }
-      const crRes = await deps.fetchImpl(
-        `https://run.googleapis.com/v2/${cloudRunJob}:run`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            overrides: {
-              containerOverrides: [{
-                env: [
-                  { name: 'PIPELINE_MODE', value: 'run' },
-                  { name: 'TRACKED_RUN_ID', value: run.id },
-                  { name: 'RESET', value: opts.mode === 'reset_and_rerun' ? 'true' : 'false' },
-                  { name: 'FULL_CLEAN', value: fullClean ? 'true' : 'false' },
-                ],
-              }],
-            },
-          }),
-        },
-      );
-      if (crRes.status < 200 || crRes.status >= 300) {
-        const message = `Cloud Run Job dispatch failed (${crRes.status}): ${await crRes.text()}`;
-        await fail(message);
-        return { status: 502, body: { error: message, pipeline_run_id: run.id } };
-      }
-    } else {
-      const response = await deps.fetchImpl(
-        `https://api.github.com/repos/${deps.repo}/actions/workflows/pipeline-run.yml/dispatches`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${deps.token}`,
-            Accept: 'application/vnd.github+json',
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ ref: deps.ref, inputs: buildWorkflowInputs(opts.mode, fullClean, run.id) }),
-        },
-      );
-      if (response.status !== 204) {
-        const message = deps.describeGithubError(response.status, await response.text());
-        await fail(message);
-        return { status: 502, body: { error: message, pipeline_run_id: run.id } };
-      }
-    }
-  } catch (error) {
-    const message = `Pipeline dispatch failed: ${error instanceof Error ? error.message : 'unknown error'}`;
-    await fail(message);
-    return { status: 502, body: { error: message, pipeline_run_id: run.id } };
+  const job = pipelineJob({ runId: run.id, ref: deps.ref, reset: opts.mode === 'reset_and_rerun', fullClean });
+  const dispatched = await dispatchJob(job, {
+    ...deps,
+    cloudRunToken: deps.cloudRunToken ?? (async () => { throw new Error('no token source'); }),
+  });
+  if (!dispatched.ok) {
+    await fail(dispatched.error);
+    return { status: 502, body: { error: dispatched.error, pipeline_run_id: run.id } };
   }
 
   const { error: stageError } = await store.updateRun(run.id, { stage: 'workflow_dispatched' }, 'dispatching');

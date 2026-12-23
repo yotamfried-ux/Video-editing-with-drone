@@ -23,7 +23,7 @@ _last_observed_meta: dict = {}
 def _install_status_mirror() -> None:
     """Mirror singleton live progress into the active durable run row."""
     try:
-        import integrations.supabase_uploader as status_writer
+        import integrations.reel_store as status_writer
     except Exception:
         return
 

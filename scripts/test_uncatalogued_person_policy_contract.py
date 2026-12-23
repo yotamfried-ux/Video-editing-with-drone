@@ -52,14 +52,7 @@ def main() -> int:
           and prp.classify_event_eligibility({"type": "wave_catch", "description": "failed takeoff", "score": 9}, "surfing")["verdict"] == "INELIGIBLE",
           "U2 no positive evidence -> UNCERTAIN (reviewed); explicit failed attempt -> INELIGIBLE")
 
-    try:
-        from supabase import create_client  # noqa: F401
-    except Exception:  # CI jobs without the client library: the policy under test never calls it
-        stub = types.ModuleType("supabase")
-        stub.create_client = lambda *a, **k: None
-        stub.Client = object
-        sys.modules["supabase"] = stub
-    from integrations import supabase_uploader as su
+    from integrations import reel_store as su
 
     class Q:
         def __init__(self, db, table):
@@ -79,7 +72,7 @@ def main() -> int:
             return types.SimpleNamespace(data=rows)
 
     db: dict = {"reels": []}
-    su._supabase = lambda: types.SimpleNamespace(table=lambda t: Q(db, t))
+    su._db = lambda: types.SimpleNamespace(table=lambda t: Q(db, t))
     a1 = su._resolve_athlete("2026-07-20:ath_x", "Man in a white long-sleeve top")
     db["reels"].append({"athlete_key": "2026-07-20:ath_x", "athlete_id": a1})
     a2 = su._resolve_athlete("2026-07-21:ath_y", "Man in a white long-sleeve top")

@@ -147,6 +147,18 @@ def action_interval(event: dict[str, Any]) -> dict[str, Any]:
     gap_at = _num(refinement.get("max_track_gap_start_sec"))
     issues: list[str] = []
     notes: list[str] = []
+    # The athlete was followed across a tracker id change next to this boundary (window_refinement): the span they are
+    # seen in includes the other id. Reported as a note, so the reviewer can see what the span rests on.
+    if first is not None and refinement.get("start_kept_for_track"):
+        first = min(v for v in (first, _num(refinement.get("start_kept_from_sec"))) if v is not None)
+        notes.append("start_followed_across_track_id_change")
+    if last is not None and refinement.get("end_kept_for_track"):
+        last = max(v for v in (last, _num(refinement.get("end_kept_until_sec"))) if v is not None)
+        notes.append("end_followed_across_track_id_change")
+    until = _num(refinement.get("observed_running_until_sec"))   # recognised in the frames themselves
+    if last is not None and until is not None and until > last:
+        last = until
+        notes.append("end_seen_after_track_loss")
     if first is None or last is None:
         issues.append("actor_span_unvalidated")
     else:
@@ -163,7 +175,8 @@ def action_interval(event: dict[str, Any]) -> dict[str, Any]:
         # `first` only looks one second before the analyzer's start (window_refinement.continuous_presence_from).
         continuous = _num(refinement.get("track_continuous_from_sec"))
         onset = _num(refinement.get("onset_motion_from_sec"))   # stitched, moving actor (FIX-PQ-11-001)
-        floor = min(v for v in (first, lead_floor, continuous, onset) if v is not None)
+        seen = _num(refinement.get("observed_running_from_sec"))   # recognised in the frames themselves
+        floor = min(v for v in (first, lead_floor, continuous, onset, seen) if v is not None)
         if rendered[0] is not None and rendered[0] < floor - PAD_START_SEC:
             issues.append("lead_before_verified_actor")
         if gap > MAX_TRACK_GAP_SEC and gap_at is not None and rendered[0] is not None and rendered[1] is not None \

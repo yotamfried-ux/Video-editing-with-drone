@@ -176,6 +176,25 @@ def get_source_info(video_path: str) -> dict:
                 "can_slowmo": False, **profile}
 
 
+def video_decodes(path: str) -> bool:
+    """True when every video frame of the file decodes without an error.
+
+    ffprobe reads only the container header, so a render that was cut short or overwritten midway still reports a
+    correct size, duration and frame rate.
+    """
+    try:
+        r = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", path, "-map", "0:v:0", "-f", "null", "-"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace", timeout=600)
+    except Exception as exc:
+        logger.warning("Decode check could not run for %s: %s", path, exc)
+        return False
+    errors = (r.stderr or "").strip()
+    if r.returncode or errors:
+        logger.warning("Render %s does not decode cleanly: %s", path, errors[:400])
+        return False
+    return True
+
+
 def get_reel_specs(path: str) -> dict:
     """Technical specs for social-media compliance checks. Best-effort; never raises."""
     info = get_source_info(path)

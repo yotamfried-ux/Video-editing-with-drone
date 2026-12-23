@@ -1,0 +1,372 @@
+{
+ "dataset_id": "internet-surf-2",
+ "labelled_by": "assistant, before any pipeline run on these clips; not the owner's catalogue",
+ "labels_sha256": "060d753f503b8a9efb42ffed1b982d276db80f3c2e47ed309a5a8c191ee0fd3f",
+ "locked_at": "2026-12-22T23:17:09Z",
+ "use": "evaluation only; never read by the pipeline",
+ "limits": "Same two source videos as internet-surf-1, but other shots with other rides. It tests unseen rides, not unseen beaches or cameras.",
+ "pass": [
+  "the run ends without an error, every clip and every event has an outcome",
+  "no wrong reel is published (mixed people, or a window without a ride)",
+  "at least 18 of the rides are found (75%)"
+ ],
+ "sources": [
+  {
+   "file": "Surfing_competition_at_Salt_Creek_Beach,_Dana_Point,_California,_USA_as_viewed_from_a_FPV_drone.webm",
+   "page": "https://commons.wikimedia.org/wiki/File:Surfing_competition_at_Salt_Creek_Beach,_Dana_Point,_California,_USA_as_viewed_from_a_FPV_drone.webm",
+   "licence": "CC BY 3.0",
+   "rendition": "1080p"
+  },
+  {
+   "file": "Fuerteventura_-_Drone_&_Surf.webm",
+   "page": "https://commons.wikimedia.org/wiki/File:Fuerteventura_-_Drone_&_Surf.webm",
+   "licence": "CC BY 3.0",
+   "rendition": "1080p"
+  }
+ ],
+ "clips": [
+  {
+   "clip": "0219",
+   "source_file": "Surfing_competition_at_Salt_Creek_Beach,_Dana_Point,_California,_USA_as_viewed_from_a_FPV_drone.webm",
+   "cut_sec": [
+    71.2,
+    79.9
+   ],
+   "rides_sec": [
+    [
+     0,
+     6,
+     "a458453a"
+    ]
+   ],
+   "ambiguous_sec": []
+  },
+  {
+   "clip": "0220",
+   "source_file": "Surfing_competition_at_Salt_Creek_Beach,_Dana_Point,_California,_USA_as_viewed_from_a_FPV_drone.webm",
+   "cut_sec": [
+    80.3,
+    112.2
+   ],
+   "rides_sec": [
+    [
+     2,
+     10.5,
+     "5f69e2ca"
+    ],
+    [
+     15.3,
+     23.5,
+     "6e339626"
+    ],
+    [
+     27.5,
+     31.9,
+     "a8118fa1"
+    ]
+   ],
+   "ambiguous_sec": []
+  },
+  {
+   "clip": "0221",
+   "source_file": "Surfing_competition_at_Salt_Creek_Beach,_Dana_Point,_California,_USA_as_viewed_from_a_FPV_drone.webm",
+   "cut_sec": [
+    154.0,
+    175.7
+   ],
+   "rides_sec": [
+    [
+     1,
+     13.5,
+     "1ab5de16"
+    ],
+    [
+     18,
+     21.7,
+     "52b47d0b"
+    ]
+   ],
+   "ambiguous_sec": []
+  },
+  {
+   "clip": "0222",
+   "source_file": "Surfing_competition_at_Salt_Creek_Beach,_Dana_Point,_California,_USA_as_viewed_from_a_FPV_drone.webm",
+   "cut_sec": [
+    176.1,
+    180.4
+   ],
+   "rides_sec": [
+    [
+     0,
+     3.9,
+     "fb98e9d3"
+    ]
+   ],
+   "ambiguous_sec": []
+  },
+  {
+   "clip": "0223",
+   "source_file": "Surfing_competition_at_Salt_Creek_Beach,_Dana_Point,_California,_USA_as_viewed_from_a_FPV_drone.webm",
+   "cut_sec": [
+    196.3,
+    207.3
+   ],
+   "rides_sec": [
+    [
+     0.5,
+     11,
+     "d251d080"
+    ]
+   ],
+   "ambiguous_sec": []
+  },
+  {
+   "clip": "0224",
+   "source_file": "Surfing_competition_at_Salt_Creek_Beach,_Dana_Point,_California,_USA_as_viewed_from_a_FPV_drone.webm",
+   "cut_sec": [
+    266.3,
+    285.4
+   ],
+   "rides_sec": [
+    [
+     0,
+     9.5,
+     "a4eeaa58"
+    ]
+   ],
+   "ambiguous_sec": []
+  },
+  {
+   "clip": "0225",
+   "source_file": "Surfing_competition_at_Salt_Creek_Beach,_Dana_Point,_California,_USA_as_viewed_from_a_FPV_drone.webm",
+   "cut_sec": [
+    285.8,
+    303.0
+   ],
+   "rides_sec": [
+    [
+     3.6,
+     13.6,
+     "1e337530"
+    ]
+   ],
+   "ambiguous_sec": []
+  },
+  {
+   "clip": "0226",
+   "source_file": "Surfing_competition_at_Salt_Creek_Beach,_Dana_Point,_California,_USA_as_viewed_from_a_FPV_drone.webm",
+   "cut_sec": [
+    303.4,
+    312.2
+   ],
+   "rides_sec": [
+    [
+     0,
+     5.8,
+     "f70c8fe5"
+    ]
+   ],
+   "ambiguous_sec": []
+  },
+  {
+   "clip": "0227",
+   "source_file": "Surfing_competition_at_Salt_Creek_Beach,_Dana_Point,_California,_USA_as_viewed_from_a_FPV_drone.webm",
+   "cut_sec": [
+    329.4,
+    351.6
+   ],
+   "rides_sec": [],
+   "ambiguous_sec": [
+    [
+     12.5,
+     19
+    ]
+   ]
+  },
+  {
+   "clip": "0228",
+   "source_file": "Surfing_competition_at_Salt_Creek_Beach,_Dana_Point,_California,_USA_as_viewed_from_a_FPV_drone.webm",
+   "cut_sec": [
+    352.0,
+    358.3
+   ],
+   "rides_sec": [
+    [
+     1,
+     5.7,
+     "d31469ea"
+    ]
+   ],
+   "ambiguous_sec": []
+  },
+  {
+   "clip": "0229",
+   "source_file": "Surfing_competition_at_Salt_Creek_Beach,_Dana_Point,_California,_USA_as_viewed_from_a_FPV_drone.webm",
+   "cut_sec": [
+    358.7,
+    369.5
+   ],
+   "rides_sec": [
+    [
+     0,
+     10.8,
+     "64f21128"
+    ]
+   ],
+   "ambiguous_sec": []
+  },
+  {
+   "clip": "0230",
+   "source_file": "Surfing_competition_at_Salt_Creek_Beach,_Dana_Point,_California,_USA_as_viewed_from_a_FPV_drone.webm",
+   "cut_sec": [
+    422.0,
+    430.8
+   ],
+   "rides_sec": [
+    [
+     0,
+     8.8,
+     "13a103fb"
+    ]
+   ],
+   "ambiguous_sec": []
+  },
+  {
+   "clip": "0231",
+   "source_file": "Surfing_competition_at_Salt_Creek_Beach,_Dana_Point,_California,_USA_as_viewed_from_a_FPV_drone.webm",
+   "cut_sec": [
+    431.2,
+    437.9
+   ],
+   "rides_sec": [
+    [
+     1.3,
+     4.9,
+     "886e2635"
+    ]
+   ],
+   "ambiguous_sec": []
+  },
+  {
+   "clip": "0232",
+   "source_file": "Surfing_competition_at_Salt_Creek_Beach,_Dana_Point,_California,_USA_as_viewed_from_a_FPV_drone.webm",
+   "cut_sec": [
+    438.3,
+    460.5
+   ],
+   "rides_sec": [
+    [
+     5.7,
+     9.7,
+     "e95e0837"
+    ],
+    [
+     10.5,
+     21,
+     "5aa159c0"
+    ]
+   ],
+   "ambiguous_sec": []
+  },
+  {
+   "clip": "0233",
+   "source_file": "Surfing_competition_at_Salt_Creek_Beach,_Dana_Point,_California,_USA_as_viewed_from_a_FPV_drone.webm",
+   "cut_sec": [
+    461.0,
+    467.4
+   ],
+   "rides_sec": [
+    [
+     0,
+     6.4,
+     "1c0effe3"
+    ]
+   ],
+   "ambiguous_sec": []
+  },
+  {
+   "clip": "0234",
+   "source_file": "Surfing_competition_at_Salt_Creek_Beach,_Dana_Point,_California,_USA_as_viewed_from_a_FPV_drone.webm",
+   "cut_sec": [
+    467.8,
+    481.8
+   ],
+   "rides_sec": [
+    [
+     0,
+     11.2,
+     "5e46ee74"
+    ]
+   ],
+   "ambiguous_sec": []
+  },
+  {
+   "clip": "0235",
+   "source_file": "Fuerteventura_-_Drone_&_Surf.webm",
+   "cut_sec": [
+    61.3,
+    65.1
+   ],
+   "rides_sec": [
+    [
+     0,
+     3.8,
+     "6dc3f507"
+    ]
+   ],
+   "ambiguous_sec": []
+  },
+  {
+   "clip": "0236",
+   "source_file": "Fuerteventura_-_Drone_&_Surf.webm",
+   "cut_sec": [
+    73.9,
+    81.3
+   ],
+   "rides_sec": [
+    [
+     0.5,
+     7.4,
+     "8663c997"
+    ],
+    [
+     1.5,
+     6.2,
+     "51e8825d"
+    ]
+   ],
+   "ambiguous_sec": []
+  },
+  {
+   "clip": "0237",
+   "source_file": "Fuerteventura_-_Drone_&_Surf.webm",
+   "cut_sec": [
+    81.6,
+    88.1
+   ],
+   "rides_sec": [
+    [
+     0,
+     6.5,
+     "4ab3a7f2"
+    ]
+   ],
+   "ambiguous_sec": []
+  },
+  {
+   "clip": "0238",
+   "source_file": "Fuerteventura_-_Drone_&_Surf.webm",
+   "cut_sec": [
+    126.3,
+    137.2
+   ],
+   "rides_sec": [],
+   "ambiguous_sec": [
+    [
+     0,
+     4.8
+    ]
+   ]
+  }
+ ]
+}

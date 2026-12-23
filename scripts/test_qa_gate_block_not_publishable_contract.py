@@ -39,6 +39,7 @@ def main() -> int:
         folder = Path(d)
         os.environ["PUBLISHABLE_REEL_MANIFEST_FILE"] = str(folder / "manifest.json")
         from pipeline import publishable_reel_policy as policy
+        policy._render_decodes = lambda path: True  # the fixtures are not video files; their specs are given, not probed
         from pipeline.publishable_qa_evidence import apply_final_qa_evidence, record_qa_result
 
         written: list[dict] = []

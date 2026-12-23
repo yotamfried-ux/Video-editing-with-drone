@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireOperator } from '@/lib/operator-auth';
 import { enforceRateLimit } from '@/lib/ratelimit';
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
 import type { DeliveryRunRow, DeliveryStatusResponse } from '@/types/operator-contracts';
 
 export const dynamic = 'force-dynamic';
@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
   const parsedLimit = Number.parseInt(limitParam ?? '10', 10);
   const limit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 50) : 10;
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from('delivery_runs')
     .select('id, approved_file_id, approved_file_name, source_video, status, stage, github_run_url, discover_reel_id, error, meta, approved_at, started_at, finished_at, updated_at')
     .order('approved_at', { ascending: false })

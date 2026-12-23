@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Syncs `mobile/dist` static Expo Router web bundle into `web-api/public`
- * (`index.html` -> `_spa.html`, `_expo/`, `assets/`, `favicon.ico`) for same-origin Vercel co-hosting (§17 WEB-05).
+ * (`index.html` -> `_spa.html`, `_expo/`, `assets/`, `favicon.ico`) for same-origin co-hosting (§17 WEB-05).
  */
 import fs from 'node:fs';
 import path from 'node:path';

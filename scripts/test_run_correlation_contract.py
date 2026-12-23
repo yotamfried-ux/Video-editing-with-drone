@@ -57,7 +57,7 @@ class _Stub:
 
 
 def _run(stub, *, attempt="1", run_id=RUN, gh_run="777"):
-    env = {**os.environ, "CORRELATION_TIMEOUT_S": "2", "SUPABASE_URL": stub.url, "SUPABASE_SERVICE_KEY": "k",
+    env = {**os.environ, "CORRELATION_TIMEOUT_S": "2", "DB_REST_URL": stub.url, "DB_REST_KEY": "k",
            "GITHUB_RUN_ID": gh_run, "GITHUB_RUN_ATTEMPT": attempt,
            "GITHUB_SERVER_URL": "https://github.com", "GITHUB_REPOSITORY": "o/r"}
     return subprocess.run([sys.executable, str(SCRIPT), "--run-id", run_id], env=env,
@@ -123,17 +123,20 @@ def _workflow_steps():
     return next(iter(jobs.values()))["steps"]
 
 
-def test_workflow_correlates_first_and_reset_step_has_supabase_env() -> None:
+def test_workflow_correlates_first_and_reset_step_has_database_env() -> None:
     steps = _workflow_steps()
     idx = next(i for i, s in enumerate(steps) if "record_run_correlation.py" in s.get("run", ""))
     install = next(i for i, s in enumerate(steps) if s.get("name") == "Install Python dependencies")
     assert idx < install, "correlation must precede dependency install so early failures are linked"
     step = steps[idx]
-    assert {"SUPABASE_URL", "SUPABASE_SERVICE_KEY", "TRACKED_RUN_ID"} <= set(step["env"])
+    # The database action exports the connection to every later step, so it has to run before both of them.
+    database = next(i for i, s in enumerate(steps) if s.get("uses") == "./.github/actions/gcp-database")
+    assert database < idx
+    assert "TRACKED_RUN_ID" in step["env"]
     assert "${{" not in step["run"] and '"$TRACKED_RUN_ID"' in step["run"]
     reset = next(s for s in steps if s.get("name", "").startswith("Reset"))
-    assert {"SUPABASE_URL", "SUPABASE_SERVICE_KEY", "PIPELINE_RUN_ID", "FULL_CLEAN"} <= set(reset["env"]), \
-        "reset verifies source provenance in Supabase; without it the step crashes (run 38914592559)"
+    assert database < steps.index(reset) and {"PIPELINE_RUN_ID", "FULL_CLEAN"} <= set(reset["env"]), \
+        "reset verifies source provenance in the database; without it the step crashes (run 38914592559)"
 
 
 def test_no_reviewable_drafts_is_terminal_and_meta_is_merged() -> None:
@@ -157,19 +160,19 @@ def test_no_reviewable_drafts_is_terminal_and_meta_is_merged() -> None:
         def table(self, name): return Q(name)
 
     import types
-    fake = types.ModuleType("integrations.supabase_uploader")
-    fake._supabase = lambda: Client()
-    saved = sys.modules.get("integrations.supabase_uploader")
-    sys.modules["integrations.supabase_uploader"] = fake
+    fake = types.ModuleType("integrations.reel_store")
+    fake._db = lambda: Client()
+    saved = sys.modules.get("integrations.reel_store")
+    sys.modules["integrations.reel_store"] = fake
     os.environ["PIPELINE_RUN_ID"] = RUN
     try:
         run_status.mark_run_strict(stage="analyzing", meta={"files": 2})
     finally:
         os.environ.pop("PIPELINE_RUN_ID", None)
         if saved is not None:
-            sys.modules["integrations.supabase_uploader"] = saved
+            sys.modules["integrations.reel_store"] = saved
         else:
-            sys.modules.pop("integrations.supabase_uploader", None)
+            sys.modules.pop("integrations.reel_store", None)
     assert calls["update"]["meta"] == {"mode": "reset_and_rerun", "reset_requested": True, "batch_id": "", "files": 2}
 
 

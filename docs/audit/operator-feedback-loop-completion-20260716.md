@@ -19,12 +19,12 @@ same pattern as PQ-007/PQ-008/Workstream F earlier in this pass:
   Gemini prompts, plus a separate freeform per-draft note loop.
 
 What was genuinely missing: nothing connected the two to the operator app. No
-Supabase table, no API route, no UI control submitted a structured feedback
+Database table, no API route, no UI control submitted a structured feedback
 event; nothing on the Python side read one back.
 
 ## What this closes
 
-1. **Supabase**: `supabase/migrations/20260716_add_draft_feedback.sql` — new
+1. **Database**: `database/migrations/20260716_add_draft_feedback.sql` — new
    `draft_feedback` table (service-role only, mirrors `reprocess_requests`'
    RLS pattern). Columns: `draft_name`, `feedback_event`, `value_labels` (jsonb),
    `note`, `created_at`.
@@ -45,13 +45,13 @@ event; nothing on the Python side read one back.
    own wording: "free text is optional, not enough").
 4. **Python consumer**: `pipeline/stages/feedback.py::get_negative_feedback_hint()`
    reads recent `draft_feedback` rows (via new
-   `integrations/supabase_uploader.py::fetch_recent_draft_feedback()`),
+   `integrations/reel_store.py::fetch_recent_draft_feedback()`),
    recency-weights them (reusing the existing `_decay_weight` half-life logic),
    and — once at least 3 rows exist — injects a "recent operator feedback,
    avoid repeating these problems" block into the analysis prompt, wired in
    alongside the existing `get_all_label_injections()`/`get_operator_notes()`
    injection in `pipeline/stages/analyzer.py`. Never blocks or fails the
-   prompt if Supabase is unreachable (fails closed to `""`, matching the
+   prompt if database is unreachable (fails closed to `""`, matching the
    existing feedback-loop functions' error handling).
 5. **Recall report**: `scripts/generate_missed_moment_report.py` — cross-
    references `MISSING_GOOD_MOMENT` feedback rows against that draft's
@@ -96,9 +96,9 @@ event; nothing on the Python side read one back.
   Scoped out as a stretch item, not silently dropped.
 - **Durable candidate-ledger storage** — `candidate_decision_ledger` still
   only lives in the ephemeral per-run `reels_metadata.json`; there's no
-  Supabase table persisting it across runs, so the missed-moment report can
+  database table persisting it across runs, so the missed-moment report can
   only correlate feedback against a ledger from the same local run/export
-  it's given, not historical runs. Would need its own Supabase table + write
+  it's given, not historical runs. Would need its own database table + write
   path; out of scope here.
 
 ## Verification
@@ -124,8 +124,8 @@ event; nothing on the Python side read one back.
 
 Real-run validation is pending, per this repo's standing rule — an actual
 operator tapping a structured-feedback button, a real `draft_feedback` row
-landing in Supabase, and a real pipeline run's prompt actually reflecting the
-injected hint are all things this sandbox cannot exercise (no live Supabase
+landing in the database, and a real pipeline run's prompt actually reflecting the
+injected hint are all things this sandbox cannot exercise (no the live database
 project, no GEMINI_API_KEY, no real footage). This workstream is more
 dependent on that real usage than any other in this pass, since its entire
 point is closing a loop with real human input.

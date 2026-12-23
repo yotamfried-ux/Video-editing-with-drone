@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { DEFAULT_PROVIDER_ID, findProvider } from '@/lib/payments/registry';
-import { createR2SignedGetUrl } from '@/lib/r2-storage';
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { createR2SignedDownloadUrl } from '@/lib/r2-storage';
+import { dbClient } from '@/lib/database';
 import { enforceRateLimit } from '@/lib/ratelimit';
 
 export async function GET(req: NextRequest) {
@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
 
   const { purchaseId, reelId } = session;
 
-  const { data: purchase } = await supabaseAdmin
+  const { data: purchase } = await dbClient
     .from('purchases')
     .select('id,reel_id,status,stripe_checkout_session_id')
     .eq('id', purchaseId)
@@ -40,7 +40,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ status: purchase.status, paid: false });
   }
 
-  const { data: reel } = await supabaseAdmin
+  const { data: reel } = await dbClient
     .from('reels')
     .select('full_storage_path,status')
     .eq('id', reelId)
@@ -55,7 +55,7 @@ export async function GET(req: NextRequest) {
 
   let signedUrl: string;
   try {
-    signedUrl = createR2SignedGetUrl(reel.full_storage_path, 900);
+    signedUrl = createR2SignedDownloadUrl(reel.full_storage_path, 'sportreel-clip.mp4', 900);
   } catch {
     return NextResponse.json({ error: 'Could not generate download URL' }, { status: 500 });
   }

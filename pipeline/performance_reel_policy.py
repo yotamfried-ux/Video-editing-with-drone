@@ -464,10 +464,12 @@ def _patch_prompt_and_filters() -> None:
             for event in list(person.get("events", []) or []):
                 if not keep_event_for_performance_reel(event, activity):
                     dropped_events += 1
+                    _funnel.record_left_out(video_path, event, "no_ride_established", person_id=person.get("id"))
                     continue
                 normalized = runtime_quality._normalize_event_crop(event)
                 if normalized is None:
                     dropped_events += 1
+                    _funnel.record_left_out(video_path, event, "athlete_outside_safe_frame", person_id=person.get("id"))
                     continue
                 events.append(normalized)
             if not events:

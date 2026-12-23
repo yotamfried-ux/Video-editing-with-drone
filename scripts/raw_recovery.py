@@ -18,8 +18,8 @@ Rules (enforced here and by tests/scripts/test_raw_recovery.py):
   * a source that cannot be proven is reported MISSING, never "reconstructed".
 
 Environment (read at run time, never printed): R2_ACCOUNT_ID / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY /
-R2_BUCKET (or R2_ENDPOINT_URL) for storage, and either --uploads-json FILE or SUPABASE_URL +
-SUPABASE_SERVICE_ROLE_KEY (a read-only SELECT on source_uploads) for the durable records.
+R2_BUCKET (or R2_ENDPOINT_URL) for storage, and either --uploads-json FILE or DB_REST_URL +
+DB_REST_KEY (a read-only SELECT on source_uploads) for the durable records.
 """
 from __future__ import annotations
 
@@ -51,8 +51,8 @@ def load_uploads(path: str | None) -> list[dict[str, Any]]:
     if path:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
         return data["rows"] if isinstance(data, dict) else data
-    base = os.environ["SUPABASE_URL"].rstrip("/") + "/rest/v1/source_uploads"
-    key = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
+    base = os.environ["DB_REST_URL"].rstrip("/") + "/rest/v1/source_uploads"
+    key = os.environ["DB_REST_KEY"]
     query = urllib.parse.urlencode({
         "select": "id,storage_key,source_filename,status,source_size_bytes,verified_size_bytes,content_sha256,verified_at,removed_at,batch_id,created_at",
         "order": "created_at.asc", "limit": "5000"})
@@ -171,7 +171,7 @@ def apply_plan(plan: dict[str, Any], r2) -> dict[str, Any]:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=("inventory", "plan", "apply"))
-    ap.add_argument("--uploads-json", help="durable source_uploads records exported as JSON (otherwise read via Supabase REST)")
+    ap.add_argument("--uploads-json", help="durable source_uploads records exported as JSON (otherwise read via the database REST endpoint)")
     ap.add_argument("--out", default="raw-recovery-report.json")
     ap.add_argument("--plan", help="plan file produced by `plan` (apply only)")
     ap.add_argument("--confirm", help=f"must be {CONFIRM} (apply only)")

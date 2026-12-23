@@ -336,6 +336,11 @@ def _default_specs(path: str) -> dict[str, Any]:
         return {}
 
 
+def _render_decodes(path: str) -> bool:
+    from integrations.ffmpeg import video_decodes
+    return video_decodes(path)
+
+
 def _one_reel_per_athlete() -> bool:
     return os.getenv("SPORTREEL_ONE_REEL_PER_ATHLETE", "1").strip().lower() not in {"0", "false", "no", "off"}
 
@@ -505,7 +510,8 @@ def _recompute_summary(payload: dict[str, Any]) -> None:
         "supplemental_publishable_reel_count": sum(
             len(row.get("supplemental_publishable_reels") or []) for row in athletes
         ),
-        "coverage_gap_count": sum(1 for row in athletes if not row.get("primary_publishable_reel")),
+        "coverage_gap_count": sum(1 for row in athletes if not row.get("primary_publishable_reel")
+                                  and not row.get("explicit_hard_reject_reason")),
     }
 
 
@@ -597,7 +603,7 @@ def _draft_publishability_record(
 
 
 def _persist_draft_publishability(record: dict[str, Any]) -> None:
-    from integrations.supabase_uploader import upsert_draft_publishability
+    from integrations.reel_store import upsert_draft_publishability
 
     upsert_draft_publishability(record)
 
@@ -760,6 +766,8 @@ def record_athlete_outcome(
         if _one_reel_per_athlete() and len(final_reels or []) == 1 and len(events) > 1:
             specs["single_reel_per_athlete"] = True
         issues = social_ready_issues(specs)
+        if specs_getter is None and not _render_decodes(path):
+            issues = [*issues, "video_does_not_decode"]
         # Every published shot must name the event it came from (event_identity); none may be claimed twice.
         issues = [*issues, *_lineage_issues(events)]
         # Output qualification (pipeline.output_qualification): typed action eligibility, actor-safe windows,
@@ -871,6 +879,12 @@ def record_athlete_outcome(
         "blocking_reasons": sorted(set(blocking_reasons)),
         "business_outcome": "render_ready_pending_upload" if any(part["render_ready"] for part in parts) else "no_publishable_variant",
     }
+    if not parts:
+        # Every event was left out for a recorded reason (0235: a 3.8 s recording): explained, not lost.
+        from integrations.event_funnel import all_left_out_reason
+        left_out = all_left_out_reason([event for events in events_by_reel.values() for event in events])
+        if left_out:
+            row["explicit_hard_reject_reason"] = left_out
     _refresh_row_publishability(row)
 
     with _MANIFEST_LOCK:
@@ -913,6 +927,9 @@ def record_athlete_outcome(
             row["blocking_reasons"] = sorted(set(
                 [*(prior.get("blocking_reasons") or []), *row["blocking_reasons"]]
             ))
+            # An athlete with a reel, or whose earlier batch lost an event without a reason, is not "explained".
+            if row["parts"] or not prior.get("explicit_hard_reject_reason"):
+                row.pop("explicit_hard_reject_reason", None)
             _refresh_row_publishability(row)
         existing = [item for item in athletes if item.get("athlete_key") != row["athlete_key"]]
         payload["athletes"] = [*existing, row]
@@ -1115,6 +1132,13 @@ def mark_upload_result(
                 _recompute_summary(payload)
                 _atomic_write(_manifest_path(), payload)
         return True
+
+    if authority_record.get("publishable") is True:
+        try:
+            from integrations.reel_store import supersede_unsent_qa_tasks
+            supersede_unsent_qa_tasks(draft_name)
+        except Exception as exc:  # the draft stays blocked, which is the safe side; the operator can still re-edit it
+            logger.warning("Earlier QA task of %s was not withdrawn: %s", draft_name, exc)
 
     with _MANIFEST_LOCK:
         payload = _read_manifest()

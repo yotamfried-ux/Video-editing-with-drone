@@ -54,7 +54,7 @@ export function createApp(ctx) {
     return !!m && safeEq(decodeURIComponent(m[1]), token);
   }
   const isLocalHost = req => /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(req.headers.host ?? '');
-  // localhost, or a host name this deployment was explicitly given (studio.<domain>, its *.vercel.app names); anything else
+  // localhost, or a host name this deployment was explicitly given (studio.<domain>, its *.run.app name); anything else
   // (DNS rebinding, stray domains pointed at the deployment) is refused.
   const hostOk = req => isLocalHost(req) || (ctx.allowedHosts ?? []).includes((req.headers.host ?? '').toLowerCase());
   const originOk = o => /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(o) || (ctx.allowedHosts ?? []).some(h => o.toLowerCase() === `https://${h}`);

@@ -386,7 +386,7 @@ def evaluate_gate(
     ``strict``: any finding fails the run (the historical behaviour).
     ``partial``: findings that only concern Parts/athletes withheld for failing QA do not fail the
     run, provided that (1) nothing else is wrong (uploads, storage identity, duplicates, summary and
-    coverage accounting, an athlete with no Part at all, every *published* Part's own checks) and
+    coverage accounting, an athlete with no Part and no recorded reason, every *published* Part's own checks) and
     (2) at least one athlete has a publishable reel. With eligible athletes but nothing
     publishable the run still fails, so a run with no output is never reported as a success.
     """
@@ -409,7 +409,7 @@ def evaluate_gate(
     errors = list(blocking)
     if mode == "strict":
         errors.extend(qa_gaps)
-    elif qa_gaps and not blocking and publishable == 0:
+    elif eligible and not blocking and publishable == 0:
         errors.extend(qa_gaps)
         errors.append("no eligible athlete has a publishable reel; the run produced no output")
 

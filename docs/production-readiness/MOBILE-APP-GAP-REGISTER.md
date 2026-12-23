@@ -21,7 +21,7 @@ For each future gap, maintain an immutable ID, date, source report, reproducer, 
 
 1. Operator approves a draft in mobile/src/app/(operator)/review.tsx through POST /api/operator/drafts/approve.
 2. web-api/src/lib/operator-draft-approve.ts checks server-side publishability and an active re-edit block, moves the draft to Approved, creates a delivery_runs row and dispatches the GitHub 'reel-approved' delivery workflow.
-3. .github/workflows/deliver.yml calls deliver.py -> services/delivery.py::deliver_preview, generating a watermarked preview and publishing a record via integrations/supabase_uploader.py::publish_reel_approved.
+3. .github/workflows/deliver.yml calls deliver.py -> services/delivery.py::deliver_preview, generating a watermarked preview and publishing a record via integrations/reel_store.py::publish_reel_approved.
 4. GET /api/sessions selects reels in published/viewed/sold states, grouped by date and sport. mobile/src/app/(tabs)/discover.tsx lists these reels; mobile/src/features/sessions/components/ReelThumb.tsx currently shows a sport icon rather than an actual extracted thumbnail.
 5. GET /api/stream/:token returns a short, watermarked, signed preview. The full clean file is not returned from this public endpoint.
 6. Customer checkout is created via POST /api/checkout/:token. The mobile app opens a hosted URL, then the authenticated ownership endpoint checks a confirmed paid purchase and signs the full-resolution download.
@@ -39,7 +39,7 @@ For each future gap, maintain an immutable ID, date, source report, reproducer, 
 | APP-005 | P1 | CONFIRMED_GAP | Real thumbnail images and useful metadata/search in Discover | ReelThumb renders icons; API lacks thumbnail URL; actual published asset test |
 | APP-006 | P0 | UNVERIFIED | One approval -> exactly one safely delivered Discover reel; no phantom publish or duplicates | approveDraftPost + deliver_preview; verify dispatch failure, retry and idempotent output |
 | APP-007 | P1 | IMPROVEMENT | Short continuous signup/signin, post-confirmation resume, guest browsing | two-step signup with password/name; email-confirmation branch; real-device onboarding study |
-| APP-008 | P1 | CONFIRMED_GAP | Email password reset with Supabase Auth and Resend SMTP | No reset screen/handler in mobile; reset email -> trusted link -> new password -> login |
+| APP-008 | P1 | CONFIRMED_GAP | Email password reset with database Auth and Resend SMTP | No reset screen/handler in mobile; reset email -> trusted link -> new password -> login |
 | APP-009 | P1 | IMPROVEMENT | Task-centered operator home and clearer navigation/actions | Eight horizontally scrolling sections in OperatorNav, separate Pipeline/Review/Reels views |
 | APP-010 | P0 | UNVERIFIED | Signed production release AAB, Play review package, versioning and native binary validation | Recent CI produced Android qualification APK, not a store-approved release |
 | APP-011 | P0 | UNVERIFIED | Physical-device reliability, Android 16, launch/rotation/network/background/restart, media and large uploads | Emulator Maestro success alone is insufficient |
@@ -89,17 +89,17 @@ Separate entitlement state **UNKNOWN_LOADING / NETWORK_ERROR / NOT_OWNED / PENDI
 
 **Acceptance:** one manually approved draft creates exactly one public Discover card whose thumbnail corresponds to the right preview; an unapproved, QA-blocked or only-in-progress draft never appears; repeated dispatch produces no duplicates; playback uses watermarked preview; full file remains protected; failure and retry are auditable. Correlate UI, delivery_runs, database and storage; use a safe known sample, not a paid pipeline rerun.
 
-**Reuse:** web-api/src/lib/operator-draft-approve.ts, services/delivery.py, integrations/supabase_uploader.py::publish_reel_approved, web-api/src/app/api/sessions/route.ts and mobile/src/features/sessions/hooks/useSessions.ts. Extend these instead of creating a duplicate media service.
+**Reuse:** web-api/src/lib/operator-draft-approve.ts, services/delivery.py, integrations/reel_store.py::publish_reel_approved, web-api/src/app/api/sessions/route.ts and mobile/src/features/sessions/hooks/useSessions.ts. Extend these instead of creating a duplicate media service.
 
 ### APP-007 / APP-008 — Short registration and email recovery
 
 **Desired new-user path:** Discover may be browsed without an account where policy permits; defer authentication until the user needs purchasing history, follows or profile access. Keep registration minimal: email + password, honest terms, then a short optional/prompted name step. After email verification return the user to the original reel, complete onboarding without duplicate account creation and avoid forcing a second login unnecessarily. Clarify pending confirmation and resend confirmation, with abuse limits.
 
-**Password reset:** 'Forgot password?' -> request email -> neutral success (do not reveal whether the account exists) -> Supabase recovery link -> app/web deep link verified against a strict allowlist -> new password -> verified session -> clear success/return. Do not create custom reusable reset tokens or send email directly from the device. Recommend using existing Supabase Auth password recovery and **Resend as custom SMTP** (or an authorized Auth Send Email Hook if truly needed), rather than duplicating credential management. Configure SPF/DKIM/DMARC, authenticated sending domain, rate limits and recovery templates; secret is dashboard/server-side only. Reuse an existing Resend account/key when possible; do not require a new account without a documented reason.
+**Password reset:** 'Forgot password?' -> request email -> neutral success (do not reveal whether the account exists) -> database recovery link -> app/web deep link verified against a strict allowlist -> new password -> verified session -> clear success/return. Do not create custom reusable reset tokens or send email directly from the device. Recommend using existing database Auth password recovery and **Resend as custom SMTP** (or an authorized Auth Send Email Hook if truly needed), rather than duplicating credential management. Configure SPF/DKIM/DMARC, authenticated sending domain, rate limits and recovery templates; secret is dashboard/server-side only. Reuse an existing Resend account/key when possible; do not require a new account without a documented reason.
 
 **Acceptance:** email received in real mailbox, link once/expiry and malformed/cross-device cases, no account enumeration, successful password update, previous credentials no longer work, deep link survives app process death, no tokens in logs. Test a fresh account and a confirmed account. Validate no unnecessary screens/mandatory data entry.
 
-**Reuse:** mobile/src/features/auth/hooks/useRegistration.ts, Supabase Auth, mobile/src/shared/lib/secureStorage.ts; Engineering-OS docs/ui-ux/SCREEN-CONTENT-PLAYBOOK.md. Official: https://supabase.com/docs/guides/auth/auth-smtp .
+**Reuse:** mobile/src/features/auth/hooks/useRegistration.ts, database Auth, mobile/src/shared/lib/secureStorage.ts; Engineering-OS docs/ui-ux/SCREEN-CONTENT-PLAYBOOK.md. Official: (link removed: the provider is no longer used) .
 
 ### APP-009 / APP-016 / APP-017 — Operator navigation, observability, accessibility
 
@@ -126,7 +126,7 @@ Separate entitlement state **UNKNOWN_LOADING / NETWORK_ERROR / NOT_OWNED / PENDI
 | Package | Depends on | Deliverable | Exit proof |
 |---|---|---|---|
 | W1 — Commerce architecture | Grow API docs + Google Play billing policy choice | Compliant channel-aware checkout and real Grow provider | Provider sandbox, signed webhook and policy decision |
-| W2 — Identity and recovery | Resend verified sender + Supabase Auth settings | Simplified signup, email recovery, verified deep links | Device + mailbox E2E |
+| W2 — Identity and recovery | Resend verified sender + database Auth settings | Simplified signup, email recovery, verified deep links | Device + mailbox E2E |
 | W3 — Publish to Discover | Existing approval and delivery contracts | Atomic/idempotent approval -> assets -> Discover; real thumbnails | Single approved fixture + DB/storage/UI correlation |
 | W4 — Customer experience | W1, W2, W3 | Preview, checkout, entitlement restoration, download, refunds/support | Payment E2E and failure matrix |
 | W5 — Operator UX | Existing operator API + W3 statuses | Task-first interface and recovery actions | Maestro + representative operator walkthrough |
@@ -138,9 +138,9 @@ Safe independent steps (docs, tests, mock/sandbox UI, read-only audit) may proce
 
 Project-native:
 - PaymentProvider and provider-neutral checkout/webhook: web-api/src/lib/payments/types.ts, registry.ts, providers/stripe.ts (architecture only, not Grow protocol), payments/fulfillment.ts.
-- Approval/delivery: web-api/src/lib/operator-draft-approve.ts, services/delivery.py, .github/workflows/deliver.yml, integrations/supabase_uploader.py.
+- Approval/delivery: web-api/src/lib/operator-draft-approve.ts, services/delivery.py, .github/workflows/deliver.yml, integrations/reel_store.py.
 - Listing/viewing: web-api/src/app/api/sessions/route.ts, mobile/src/features/sessions/hooks/useSessions.ts, ReelThumb.tsx and mobile/src/app/reel/[token].tsx.
-- Auth/recovery primitives: mobile/src/features/auth/hooks/useRegistration.ts, mobile/src/shared/lib/supabase.ts and secureStorage.ts.
+- Auth/recovery primitives: mobile/src/features/auth/hooks/useRegistration.ts, mobile/src/shared/lib/session.ts and secureStorage.ts.
 - Tests: mobile/.maestro/app-e2e/, mobile/.maestro/upl01/, scripts/test_discover_preview_contract.py, web-api/scripts/entitlement-adversarial.test.ts.
 
 Engineering-OS:
@@ -150,14 +150,14 @@ Engineering-OS:
 - https://github.com/yotamfried-ux/Engineering-OS/blob/main/patterns/testing/FAST-PATH.md
 - https://github.com/yotamfried-ux/Engineering-OS/blob/main/capability-registry/application-testing/maestro-mcp.md
 - https://github.com/yotamfried-ux/Engineering-OS/blob/main/capability-registry/release-readiness/GOOGLE-PLAY-SUBMISSION.md
-- https://github.com/yotamfried-ux/Engineering-OS/blob/main/docs/reference-repositories/supabase-examples.md
+- https://github.com/yotamfried-ux/Engineering-OS/blob/main/docs/reference-repositories/database-examples.md
 - https://github.com/yotamfried-ux/Engineering-OS/blob/main/docs/official-docs/expo.md
 
 Official policy / implementation references (recheck at implementation and submission):
 - https://support.google.com/googleplay/android-developer/answer/10281818
 - https://support.google.com/googleplay/android-developer/answer/14372887
 - https://support.google.com/googleplay/android-developer/answer/10144311
-- https://supabase.com/docs/guides/auth/auth-smtp
+- (link removed: the provider is no longer used)
 - https://docs.expo.dev/build/introduction/
 
 ## F. Acceptance gates

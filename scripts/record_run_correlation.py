@@ -26,7 +26,7 @@ def run_url(server: str, repo: str, run_id: str, attempt: int) -> str:
 
 
 def build_requests(
-    *, run_id: str, supabase_url: str, service_key: str, github_run_id: str,
+    *, run_id: str, db_rest_url: str, service_key: str, github_run_id: str,
     github_run_url: str, attempt: int, now: str,
 ) -> list[urllib.request.Request]:
     headers = {
@@ -35,7 +35,7 @@ def build_requests(
         "Content-Type": "application/json",
         "Prefer": "return=representation",
     }
-    endpoint = f"{supabase_url.rstrip('/')}/rest/v1/pipeline_runs"
+    endpoint = f"{db_rest_url.rstrip('/')}/rest/v1/pipeline_runs"
     correlation: dict[str, object] = {"github_run_url": github_run_url, "updated_at": now}
     if github_run_id.isdigit():
         correlation["github_run_id"] = int(github_run_id)  # bigint column
@@ -64,21 +64,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run-id", default="")
     args = parser.parse_args(argv)
     run_id = args.run_id.strip()
-    supabase_url = os.getenv("SUPABASE_URL", "").strip()
-    service_key = os.getenv("SUPABASE_SERVICE_KEY", "").strip()
+    db_rest_url = os.getenv("DB_REST_URL", "").strip()
+    service_key = os.getenv("DB_REST_KEY", "").strip()
     gh_run_id = os.getenv("GITHUB_RUN_ID", "").strip()
     server = os.getenv("GITHUB_SERVER_URL", "").strip()
     repo = os.getenv("GITHUB_REPOSITORY", "").strip()
     if not run_id:
         print("correlation: no pipeline_runs id for this workflow run; nothing to record")
         return 0
-    if not (supabase_url and service_key and gh_run_id and server and repo):
-        print("correlation: missing SUPABASE_URL / SUPABASE_SERVICE_KEY / GitHub run context", file=sys.stderr)
+    if not (db_rest_url and service_key and gh_run_id and server and repo):
+        print("correlation: missing DB_REST_URL / DB_REST_KEY / GitHub run context", file=sys.stderr)
         return 0
     attempt_raw = os.getenv("GITHUB_RUN_ATTEMPT", "1").strip()
     attempt = int(attempt_raw) if attempt_raw.isdigit() and int(attempt_raw) > 0 else 1
     requests = build_requests(
-        run_id=run_id, supabase_url=supabase_url, service_key=service_key, github_run_id=gh_run_id,
+        run_id=run_id, db_rest_url=db_rest_url, service_key=service_key, github_run_id=gh_run_id,
         github_run_url=run_url(server, repo, gh_run_id, attempt), attempt=attempt,
         now=datetime.now(timezone.utc).isoformat())
     for request in requests:

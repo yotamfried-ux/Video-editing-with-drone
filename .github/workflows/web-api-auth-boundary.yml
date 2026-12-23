@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - 'web-api/**'
+      - 'database/migrations/**'
       - 'scripts/web_api_operator_auth_boundary.py'
       - '.github/workflows/web-api-auth-boundary.yml'
 
@@ -21,6 +22,14 @@ jobs:
   boundary:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     defaults:
       run:
         working-directory: web-api
@@ -39,4 +48,10 @@ jobs:
       - run: npx next build
         env:
           NEXT_TELEMETRY_DISABLED: '1'
+      - run: bash scripts/prepare-test-db.sh sportreel_test
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
       - run: python ../scripts/web_api_operator_auth_boundary.py
+        env:
+          TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/sportreel_test

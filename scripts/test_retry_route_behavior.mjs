@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Behavioural test of POST /api/operator/pipeline/retry against an in-memory
-// Supabase fake and a mocked GitHub dispatch. Never touches production: the real
+// Database fake and a mocked GitHub dispatch. Never touches production: the real
 // route source is bundled with its `@/lib/*` imports aliased to fakes.
 //
 //   node scripts/test_retry_route_behavior.mjs   (needs `esbuild` resolvable)
@@ -18,15 +18,18 @@ const esbuild = require(process.env.ESBUILD_PATH || 'esbuild');
 const RUN = '61d0014a-daab-4a03-9319-69a0be691ef1';
 const BATCH = 'batch_2026-10-03T12-19-52_ttgvat95';
 
-// ---- in-memory supabase fake -------------------------------------------------
+// ---- in-memory database fake -------------------------------------------------
 globalThis.__db = null;
 globalThis.__updates = [];
 class Q {
   constructor(table) { this.table = table; this.filters = []; this.patch = null; this.cols = null; }
   select(c) { this.cols = c; return this; }
   update(p) { this.patch = p; return this; }
-  eq(k, v) { this.filters.push([k, v]); return this; }
-  _rows() { return globalThis.__db[this.table].filter((r) => this.filters.every(([k, v]) => r[k] === v)); }
+  eq(k, v) { this.filters.push((r) => r[k] === v); return this; }
+  neq(k, v) { this.filters.push((r) => r[k] !== v); return this; }
+  gte(k, v) { this.filters.push((r) => r[k] >= v); return this; }
+  in(k, v) { this.filters.push((r) => v.includes(r[k])); return this; }
+  _rows() { return globalThis.__db[this.table].filter((r) => this.filters.every((match) => match(r))); }
   _exec() {
     const rows = this._rows();
     if (this.patch) {
@@ -38,14 +41,14 @@ class Q {
   }
   single() { const { rows, error } = this._exec(); return Promise.resolve(rows.length === 1 ? { data: rows[0], error: null } : { data: null, error: error ?? { message: 'no row' } }); }
   maybeSingle() { const { rows, error } = this._exec(); return Promise.resolve({ data: rows[0] ?? null, error }); }
-  then(res, rej) { const { error } = this._exec(); return Promise.resolve({ error }).then(res, rej); }
+  then(res, rej) { const { rows, error } = this._exec(); return Promise.resolve({ data: rows, error }).then(res, rej); }
 }
 globalThis.__sb = { from: (t) => new Q(t) };
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'retry-route-'));
 const shim = {
   'next/server': `export const NextResponse={json:(b,i)=>({status:i?.status??200,body:b})};export class NextRequest{}`,
-  '@/lib/supabase-admin': `export const supabaseAdmin=globalThis.__sb;`,
+  '@/lib/database': `export const dbClient=globalThis.__sb;`,
   '@/lib/ratelimit': `export async function enforceRateLimit(){return globalThis.__limited??null;}`,
   '@/lib/operator-auth': `export const requireOperator=()=>globalThis.__authed!==false;`,
 };
@@ -56,7 +59,7 @@ await esbuild.build({
   plugins: [{
     name: 'alias',
     setup(b) {
-      b.onResolve({ filter: /^(next\/server|@\/lib\/(supabase-admin|ratelimit|operator-auth))$/ }, (a) => ({ path: a.path, namespace: 'shim' }));
+      b.onResolve({ filter: /^(next\/server|@\/lib\/(database|ratelimit|operator-auth))$/ }, (a) => ({ path: a.path, namespace: 'shim' }));
       b.onLoad({ filter: /.*/, namespace: 'shim' }, (a) => ({ contents: shim[a.path], loader: 'js' }));
       b.onResolve({ filter: /^@\// }, (a) => {
         const base = path.join(root, 'web-api/src', a.path.slice(2));

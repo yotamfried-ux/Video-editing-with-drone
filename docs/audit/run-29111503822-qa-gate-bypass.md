@@ -12,7 +12,7 @@
 
 The GitHub Actions job completed successfully, including:
 
-- storage and Supabase preflight;
+- storage and database preflight;
 - pipeline execution;
 - QA re-edit task persistence verification;
 - diagnostics artifact upload.

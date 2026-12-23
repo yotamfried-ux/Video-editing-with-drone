@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
 import { enforceRateLimit } from '@/lib/ratelimit';
 import { isUuid } from '@/lib/validate';
 
@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid payment_id' }, { status: 400 });
   }
 
-  await supabaseAdmin.from('analytics_events').insert({
+  await dbClient.from('analytics_events').insert({
     event_type,
     ...(reel_id ? { reel_id } : {}),
     ...(payment_id ? { payment_id } : {}),

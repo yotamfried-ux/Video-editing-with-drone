@@ -194,6 +194,7 @@ def _qa_gate(reels: list[str], events_out: list, sport: str, athlete_label: str,
     if not config.QA_REEL_CHECK or not reels:
         return reels, events_by_reel, flagged
 
+    from pipeline import reel_backup
     from pipeline.stages.analyzer import qa_check_reel
     final = list(reels)
 
@@ -227,19 +228,20 @@ def _qa_gate(reels: list[str], events_out: list, sport: str, athlete_label: str,
             _write_status("qa", 0.47, reel=Path(cur).name[:60],
                           re_edit=f"{attempt}/{config.QA_MAX_RETRIES}")
             new_out: list = []
+            previous = reel_backup.set_aside([cur, cur.replace(".mp4", "_music.mp4")])
             try:
                 new_reels = recompile(fixed, new_out)
             except Exception:
                 logger.exception("QA re-edit recompile failed — keeping previous reel")
+                reel_backup.restore(previous)
                 break
-            if not new_reels:
+            new_clean = next((r for r in new_reels or []
+                              if "_music" not in os.path.basename(r)), None)
+            if not new_clean:
+                reel_backup.restore(previous)
                 break
             for p, e in new_out:
                 events_by_reel[p] = e
-            new_clean = next((r for r in new_reels
-                              if "_music" not in os.path.basename(r)), None)
-            if not new_clean:
-                break
             from pipeline.qa_gate_policy import qa_gate_score as _score_of
             new_evs = events_by_reel.get(new_clean) or fixed
             new_qa = qa_check_reel(new_clean, sport=sport, athlete_label=athlete_label, events=new_evs)
@@ -282,9 +284,13 @@ def _qa_gate(reels: list[str], events_out: list, sport: str, athlete_label: str,
                             os.remove(nr)
                         except OSError:
                             pass
+                reel_backup.restore(previous)
+                events_by_reel[cur] = evs
                 qa["reedit_rolled_back"] = True
                 qa["reedit_rollback_reason"] = reason
+                _record_kept_reel_qa(cur, qa)
                 break
+            reel_backup.discard(previous)
 
             # Swap old reel + its music sibling for the verified re-edited versions
             sibling = cur.replace(".mp4", "_music.mp4")
@@ -305,6 +311,16 @@ def _qa_gate(reels: list[str], events_out: list, sport: str, athlete_label: str,
                   f"uploading FLAGGED for operator review")
 
     return final, events_by_reel, flagged
+
+
+def _record_kept_reel_qa(reel: str, qa: dict) -> None:
+    """The rejected re-edit was judged under the same file name; the verdict on record must be the kept reel's."""
+    from pipeline.publishable_pending_scope import current_scope_token
+    from pipeline.publishable_qa_evidence import record_qa_result
+
+    token = current_scope_token()
+    if token:
+        record_qa_result(reel, qa, invocation_token=token)
 
 
 _raw_qa_gate = _qa_gate
@@ -452,10 +468,10 @@ from pipeline.draft_identity_metadata import athlete_key_of  # noqa: E402,F401  
 
 def _record_draft_sources(draft_name: str, sources: list[dict],
                           sport: str, athlete_desc: str, athlete_key: str | None = None) -> None:
-    """Persist draft → raw-source mapping in Supabase (CI runners are ephemeral;
+    """Persist draft → raw-source mapping in the database (CI runners are ephemeral;
     this is what makes operator 'reprocess this reel' possible later)."""
     try:
-        from integrations.supabase_uploader import record_draft
+        from integrations.reel_store import record_draft
         record_draft(draft_name, sources, sport, athlete_desc, athlete_key)
     except Exception as e:
         logger.debug("Draft source recording skipped (non-critical): %s", e)
@@ -502,7 +518,7 @@ def reprocess_outcomes(queued: list[dict], manifest: dict) -> dict[str, bool]:
 
 
 def _handle_reprocess_requests() -> list[str]:
-    """Consume operator reprocess requests from Supabase.
+    """Consume operator reprocess requests from the database.
 
     For each pending request: re-queue the raw source video(s) (PROCESSED → RAW
     in Drive) and inject the operator's notes into this run's analysis prompts.
@@ -516,13 +532,13 @@ def _handle_reprocess_requests() -> list[str]:
         return []
     import config as _config
     from pipeline import inference_memory_policy as _memory
-    if _memory.using_inference_key(getattr(_config, "SUPABASE_INFERENCE_KEY", "")):
+    if _memory.using_inference_key(getattr(_config, "DB_INFERENCE_KEY", "")):
         # The least-privilege inference role cannot read reprocess_requests (it carries operator notes about these
         # videos); requests are resolved by a separate pre-step with the service key, never inside inference.
         _memory.record("reprocess_requests", "stage_skipped_inference_role")
         return []
     try:
-        from integrations.supabase_uploader import (claim_reprocess,
+        from integrations.reel_store import (claim_reprocess,
                                                     fetch_pending_reprocess,
                                                     lookup_draft_sources,
                                                     mark_reprocess,
@@ -598,6 +614,18 @@ def _dominant_activity(clip_analyses: list[dict]) -> str:
     return "sport"
 
 
+def _remember_activity(clip_analyses: list[dict]) -> list[dict]:
+    """Keep each recording's own sport on its events: one upload may hold several (context_qa_gate.events_activity reads it)."""
+    for ca in clip_analyses:
+        analysis = ca.get("analysis") or {}
+        act = analysis.get("activity")
+        if act and act not in ("unknown", "other", "sport"):
+            for person in analysis.get("persons") or []:
+                for event in person.get("events") or []:
+                    event["source_activity"] = act
+    return clip_analyses
+
+
 def _classify_input(videos: list[dict]) -> str:
     def _size(v: dict) -> int:
         try:
@@ -614,7 +642,7 @@ def _classify_input(videos: list[dict]) -> str:
 def _write_status(stage: str, progress: float, **meta) -> None:
     """Best-effort pipeline status update (visible live in the operator app)."""
     try:
-        from integrations.supabase_uploader import write_pipeline_status
+        from integrations.reel_store import write_pipeline_status
         write_pipeline_status(stage, progress, **meta)
     except Exception:
         pass
@@ -710,7 +738,7 @@ def _compile_clusters(clusters: list[dict], activity: str,
         if ok:
             _save_reel_metadata(name, activity, events, src_q)
             try:
-                from integrations.supabase_uploader import write_pipeline_status
+                from integrations.reel_store import write_pipeline_status
                 write_pipeline_status(
                     "uploading",
                     0.50 + 0.40 * (idx / total),
@@ -844,7 +872,7 @@ def _analysis_progress_update(
 ) -> None:
     """Persist each source completion so a slow YOLO/Gemini stage is observable."""
     try:
-        from integrations.supabase_uploader import write_pipeline_status
+        from integrations.reel_store import write_pipeline_status
         progress = 0.20 + 0.09 * completed / max(1, total)
         write_pipeline_status(
             "analyzing", progress,
@@ -852,7 +880,7 @@ def _analysis_progress_update(
             source_failed=failed, analysis_elapsed_seconds=round(elapsed_seconds, 1),
         )
     except Exception as exc:
-        # Telemetry is observational; tests may stub logger and Supabase may be
+        # Telemetry is observational; tests may stub logger and the database may be
         # temporarily unavailable. Never fail media processing on this path.
         warning = getattr(logger, "warning", None)
         if callable(warning):
@@ -909,7 +937,7 @@ def _process_clips_session(videos: list[dict]) -> int:
     with ThreadPoolExecutor(max_workers=workers) as pool:
         dl_results = list(pool.map(_download_one, videos))
     downloaded = [r for r in dl_results if r is not None]
-    clip_analyses = _analyze_downloaded(downloaded)
+    clip_analyses = _remember_activity(_analyze_downloaded(downloaded))
     _qualification.fault("after_analysis")
     if not clip_analyses:
         print("⚠️ No clips downloaded or analyzed — nothing to process")
@@ -948,7 +976,7 @@ def _process_mixed_session(videos: list[dict]) -> int:
     with ThreadPoolExecutor(max_workers=workers) as pool:
         dl_results = list(pool.map(_download_one, videos))
     downloaded = [r for r in dl_results if r is not None]
-    clip_analyses = _analyze_downloaded(downloaded)
+    clip_analyses = _remember_activity(_analyze_downloaded(downloaded))
     _qualification.fault("after_analysis")
     if not clip_analyses:
         print("⚠️ No files downloaded — nothing to process")
@@ -1001,7 +1029,7 @@ def main() -> None:
         mark_run(status="no_input", stage="no_input", progress=1.0)
         return
 
-    from integrations.supabase_uploader import write_pipeline_status
+    from integrations.reel_store import write_pipeline_status
     write_pipeline_status("downloading", 0.05, video_count=len(new_videos))
 
     mode = _classify_input(new_videos)
@@ -1031,7 +1059,7 @@ def main() -> None:
             clear_operator_note(key)
     if _QUEUED_REPROCESS:
         try:
-            from integrations.supabase_uploader import close_reprocess_requests
+            from integrations.reel_store import close_reprocess_requests
             from pipeline.publishable_reel_policy import _read_manifest
             written = close_reprocess_requests(reprocess_verdicts(_QUEUED_REPROCESS, _read_manifest()),
                                                os.getenv("PIPELINE_RUN_ID") or None)

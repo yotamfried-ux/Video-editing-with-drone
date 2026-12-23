@@ -60,7 +60,7 @@ crop hints are not exported. The blocking branch is synthetic only, since GT-v1 
 - No paid run: nothing is PRODUCTION_QUALIFIED. No HOLDOUT_VERIFIED: every source used here was also used in
   development.
 - Overlay videos need the private GT boxes, so they are not in CI or in the repository. Durable storage needs an
-  approved option: an R2 `evidence/` prefix or a Supabase read secret in CI (BLK-07-001).
+  approved option: an R2 `evidence/` prefix or a database read secret in CI (BLK-07-001).
 - Owner decisions needed: PA-01 (0095), PA-03 (0094 GT end), and the PA-07 REVIEW outcome.
 - Comparison: 43583126199 has no per-event actor tracks for the binding replay of the start rule (`NOT_COMPARABLE`
   in cycle 5). Its EDLs do carry subject tracks, so the primary-athlete audit compares both runs.

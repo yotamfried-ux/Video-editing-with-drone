@@ -6,6 +6,8 @@ context into reel QA so the judge sees the JSON decisions behind the draft.
 from __future__ import annotations
 
 import json
+from integrations import event_funnel as _funnel
+from pipeline import publishable_pending_scope as _pending_scope, reel_backup
 from pipeline.draft_identity_metadata import athlete_key_of
 import os
 import sys
@@ -260,11 +262,31 @@ def _has_subject_gate_defect(events: list[dict[str, Any]]) -> bool:
     return has_multi_person_defect(events) or has_subject_isolation_defect(events)
 
 
+def _restore_render_scope(replaced: str | None, sport: str, athlete_label: str, invocation_id: str) -> None:
+    """Register the first render again after its replacement failed, so its QA finds the render it belongs to."""
+    if not replaced:
+        return
+    from pipeline import publishable_reel_policy as policy
+
+    _pending_scope.discard_pending_scope(invocation_id=invocation_id)
+    token = _pending_scope.create_pending_scope(sport, athlete_label, invocation_id=invocation_id)
+    for store in (policy._PENDING_EVENT_LINEAGE, policy._PENDING_VARIANT_FAILURES):
+        if replaced in store:
+            store[token] = store.pop(replaced)
+
+
+def events_activity(events: list[dict], batch_activity: str) -> str:
+    """The sport of these events' own recordings; the batch's most common one when they do not say."""
+    from collections import Counter
+    known = Counter(str(e["source_activity"]) for e in events if isinstance(e, dict) and e.get("source_activity"))
+    return known.most_common(1)[0][0] if known else batch_activity
+
+
 def _patch_orchestrator(orchestrator: Any) -> None:
     if getattr(orchestrator, _INSTALLED_FLAG, False):
         return
 
-    def compile_clusters_with_context_qa(clusters: list[dict], activity: str, fn_to_id: dict[str, str] | None = None) -> int:
+    def compile_clusters_with_context_qa(clusters: list[dict], batch_activity: str, fn_to_id: dict[str, str] | None = None) -> int:
         try:
             from pipeline.real_identity_gate import enforce_identity_gate
             clusters = enforce_identity_gate(clusters)
@@ -285,6 +307,7 @@ def _patch_orchestrator(orchestrator: Any) -> None:
                             source_quality: dict, all_events: list[dict]) -> tuple[list, list]:
             """QA gate + draft naming for one rendered cluster. Runs on the QA worker while the next cluster renders."""
             from integrations import qualification as _qualification
+            activity = events_activity(all_events, batch_activity)
             _qualification.fault("before_qa")          # Gate A: honoured only in a qualification run
             inv_id = str(cluster.get("invocation_id") or "")
             # No `except TypeError` legacy retries here: every editor wrapper forwards **kwargs, and a retry
@@ -311,21 +334,28 @@ def _patch_orchestrator(orchestrator: Any) -> None:
                 bad_evs = [ev for ev in non_teaser_all if _has_subject_gate_defect([ev])]
                 if clean_evs and bad_evs:
                     clean_out: list[tuple[str, list[dict]]] = []
+                    previous = reel_backup.set_aside(reels)
+                    replaced = None
                     try:
+                        # The first render registered this invocation; its replacement registers it again.
+                        replaced = _pending_scope.discard_pending_scope(invocation_id=inv_id)
                         clean_reels = _recompile(clean_evs, clean_out)
-                    except Exception:
+                    except Exception as exc:  # noqa: BLE001 - keep the first render, which the gates then block
+                        print(f"  ⚠️  Could not re-render the reel without the unclear ride(s): {type(exc).__name__}: {exc}")
                         clean_reels = []
                     if clean_reels:
-                        for old_r in reels:
-                            if old_r not in clean_reels and os.path.exists(old_r):
-                                try:
-                                    os.remove(old_r)
-                                except OSError:
-                                    pass
+                        reel_backup.discard(previous)
                         cluster.setdefault("_quarantined_subject_gate_events", []).extend(bad_evs)
+                        for ev in bad_evs:
+                            _funnel.record_left_out(_src(ev), ev, "primary_actor_not_told_apart")
+                            print(f"  ✂️  Left out of the reel (athlete not told apart): {os.path.basename(_src(ev))} "
+                                  f"{_num(ev.get('start')):.1f}-{_num(ev.get('end')):.1f}s")
                         reels = clean_reels
                         events_out = clean_out
                         all_events = clean_evs
+                    else:
+                        reel_backup.restore(previous)
+                        _restore_render_scope(replaced, activity, str(cluster.get("description", "")), inv_id)
 
             reels, events_by_reel, flagged = _qa_gate_with_edit_context(
                 orchestrator,
@@ -395,6 +425,7 @@ def _patch_orchestrator(orchestrator: Any) -> None:
                             ev["_src"] = app_path
                         all_events.append(ev)
                 import uuid as _uuid
+                activity = events_activity(all_events, batch_activity)
                 inv_id = str(cluster.get("invocation_id") or f"inv_{ci}_{_uuid.uuid4().hex[:8]}")
                 cluster["invocation_id"] = inv_id
                 events_out: list[tuple[str, list[dict]]] = []
@@ -461,9 +492,9 @@ def _patch_orchestrator(orchestrator: Any) -> None:
         total = len(pending)
         for idx, ((_, name), ok, (_, _, events, src_q)) in enumerate(zip(pending, results, pending_meta), start=1):
             if ok:
-                orchestrator._save_reel_metadata(name, activity, events, src_q)
+                orchestrator._save_reel_metadata(name, events_activity(events, batch_activity), events, src_q)
                 try:
-                    from integrations.supabase_uploader import write_pipeline_status
+                    from integrations.reel_store import write_pipeline_status
                     write_pipeline_status("uploading", 0.50 + 0.40 * (idx / total), uploaded=idx, total=total, reel_name=name)
                 except Exception:
                     pass
@@ -546,6 +577,11 @@ def _ledger_upload(orchestrator, reel_path: str, name: str) -> None:
                                    run_id=ctx["run_id"], qa_verdict=ctx["qa_verdict"], members=ctx["members"])
     _LEDGER_CTX.pop(reel_path, None)
     print(f"  📒 {outcome.action}: {outcome.draft_name} revision {outcome.revision}")
+    if outcome.action != "UPLOADED":
+        # No upload ran, so the upload wrapper did not record this reel. Without the record the run counts as having
+        # produced nothing and fails, and the file keeps the approval state of the earlier run.
+        from pipeline.publishable_reel_policy import mark_upload_result
+        mark_upload_result(reel_path, outcome.draft_name, storage_object_id=outcome.key)
 
 def install() -> None:
     module = sys.modules.get("pipeline.orchestrator")

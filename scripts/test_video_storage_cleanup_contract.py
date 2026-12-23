@@ -21,7 +21,7 @@ def main() -> int:
     route = read("web-api/src/app/api/operator/storage/clean/route.ts")
     svc = read("web-api/src/lib/video-storage-cleanup.ts")
     rt = read("web-api/src/lib/video-storage-cleanup-runtime.ts")
-    mig = read("supabase/migrations/20260930_video_storage_cleanup.sql")
+    mig = read("database/migrations/20260930_video_storage_cleanup.sql")
     ui = read("mobile/src/features/operator/components/CleanVideoStorageCard.tsx")
     client = read("mobile/src/features/operator/lib/cleanVideoStorage.ts")
     e2e_wf = read(".github/workflows/video-storage-clean-e2e.yml")
@@ -49,16 +49,17 @@ def main() -> int:
     require("isInScopeR2VideoKey" in svc and svc.count("isInScopeR2VideoKey(key)") >= 1, "delete path must use scope gate")
     require("'metadata/'" in svc and "athlete_photos" in svc, "protected prefixes/buckets missing")
     require("abortR2MultipartUpload" in rt and "deleteR2Object" in rt, "must use R2 delete/abort APIs")
-    require("storage.from(bucket).remove" in rt, "must use Supabase Storage API")
+    require("storage.from(" not in rt, "object storage is retired; reel files live in R2")
+    require("await deleteR2Object(key)" in rt, "reel files must be deleted through the guarded R2 delete")
 
     # Fail-closed success derivation + single-runner lock + audit.
     require("verifyClean" in svc and "phase: verification.ok ? 'succeeded' : 'failed'" in svc, "success must derive from verification")
     require("video_storage_cleanup_single_running_idx" in mig and "unique index" in mig.lower(), "single running cleanup lock missing")
     require("pipeline_active" in mig, "must refuse while pipeline is live")
 
-    # Mobile: no direct Supabase, no secrets, explicit confirmation, double-submit guard, exact success copy.
+    # Mobile: no direct database access, no secrets, explicit confirmation, double-submit guard, exact success copy.
     for text in (ui, client):
-        require("@/shared/lib/supabase" not in text, "operator UI must not use direct Supabase")
+        require("@/shared/lib/session" not in text, "operator UI must not use the auth client directly")
         require("SERVICE" not in text and "R2_" not in text, "no server credentials in client")
     require("operatorFetch" in client, "client must use operatorFetch")
     require("inFlight.current" in ui, "double-submit guard missing")

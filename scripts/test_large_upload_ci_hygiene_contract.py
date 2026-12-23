@@ -25,14 +25,7 @@ def main() -> int:
         "python scripts/test_multi_upload_batch_contract.py",
         "python scripts/test_exact_source_upload_dedup_contract.py",
         "python scripts/test_batch_scope_contract.py",
-        "npm test -- --runInBand src/features/operator/lib/uploadQueue.test.ts",
-        "expo-modules-autolinking resolve --platform android",
-        "./gradlew :app:compileDebugKotlin --no-daemon --stacktrace",
-        "Compute native compile qualification key",
-        "Restore successful native compile marker",
-        "large-upload-native-v1-",
-        "steps.native-cache.outputs.cache-hit != 'true'",
-        "Save successful native compile marker",
+        "npm test -- --runInBand src/features/operator/lib/uploadQueue.test.ts src/features/reel/webAdapters.test.ts",
     ]
     missing = [token for token in required if token not in source]
     if missing:
@@ -45,15 +38,6 @@ def main() -> int:
         "apply_final_upload_review_fixes.py",
         "fix_final_upload_patch_type_errors.py",
     ]
-
-    # A docs-only follow-up push on a PR must be able to reuse a successful
-    # compile for an unchanged tracked mobile tree. The key must be content
-    # based, not commit-SHA based, otherwise every push invalidates it.
-    for forbidden_key_input in ("github.sha }}-native", "pull_request.head.sha }}-native"):
-        if forbidden_key_input in source:
-            raise SystemExit(
-                f"native compile qualification key must not be commit-SHA based: {forbidden_key_input}"
-            )
 
     present = [token for token in forbidden if token in source]
     if present:

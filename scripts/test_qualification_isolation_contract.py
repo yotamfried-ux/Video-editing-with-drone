@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Qualification-run isolation (cycle 9, Phase B) — fake boto3 and fake Supabase, no network.
+"""Qualification-run isolation (cycle 9, Phase B) — fake boto3 and a fake database, no network.
 
  Q1  every object op of the production storage code (upload_draft, upload_preview, mark_source_processed, listing,
      download, copy, delete, flag_quality_issue, manifest checkpoint via r2._client()) lands under
      qualification/<run>/; listings come back as logical keys; production keys are never touched.
  Q2  S3 methods outside the allowlist (delete_objects, create_bucket, put_bucket_policy) raise.
  Q3  a key in ANOTHER qualification namespace is refused; an invalid run id is refused.
- Q4  Supabase: select passes through; insert / upsert / update / delete / rpc are not sent (ledger instead);
+ Q4  Database: select passes through; insert / upsert / update / delete / rpc are not sent (ledger instead);
      storage (the Discover `reels` bucket) raises; revoke_draft_publishability and record_draft send nothing.
  Q5  LLM budget: qualification without SPORTREEL_LLM_BUDGET_USD refuses every call; spend + reserve over the
      cap refuses; under the cap allowed.
@@ -116,16 +116,7 @@ bc_config.Config = lambda **k: None; bc_exc.ClientError = _ClientError
 sys.modules.update({"boto3": boto3, "botocore": botocore, "botocore.config": bc_config, "botocore.exceptions": bc_exc})
 
 
-# CI jobs without the supabase SDK: a stub module so the production integrations import (the client is faked below).
-try:
-    from supabase import create_client as _probe  # noqa: F401
-except Exception:
-    _sb = types.ModuleType("supabase")
-    _sb.create_client = lambda *a, **k: None
-    _sb.Client = object
-    sys.modules["supabase"] = _sb
-
-# ---------------------------------------------------------------- fake supabase
+# ---------------------------------------------------------------- fake database
 class FakeQuery:
     def __init__(self, log, table, op, payload=None):
         self.log, self.table, self.op, self.payload = log, table, op, payload
@@ -159,7 +150,7 @@ class FakeTable:
         return FakeQuery(self.log, self.name, "delete")
 
 
-class FakeSupabase:
+class FakeDatabase:
     def __init__(self):
         self.log = []
         self.storage = types.SimpleNamespace(from_=lambda b: types.SimpleNamespace(upload=lambda *a, **k: self.log.append(("storage", b))))
@@ -190,8 +181,8 @@ def main() -> int:
                          ns + "raw/b1/DJI_0097_D.MP4": b"prod-source"})
     prod_before = {k: v for k, v in FAKE.objects.items() if not k.startswith("qualification/")}
 
-    sb = FakeSupabase()
-    import integrations.supabase_uploader as su
+    sb = FakeDatabase()
+    import integrations.reel_store as su
     su._client = sb
     draft = Path(TMP) / "d.mp4"; draft.write_bytes(b"new-draft")
     key = r2.upload_draft(str(draft), "MULTI_x.mp4")
@@ -228,7 +219,7 @@ def main() -> int:
         check(True, "Q3 invalid run id refused")
     os.environ["SPORTREEL_QUALIFICATION_RUN_ID"] = "q9-test-run"
 
-    g = su._supabase()
+    g = su._db()
     sent_before = list(sb.log)
     g.table("drafts").select("*").eq("id", 1).execute()
     g.table("drafts").insert({"name": "x"}).execute()
@@ -237,8 +228,8 @@ def main() -> int:
     g.table("drafts").delete().eq("id", 1).execute()
     g.rpc("claim_reprocess", {"a": 1}).execute()
     sent = sb.log[len(sent_before):]
-    check(sent == [("drafts", "select", None)], f"Q4 only the select reached Supabase ({sent})")
-    blocked = [e for e in ledger() if e["kind"] == "supabase_write_blocked"]
+    check(sent == [("drafts", "select", None)], f"Q4 only the select reached the database ({sent})")
+    blocked = [e for e in ledger() if e["kind"] == "database_write_blocked"]
     check({(e["table"], e["op"]) for e in blocked} >= {("drafts", "insert"), ("draft_publishability", "upsert"),
                                                      ("reels", "update"), ("drafts", "delete"), ("rpc:claim_reprocess", "rpc")},
           f"Q4 blocked writes recorded in the ledger ({len(blocked)})")
@@ -316,9 +307,9 @@ def main() -> int:
     FAKE.calls.clear()
     r2._client().put_object(Bucket="b", Key="review/prod.mp4", Body=b"p")
     check(FAKE.calls == [("put", "review/prod.mp4")], f"Q7 production mode unchanged: plain key ({FAKE.calls})")
-    sb2 = FakeSupabase(); su._client = sb2
-    su._supabase().table("drafts").insert({"n": 1}).execute()
-    check(sb2.log == [("drafts", "insert", {"n": 1})], "Q7 production mode: Supabase writes are sent")
+    sb2 = FakeDatabase(); su._client = sb2
+    su._db().table("drafts").insert({"n": 1}).execute()
+    check(sb2.log == [("drafts", "insert", {"n": 1})], "Q7 production mode: database writes are sent")
     try:
         q.check_llm_budget(); check(True, "Q7 production mode: no budget required")
     except q.LlmBudgetExceeded:

@@ -4,7 +4,7 @@ Run: `Run Pipeline · 3de76e29…` on `main@45fd944` (#362), 2026-11-10, **succe
 came from the cache; LLM cost $0.20. 12 athletes got a reel, 7 were published, 5 were withheld by final QA.
 
 Sources of evidence: the run's job log (stage timings, QA lines, `DIAG` sections, `IDTRACE_JSON`) and the manual
-catalog in Supabase `ground_truth` (read-only, used for validation only). No source video or sidecar was available
+catalog in database `ground_truth` (read-only, used for validation only). No source video or sidecar was available
 to this analysis, so anything that needs pixels or detections is marked as not verified.
 
 ## 1. What final QA said, and whether it was right
@@ -244,5 +244,5 @@ Fix (`pipeline/missed_moment_rescue.py`):
   ordinary `ride` the analyzer already rejected stays rejected and is logged.
 - A window on a track that a kept highlight already follows is skipped without a call.
 
-Status updates to Supabase failed with "Server disconnected" during the run; they are logged and skipped and did
+Status updates to database failed with "Server disconnected" during the run; they are logged and skipped and did
 not cause the failure.

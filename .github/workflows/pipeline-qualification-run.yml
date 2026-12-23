@@ -1,6 +1,7 @@
 # Isolated qualification run (cycle 9): the PRODUCTION pipeline code on the same R2 sources, confined to
 # qualification/<run_id>/ (integrations/qualification.py). Never resets, never moves/deletes production objects,
-# never writes Supabase (writes are recorded in qualification_ledger.jsonl), never publishes to Discover, never
+# never reaches the production database (the run gets its own empty one; writes are still recorded in
+# qualification_ledger.jsonl), never publishes to Discover, never
 # sends notifications, never saves caches. Production state is fingerprinted before and after; any difference fails.
 # Triggers: label `qualrun-dry` (LLM budget 0; will fail closed if fresh inference needs funds) or `qualrun-paid` (budget from
 # evaluation/qualification/run_config.json, hard-capped by SPORTREEL_LLM_BUDGET_USD). A push alone never runs it.
@@ -21,6 +22,15 @@ jobs:
   qualify:
     if: github.event.label.name == 'qualrun-dry' || github.event.label.name == 'qualrun-paid'
     runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+        - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     timeout-minutes: 300
     steps:
     - name: Checkout repository
@@ -111,6 +121,21 @@ jobs:
         cat "$GITHUB_OUTPUT"'
       env:
         LABEL: ${{ github.event.label.name }}
+    - name: Temporary database with the batch's originals (production database is not used)
+      env:
+        R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID || secrets.ACCESS_KEY_ID }}
+        R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || secrets.SECRET_KEY_ID }}
+        R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+        R2_BUCKET: ${{ secrets.R2_BUCKET || 'sportreel' }}
+        R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+      run: |
+        set -euo pipefail
+        PGHOST=127.0.0.1 web-api/scripts/prepare-test-db.sh qualification_test
+        export SOURCE_DATABASE_URL=postgresql://postgres:local@127.0.0.1:5432/qualification_test
+        DATABASE_URL="$SOURCE_DATABASE_URL" python scripts/qualification_run.py seed-database --config evaluation/qualification/run_config.json
+        nohup python scripts/serve_database_endpoint.py --proxy-port 5432 --port 6433 --github-env "$GITHUB_ENV" > "$RUNNER_TEMP/database.log" 2>&1 &
+        for _ in $(seq 1 30); do grep -q '^READY$' "$RUNNER_TEMP/database.log" && exit 0; sleep 1; done
+        cat "$RUNNER_TEMP/database.log"; exit 1
     - name: Snapshot production state BEFORE (read-only)
       env:
         R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID || secrets.ACCESS_KEY_ID }}
@@ -119,8 +144,6 @@ jobs:
         R2_BUCKET: ${{ secrets.R2_BUCKET || 'sportreel' }}
         R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
         R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
-        SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-        SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
       run: mkdir -p /tmp/dtor/pipeline-debug && python scripts/qualification_run.py snapshot --out /tmp/dtor/pipeline-debug/production_snapshot_before.json
     - name: Seed qualification namespace (verified server-side copy, production read-only)
       env:
@@ -130,8 +153,6 @@ jobs:
         R2_BUCKET: ${{ secrets.R2_BUCKET || 'sportreel' }}
         R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
         R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
-        SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-        SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
       run: 'python scripts/qualification_run.py seed --run-id "${{ steps.cfg.outputs.run_id }}" --batch "${{ steps.cfg.outputs.batch }}"
 
         python scripts/qualification_run.py seed-check --run-id "${{ steps.cfg.outputs.run_id }}" --batch "${{ steps.cfg.outputs.batch }}"'
@@ -160,7 +181,7 @@ jobs:
         LLM_CACHE: '0'
         SPORTREEL_IDENTITY_REVIEW_DECISIONS: ''
       run: python scripts/assert_cold_inference.py --prepare
-    - name: Run pipeline (qualification namespace, Supabase writes blocked, LLM capped)
+    - name: Run pipeline (qualification namespace, database writes blocked, LLM capped)
       timeout-minutes: 240
       env:
         LLM_CACHE_DIR: /tmp/llm-cache
@@ -175,8 +196,6 @@ jobs:
         R2_BUCKET: ${{ secrets.R2_BUCKET || 'sportreel' }}
         R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
         R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
-        SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-        SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
         SPORTREEL_PERCEPTION_COMMAND: ${{ secrets.SPORTREEL_PERCEPTION_COMMAND || vars.SPORTREEL_PERCEPTION_COMMAND || '' }}
         SPORTREEL_REQUIRE_PERCEPTION: '1'
         SPORTREEL_REQUIRE_EXPLICIT_SCOPE: '1'
@@ -236,8 +255,6 @@ jobs:
         R2_BUCKET: ${{ secrets.R2_BUCKET || 'sportreel' }}
         R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
         R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
-        SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-        SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
       run: 'python scripts/qualification_run.py snapshot --out /tmp/dtor/pipeline-debug/production_snapshot_after.json
 
         python scripts/qualification_run.py compare /tmp/dtor/pipeline-debug/production_snapshot_before.json /tmp/dtor/pipeline-debug/production_snapshot_after.json | tee /tmp/dtor/pipeline-debug/production_snapshot_compare.json'
@@ -252,13 +269,12 @@ jobs:
       uses: actions/upload-artifact@v4
       with:
         name: qualification-diagnostics-${{ steps.cfg.outputs.run_id }}-${{ github.run_id }}
-        path: /tmp/dtor/pipeline-debug/**
-        retention-days: 30
-    - name: Upload rendered qualification reels
-      if: always()
-      uses: actions/upload-artifact@v4
-      with:
-        name: qualification-reels-${{ steps.cfg.outputs.run_id }}-${{ github.run_id }}
-        path: /tmp/qual-reels/**
-        if-no-files-found: warn
+        # The repository is public: footage of people stays in the private bucket, under qualification/<run id>/.
+        path: |
+          /tmp/dtor/pipeline-debug/**
+          !/tmp/dtor/pipeline-debug/**/*.mp4
+          !/tmp/dtor/pipeline-debug/**/*.jpg
+          !/tmp/dtor/pipeline-debug/**/*.jpeg
+          !/tmp/dtor/pipeline-debug/**/*.png
+          !/tmp/dtor/pipeline-debug/**/*.webp
         retention-days: 30

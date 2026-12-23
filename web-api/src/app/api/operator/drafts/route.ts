@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireOperator } from '@/lib/operator-auth';
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
 import { listFolder } from '@/lib/google-drive';
 import { createR2SignedGetUrl, listR2Prefix, shouldUseR2Storage } from '@/lib/r2-storage';
-import { evaluateDraftReviewPolicy } from '@/lib/draft-review-policy';
+import { evaluateDraftReviewPolicy, operatorQuestions } from '@/lib/draft-review-policy';
 import {
   loadAuthoritativeDraftPublishability,
   type DraftPublishabilityAuthority,
@@ -24,7 +24,7 @@ type StorageDraft = {
 
 async function activeReeditTasks(draftNames: string[]) {
   if (!draftNames.length) return new Map<string, ReprocessRow>();
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from('reprocess_requests')
     .select('id, draft_name, notes, status, origin, qa_defects, approval_blocked_reasons, attempt_count, max_attempts, last_pipeline_run_id, created_at, processed_at')
     .in('draft_name', draftNames)
@@ -68,6 +68,7 @@ function withReviewPolicy(
   );
   const policy = evaluateDraftReviewPolicy({
     name: draft.name,
+    file_passed_final_qa: authoritativeReady,
     review_required: Boolean(task) || !authoritativeReady,
     qa_review_required: !authoritativeReady,
     qa_gate: authority ? {
@@ -84,6 +85,7 @@ function withReviewPolicy(
   return {
     ...draft,
     ...policy,
+    operator_questions: task ? [] : operatorQuestions(authority),
     authoritative_publishability: authority ?? null,
     reedit_task: task ?? null,
   };

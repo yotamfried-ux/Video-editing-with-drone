@@ -24,7 +24,6 @@ def test_project_declares_every_managed_tool() -> None:
         "superpowers",
         "rtk",
         "graphify",
-        "maestro",
         "playwright-mcp",
         "chrome-devtools-mcp",
     ]
@@ -35,7 +34,6 @@ def test_versions_are_explicit() -> None:
         "SUPERPOWERS_TESTED_VERSION": "6.4.1",
         "RTK_VERSION": "0.49.0",
         "GRAPHIFY_VERSION": "0.9.66",
-        "MAESTRO_VERSION": "2.10.0",
     }
     for key, value in expected.items():
         assert f"{key}={value}" in LOCK
@@ -51,7 +49,6 @@ def test_bootstrap_is_idempotent_by_construction() -> None:
 
 def test_only_verified_upstream_install_sources_are_used() -> None:
     assert "raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh" in BOOT
-    assert "github.com/mobile-dev-inc/Maestro/releases/download/cli-" in BOOT
     assert "graphifyy[mcp]" not in BOOT
     assert "GRAPHIFY_PACKAGE=graphifyy" in LOCK
     assert "claude-plugins-official" in LOCK
@@ -68,10 +65,6 @@ def test_qualification_mcps_are_project_scoped() -> None:
     graphify = MCP["mcpServers"]["graphify"]
     assert graphify["command"] == "${HOME}/.local/bin/graphify-mcp"
     assert graphify["args"] == ["${PWD}/graphify-out/graph.json"]
-
-    maestro = MCP["mcpServers"]["maestro"]
-    assert maestro["command"] == "maestro"
-    assert maestro["args"] == ["mcp"]
 
     playwright = MCP["mcpServers"]["playwright"]
     assert playwright["command"] == "npx"
@@ -110,7 +103,6 @@ def test_verify_checks_all_managed_capabilities() -> None:
         "rtk",
         "graphify",
         "graphify-mcp",
-        "maestro",
         "playwright",
         "chrome-devtools",
     ):
@@ -122,18 +114,18 @@ def test_bootstrap_hands_off_to_verifier_without_exec_bit() -> None:
     assert 'exec bash "$ROOT/scripts/verify-agent-tools.sh"' in BOOT
 
 
-def test_version_probe_tolerates_jvm_stderr_and_banners() -> None:
+def test_version_probe_tolerates_stderr_and_banners() -> None:
     lock = dict(
         line.split("=", 1) for line in LOCK.splitlines() if "=" in line and not line.startswith("#")
     )
     with tempfile.TemporaryDirectory() as tmp:
         bin_dir = Path(tmp)
-        fake = bin_dir / "maestro"
+        fake = bin_dir / "rtk"
         fake.write_text(
             "#!/usr/bin/env bash\n"
-            "echo 'Picked up JAVA_TOOL_OPTIONS: -Dhttps.proxyPort=35827' >&2\n"
+            "echo 'warning: using proxy on port 35827' >&2\n"
             "echo 'Anonymous analytics enabled.'\n"
-            f"echo '{lock['MAESTRO_VERSION']}'\n",
+            f"echo '{lock['RTK_VERSION']}'\n",
             encoding="utf-8",
         )
         fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
@@ -142,8 +134,8 @@ def test_version_probe_tolerates_jvm_stderr_and_banners() -> None:
             ["bash", str(ROOT / "scripts/verify-agent-tools.sh")],
             cwd=ROOT, env=env, capture_output=True, text=True, check=False,
         )
-    assert f"PASS  maestro {lock['MAESTRO_VERSION']}" in result.stdout, result.stderr
-    assert "maestro version mismatch" not in result.stderr
+    assert f"PASS  rtk {lock['RTK_VERSION']}" in result.stdout, result.stderr
+    assert "rtk version mismatch" not in result.stderr
 
 def main() -> int:
     tests = [

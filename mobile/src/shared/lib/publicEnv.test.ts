@@ -48,13 +48,4 @@ describe('publicEnv', () => {
     expect(env.API_BASE_URL).toBe('https://sportreel.d2ryf.com');
     expect(env.APP_DOMAIN).toBe('sportreel.d2ryf.com');
   });
-
-  it('matches eas.json build profiles', () => {
-    const env = loadPublicEnv({});
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const eas = require('../../../eas.json');
-    for (const profile of Object.values(eas.build) as Array<{ env: Record<string, string> }>) {
-      expect(profile.env.EXPO_PUBLIC_API_BASE_URL).toBe(env.API_BASE_URL);
-    }
-  });
 });

@@ -12,6 +12,8 @@ import os
 import sys
 from typing import Any
 
+from integrations import event_funnel as _funnel
+
 _DEFAULT_MODEL = "yolo11s.pt"
 _DEFAULT_TRACKER = "botsort.yaml"
 _DEFAULT_COMMAND = (
@@ -136,6 +138,7 @@ def install() -> None:
                     valid_event_count += 1
                 else:
                     missing.append(f"person={person_index},event={event_index}")
+                    _funnel.record_left_out(video_path, event, "insufficient_track_evidence", person_id=person.get("id"))
             if events and not valid_events:
                 updated_persons.append({
                     **person,

@@ -15,7 +15,8 @@
  *  4. Run setupTrigger() once to register the recurring time trigger and
  *     authorize the script when prompted.
  *
- * Optional: set NOTIFY_OWNER = true to also receive an email on each trigger.
+ * Optional: add a Script Property OWNER_EMAIL to be e-mailed when the watcher fails, and set
+ * NOTIFY_OWNER = true to be e-mailed on each trigger as well.
  */
 
 // ── Configuration ──────────────────────────────────────────────────────────
@@ -23,7 +24,7 @@ var RAW_FOLDER_ID = "YOUR_RAW_FOLDER_ID_HERE";
 var GITHUB_OWNER  = "yotamfried-ux";
 var GITHUB_REPO   = "video-editing-with-drone";
 var EVENT_TYPE    = "new-raw-video";   // must match the workflow's repository_dispatch type
-var OWNER_EMAIL   = "yotam.fried@gmail.com";
+var OWNER_EMAIL   = PropertiesService.getScriptProperties().getProperty("OWNER_EMAIL"); // no address, no e-mails
 var NOTIFY_OWNER  = false;             // set true to also send yourself an email
 
 // Session debounce: wait until RAW has had no new uploads for this many minutes
@@ -114,12 +115,12 @@ function checkForNewVideos() {
     props.setProperty("processedIds", JSON.stringify(knownIds));
     props.deleteProperty("pending");
 
-    if (NOTIFY_OWNER) {
+    if (NOTIFY_OWNER && OWNER_EMAIL) {
       _notifyOwner(current);
     }
   } catch (e) {
     Logger.log("❌ checkForNewVideos error: " + e.message);
-    MailApp.sendEmail(OWNER_EMAIL, "⚠️ D to R watcher error", String(e.message));
+    if (OWNER_EMAIL) MailApp.sendEmail(OWNER_EMAIL, "⚠️ D to R watcher error", String(e.message));
   }
 }
 

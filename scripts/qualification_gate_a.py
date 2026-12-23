@@ -48,13 +48,13 @@ def inventory(run_id: str, phase: str, exit_code: int, tmp: Path, out: Path) -> 
     led = _ledger(tmp)
     kinds = collections.Counter(e["kind"] for e in led)
     writes = [e for e in led if e["kind"] == "r2_write"]
-    blocked = collections.Counter(e.get("table") for e in led if e["kind"] == "supabase_write_blocked")
+    blocked = collections.Counter(e.get("table") for e in led if e["kind"] == "database_write_blocked")
     # A record that would make a draft publishable (run 44148876075: a substring match on "pass" also counted
     # "qa_passed": false records, a false positive). Only publishable == True or qa_passed == True counts.
     def _grants(payload):
         rows = payload if isinstance(payload, list) else [payload]
         return any(isinstance(r, dict) and (r.get("publishable") is True or r.get("qa_passed") is True) for r in rows)
-    pass_records = [e for e in led if e["kind"] == "supabase_write_blocked" and e.get("table") == "draft_publishability"
+    pass_records = [e for e in led if e["kind"] == "database_write_blocked" and e.get("table") == "draft_publishability"
                     and _grants(e.get("payload"))]
     log = tmp / "pipeline-debug" / "run_tracked.log"
     text = log.read_text(errors="replace") if log.exists() else ""
@@ -66,7 +66,7 @@ def inventory(run_id: str, phase: str, exit_code: int, tmp: Path, out: Path) -> 
         "r2_writes": [[w.get("op"), str(w.get("key", ""))[len(ns):] if str(w.get("key", "")).startswith(ns) else w.get("key")]
                       for w in writes],
         "r2_writes_outside_namespace": [w.get("key") for w in writes if not str(w.get("key", "")).startswith(ns)],
-        "supabase_blocked_by_table": dict(blocked),
+        "database_blocked_by_table": dict(blocked),
         "publishability_pass_payloads": len(pass_records),
         "faults": [e.get("point") for e in led if e["kind"] == "fault_injected"],
         "no_input": "No new videos" in text,

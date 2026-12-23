@@ -65,6 +65,40 @@ export async function sendOperatorNotifyEmail(reelId: string, sport: string) {
   if (error) throw new Error(`Resend email send failed: ${error.message}`);
 }
 
+/** One message to someone who asked for it in the app: a followed athlete's new clip, or an answer to their question. */
+async function sendCustomerEmail(to: string, subject: string, heading: string, bodyHtml: string, link: { href: string; label: string }, footer: string) {
+  const { error } = await resend().emails.send({
+    from: `SportReel <${FROM}>`,
+    to,
+    subject,
+    html: `
+      <div style="font-family:sans-serif;max-width:480px;margin:0 auto">
+        <h2 style="color:#5B6EF5">${heading}</h2>
+        ${bodyHtml}
+        <a href="${escapeHtml(link.href)}"
+           style="display:inline-block;padding:12px 24px;background:#5B6EF5;color:#fff;border-radius:8px;text-decoration:none;font-weight:600">
+          ${link.label}
+        </a>
+        <p style="color:#888;font-size:12px;margin-top:24px">${footer}</p>
+      </div>`,
+  });
+  if (error) throw new Error(`Resend email send failed: ${error.message}`);
+}
+
+export async function sendFollowedAthleteEmail(to: string, reelToken: string, followedReelToken: string | null) {
+  const stop = followedReelToken
+    ? `You asked for these messages. To stop them, open <a href="${APP_URL}/reel/${encodeURIComponent(followedReelToken)}">the clip you bought</a> and switch off "Tell me about more clips of this athlete".`
+    : 'You asked for these messages when you bought a clip. Write to us from the Support screen to stop them.';
+  await sendCustomerEmail(to, 'New clip of an athlete you follow', 'A new clip is ready',
+    '<p>There is a new SportReel clip of an athlete you follow. You can preview it now.</p>',
+    { href: `${APP_URL}/reel/${encodeURIComponent(reelToken)}`, label: 'Preview the clip' }, stop);
+}
+
+export async function sendSupportReplyEmail(to: string, reply: string) {
+  await sendCustomerEmail(to, 'Support reply from SportReel', 'We replied to your support request',
+    `<p style="white-space:pre-wrap">${escapeHtml(reply)}</p>`,
+    { href: APP_URL, label: 'Open SportReel' }, 'SportReel');
+}
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (char) => ({

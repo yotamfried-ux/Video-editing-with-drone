@@ -6,7 +6,7 @@ reels_metadata.json's diagnostic_artifact) — the recall report ROI 10 in
 docs/audit/run-28768826828-roi-repair-plan-20260706.md asks for.
 
 Honest about what this can and cannot do: draft_feedback rows do not carry a
-time-window reference (see supabase/migrations/20260716_add_draft_feedback.sql —
+time-window reference (see database/migrations/20260716_add_draft_feedback.sql —
 the schema is draft_name/feedback_event/value_labels/note/ts only), so this report
 cannot claim to identify *which* dropped candidate was the missed moment. It
 surfaces the dropped/discarded candidates that existed for that draft's run as

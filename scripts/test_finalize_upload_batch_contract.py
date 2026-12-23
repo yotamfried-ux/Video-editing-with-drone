@@ -41,7 +41,7 @@ class Stub:
         self.url = f"http://127.0.0.1:{self.server.server_port}"
 
     def run(self):
-        env = {**os.environ, "SUPABASE_URL": self.url, "SUPABASE_SERVICE_KEY": "k"}
+        env = {**os.environ, "DB_REST_URL": self.url, "DB_REST_KEY": "k"}
         out = subprocess.run([sys.executable, str(SCRIPT), "--run-id", RUN, "--batch-id", BATCH],
                              env=env, capture_output=True, text=True, timeout=30)
         self.server.shutdown()

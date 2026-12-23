@@ -43,6 +43,9 @@ ALLOWED: dict[str, tuple[str, list[str]]] = {
     "web-api/src/lib/video-storage-cleanup.ts": (
         "cleanup scope is derived outputs only; raw/ and processed/ are reported, never deleted",
         ["R2_SOURCE_PREFIXES", "isSourceR2Key", "Refusing to delete an original source video"]),
+    "web-api/src/lib/video-storage-cleanup-runtime.ts": (
+        "deletes only through deleteR2Object, which refuses raw/ and processed/ keys",
+        ["deleteR2Object, listR2AllObjects", "await deleteR2Object(key)", "from './r2-storage'"]),
     "scripts/reset_and_rerun.py": (
         "_r2_delete_prefix is only ever called for approved/ and review/ (derived outputs); the guard also applies",
         ["_r2_delete_prefix(r2_storage.APPROVED_PREFIX", "_r2_delete_prefix(r2_storage.REVIEW_PREFIX"]),
@@ -55,20 +58,11 @@ ALLOWED: dict[str, tuple[str, list[str]]] = {
     "scripts/video_storage_cleanup_e2e.py": (
         "QA harness teardown removes only keys tagged e2e_clean_ (never real objects)",
         ["e2e_clean_"]),
-    "scripts/background_upload_evidence.py": (
-        "QA purge of a qualification batch, refused unless purge_guard proves it is a disposable test batch",
-        ["purge_guard(rows, a.batch_id)", "purge refused"]),
-    "scripts/app_review_delivery_e2e.py": (
-        "QA cleanup of the two synthetic files this e2e seeded itself (blocked_name/ready_name)",
-        ["blocked_name", "ready_name"]),
     "scripts/test_real_r2_multipart_upload.py": ("real-R2 test deletes only the keys it created", []),
     "scripts/test_real_r2_conditional_copy.py": ("real-R2 test deletes only the keys it created", []),
     ".github/workflows/upload-foundation-release.yml": (
         "release gate deletes only its own synthetic signer-evidence object",
         ["R2_WEB_API_EVIDENCE_PATH"]),
-    ".github/workflows/purge-upl01-test-uploads.yml": (
-        "one-off purge of exactly eight listed UPL-01 test objects (explicit keys and sizes, asserted before deleting)",
-        ["assert len(by)==8"]),
     # moto-only (in-memory S3) test harnesses: never production storage
     "scripts/test_raw_permanence_e2e.py": ("moto S3 server on 127.0.0.1; fixture manipulation only", ["127.0.0.1"]),
 }

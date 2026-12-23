@@ -10,7 +10,7 @@ Prove that a video uploaded from the operator app is visible to the pipeline and
 
 - Operator app is pointed at the deployed API.
 - Operator authorization is configured in the app.
-- Drive folders and Supabase tables are configured for the environment.
+- Drive folders and database tables are configured for the environment.
 - GitHub dispatch is configured for the pipeline workflow.
 
 ## Steps

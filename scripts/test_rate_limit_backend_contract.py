@@ -4,15 +4,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 rate = (ROOT / "web-api/src/lib/ratelimit.ts").read_text(encoding="utf-8")
-migration = (ROOT / "supabase/migrations/20260918_supabase_rate_limit.sql").read_text(encoding="utf-8")
+migration = (ROOT / "database/migrations/20260918_api_rate_limit.sql").read_text(encoding="utf-8")
 runner = (ROOT / "scripts/apply_upload_release_migrations.py").read_text(encoding="utf-8")
 schema = (ROOT / "scripts/verify_upload_release_schema.sql").read_text(encoding="utf-8")
 
 required_rate = [
-    "import { supabaseAdmin } from '@/lib/supabase-admin';",
-    "RATE_LIMIT_BACKEND ?? 'supabase'",
+    "import { getDatabaseUrl, dbClient } from '@/lib/database';",
+    "RATE_LIMIT_BACKEND ?? 'database'",
     "consume_api_rate_limit",
-    "falling back to Supabase",
+    "falling back to the database",
     "Rate limit service unavailable",
     "{ status: 503 }",
     "{ status: 429 }",
@@ -32,7 +32,7 @@ required_migration = [
 for token in required_migration:
     assert token in migration, f"rate-limit migration missing {token!r}"
 
-assert '"20260918_supabase_rate_limit.sql"' in runner
+assert '"20260918_api_rate_limit.sql"' in runner
 for token in [
     "table:api_rate_limit_windows",
     "rls:api_rate_limit_windows",
@@ -42,4 +42,4 @@ for token in [
 ]:
     assert token in schema, f"schema verifier missing {token!r}"
 
-print("PASS: production rate limiting defaults to Supabase and fails closed with explicit 503")
+print("PASS: production rate limiting defaults to the application database and fails closed with explicit 503")

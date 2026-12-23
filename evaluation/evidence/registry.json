@@ -149,7 +149,7 @@
   {
    "id": "EVD-09-001",
    "kind": "isolated_run",
-   "what": "Isolation proof, dry run q9-dry-02 (run 44078257676 @2d2595a0, $0): 25 reels rendered under qualification/q9-dry-02/review/; production fingerprint (R2 raw/review/approved/pending_payment/previews/metadata/source_state + Supabase drafts/draft_publishability/reels/reprocess_requests/pipeline_status) identical before/after; ledger: 52 R2 writes all namespaced, 204 Supabase writes blocked, 24 dedup decisions read-only, 52 LLM calls refused, reprocess stage skipped. NOT yet proven: same-namespace retry idempotency, explicit mid-run crash.",
+   "what": "Isolation proof, dry run q9-dry-02 (run 44078257676 @2d2595a0, $0): 25 reels rendered under qualification/q9-dry-02/review/; production fingerprint (R2 raw/review/approved/pending_payment/previews/metadata/source_state + database drafts/draft_publishability/reels/reprocess_requests/pipeline_status) identical before/after; ledger: 52 R2 writes all namespaced, 204 database writes blocked, 24 dedup decisions read-only, 52 LLM calls refused, reprocess stage skipped. NOT yet proven: same-namespace retry idempotency, explicit mid-run crash.",
    "where": "artifact qualification-diagnostics-q9-dry-02-44078257676 (production_snapshot_compare.json, qualification_ledger.jsonl)",
    "produced_by": "scripts/qualification_run.py, integrations/qualification.py, .github/workflows/pipeline-qualification-run.yml",
    "proof_scope": "ISOLATED_PIPELINE_RUN"
@@ -311,7 +311,7 @@
    "kind": "measurement",
    "what": "Holdout availability (production source_uploads, read-only, 2026-11-18): the only drone sources are the 24 GT-v1 sources (20 filmed 2026-07-20, 4 filmed 2026-07-24); 5 other uploads are tiny non-drone test files. GT-v1 has 3 negative (exclude) segments only (0095 no_meaningful_action, 0108 missing_landing, 0155 failed_takeoff).",
    "where": "docs/production-readiness/HOLDOUT-H1-PLAN.md",
-   "produced_by": "Supabase read-only query; private GT box file (aggregate)",
+   "produced_by": "database read-only query; private GT box file (aggregate)",
    "proof_scope": "MEASUREMENT"
   },
   {
@@ -1198,7 +1198,7 @@
  "blockers": [
   {
    "id": "BLK-07-001",
-   "what": "Durable storage of overlay videos: the overlays need the private GT boxes, which are not in CI and not committed. Options: (a) owner approves writing evidence objects to R2 under an evidence/ prefix, (b) a Supabase read secret in CI. Both need explicit approval."
+   "what": "Durable storage of overlay videos: the overlays need the private GT boxes, which are not in CI and not committed. Options: (a) owner approves writing evidence objects to R2 under an evidence/ prefix, (b) a database read secret in CI. Both need explicit approval."
   },
   {
    "id": "BLK-07-002",

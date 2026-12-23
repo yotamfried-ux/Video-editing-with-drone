@@ -3,7 +3,7 @@
 -- (e.g. `alter role gt_studio password :'pw'` via psql variables) so no secret is ever committed or logged.
 --
 -- Principals
---   (owner)       the migration role (on Supabase: `postgres`) owns the schema and objects; no extra owner role is needed
+--   (owner)       the migration role (on a managed host: `postgres`) owns the schema and objects; no extra owner role is needed
 --   gt_studio     LOGIN    the Annotation Studio server: read/write working tables, INSERT-only on append-only tables
 --   gt_evaluator  LOGIN    evaluator: SELECT on frozen views + predictions, INSERT evaluation_runs; nothing else
 --   pipeline      (none)   the production pipeline/web-api roles (anon, authenticated, service_role, ...) get NOTHING
@@ -22,7 +22,7 @@ alter role gt_evaluator set search_path = __SCHEMA__;
 do $$
 declare r text;
 begin
-  foreach r in array array['anon','authenticated','service_role','authenticator','supabase_auth_admin','supabase_storage_admin'] loop
+  foreach r in array array['anon','authenticated','service_role','authenticator','auth_admin','storage_admin'] loop
     if exists (select 1 from pg_roles where rolname = r) then
       execute format('revoke all on schema __SCHEMA__ from %I', r);
       execute format('revoke all on all tables in schema __SCHEMA__ from %I', r);

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
 import { enforceRateLimit } from '@/lib/ratelimit';
 import { userIdFromRequest } from '@/lib/user-auth';
 
@@ -13,7 +13,7 @@ async function resolve(req: NextRequest, token: string): Promise<Resolved> {
   if (!PUBLIC_TOKEN_RE.test(token)) return { error: NextResponse.json({ error: 'Not found' }, { status: 404 }) };
   const userId = await userIdFromRequest(req);
   if (!userId) return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
-  const { data: reel } = await supabaseAdmin
+  const { data: reel } = await dbClient
     .from('reels')
     .select('id, athlete_id')
     .eq('token', token)
@@ -40,7 +40,7 @@ export async function POST(
   if (!reel.athlete_id) {
     return NextResponse.json({ error: 'This clip is not linked to an athlete yet' }, { status: 409 });
   }
-  const { data: purchase } = await supabaseAdmin
+  const { data: purchase } = await dbClient
     .from('purchases')
     .select('id')
     .eq('reel_id', reel.id)
@@ -52,7 +52,7 @@ export async function POST(
     return NextResponse.json({ error: 'Buy this clip to follow its athlete' }, { status: 403 });
   }
 
-  const { error } = await supabaseAdmin
+  const { error } = await dbClient
     .from('athlete_follows')
     .upsert(
       { user_id: userId, athlete_id: reel.athlete_id, source_reel_id: reel.id },
@@ -73,7 +73,7 @@ export async function DELETE(
   if (resolved.error) return resolved.error;
   const { userId, reel } = resolved;
   if (reel.athlete_id) {
-    const { error } = await supabaseAdmin
+    const { error } = await dbClient
       .from('athlete_follows')
       .delete()
       .eq('user_id', userId)

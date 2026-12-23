@@ -76,13 +76,15 @@ def main() -> int:
         "mobile multi-file upload UX",
         pipeline_screen,
         [
-            "allowsMultipleSelection: true",
+            "multiple = true",
             "UploadFileState",
             "uploadItems",
             "clientUploadId",
             "requestUploadSession",
             "sourceSizeBytes",
-            "batch_id: item.batch_id ?? activeBatchId",
+            # Each selection reserves its own batch; the previous one is sealed once verified.
+            "reserveUploadBatch(",
+            "batch_id: item.batch_id,",
             "uploadInit.uploads?.[0] ?? uploadInit",
             "uploadAssetToSession",
             "runUploadQueue",
@@ -96,7 +98,7 @@ def main() -> int:
         "mobile must not select only one asset or reuse an anonymous upload session",
         pipeline_screen,
         [
-            "allowsMultipleSelection: false",
+            "multiple = false",
             "const asset = result.assets[0]",
             "setUploadProgress",
             "uploadProgress !== null",

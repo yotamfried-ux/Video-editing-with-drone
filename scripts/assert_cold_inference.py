@@ -1,4 +1,4 @@
-"""Fail-closed inference isolation gate for the SportReel CI runner.
+"""Fail-closed inference isolation gate for the SportReel pipeline runner (GitHub Actions or Cloud Run).
 
 Run AFTER checkout and BEFORE pipeline inference, on an ephemeral runner.
 Do not invoke on a developer's workstation: --prepare removes copied
@@ -35,15 +35,17 @@ def _inside(child: Path, root: Path) -> bool:
 
 
 def enforce(root: Path, *, prepare: bool = False) -> None:
-    if os.environ.get("GITHUB_ACTIONS") != "true":
-        raise RuntimeError("Cold-inference preparation is GitHub Actions only")
+    # CLOUD_RUN_JOB is set by Cloud Run itself; the job's container holds a copy of the image, not a Git checkout.
+    cloud_run = bool(os.environ.get("CLOUD_RUN_JOB", "").strip())
+    if os.environ.get("GITHUB_ACTIONS") != "true" and not cloud_run:
+        raise RuntimeError("Cold-inference preparation runs only on GitHub Actions or in a Cloud Run job")
     if os.environ.get("SPORTREEL_STRICT_COLD_INFERENCE") != "1":
         raise RuntimeError("SPORTREEL_STRICT_COLD_INFERENCE=1 is required")
     if os.environ.get("LLM_CACHE", "").strip().lower() not in ("0", "false", "off", "no"):
         raise RuntimeError("Per-source AI and perception cache must be disabled")
     if os.environ.get("SPORTREEL_IDENTITY_REVIEW_DECISIONS", "").strip():
         raise RuntimeError("Prior manually confirmed identity decisions cannot be injected")
-    if not (root / ".git").is_dir():
+    if not cloud_run and not (root / ".git").is_dir():
         raise RuntimeError("Not a Git checkout; refusing to remove evaluation fixtures")
 
     for relative in EVALUATION_INPUTS:
@@ -73,7 +75,7 @@ def enforce(root: Path, *, prepare: bool = False) -> None:
             raise RuntimeError(f"Previous-run analysis cache remains: {relative}")
 
     # Important: this checks local fixture and cache access only. Operational
-    # storage (R2/Supabase) and model prompts require separate provenance audits.
+    # storage (R2/database) and model prompts require separate provenance audits.
     print("COLD_INFERENCE_LOCAL_GATE_PASS: per-source cache disabled; no old local evaluation data")
 
 

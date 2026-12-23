@@ -4,10 +4,11 @@
   seed      --run-id ID --batch B   verified server-side COPY of the batch's verified source_uploads objects into
                                     qualification/<ID>/<same key>
                                     (production read-only; same bytes, ETag and size checked; never overwrites)
+  seed-database --config FILE       describe the batch's objects in R2 as verified uploads in the run's own temporary
+                                    database (DATABASE_URL, name must end in _test). The production database is not used
   snapshot  --out FILE              read-only fingerprint of production state: R2 review/, approved/,
-                                    pending_payment/, previews/, metadata/source_state/, raw/ and the Supabase tables
-                                    the Review screen and Discover read (drafts, draft_publishability, reels,
-                                    reprocess_requests, pipeline_status)
+                                    pending_payment/, previews/, metadata/source_state/, raw/ and of the tables the Review
+                                    screen and Discover read, in the database that the run is connected to
   compare   A B                     fail (exit 1) when two snapshots differ anywhere
   seed-check --run-id ID --batch B  every seeded object byte-identical (size + ETag) to its production source
   cleanup   --run-id ID             delete objects under qualification/<ID>/ ONLY (refuses any other key)
@@ -60,8 +61,8 @@ def _ns(run_id: str) -> str:
 
 def batch_source_keys(batch: str) -> list[str]:
     """The batch's admitted inputs, as production recorded them: verified, not removed/superseded source_uploads."""
-    base = os.environ["SUPABASE_URL"].rstrip("/")
-    key = os.environ.get("SUPABASE_SERVICE_KEY") or os.environ["SUPABASE_SERVICE_ROLE_KEY"]
+    base = os.environ["DB_REST_URL"].rstrip("/")
+    key = os.environ["DB_REST_KEY"]
     q = urllib.parse.urlencode({"batch_id": f"eq.{batch}", "status": "eq.verified", "removed_at": "is.null",
                                 "superseded_at": "is.null", "select": "storage_key,content_sha256"})
     req = urllib.request.Request(f"{base}/rest/v1/source_uploads?{q}", headers={"apikey": key, "Authorization": f"Bearer {key}"})
@@ -70,6 +71,44 @@ def batch_source_keys(batch: str) -> list[str]:
     if not keys:
         raise SystemExit(f"batch {batch} has no verified source_uploads")
     return keys
+
+
+def seed_database(batch: str, pattern: str, expected: int) -> int:
+    """Rows for the batch's originals as they are in R2, hashed from their bytes."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    import psycopg
+
+    url = os.environ["DATABASE_URL"]
+    if not urllib.parse.urlsplit(url).path.endswith("_test"):
+        raise SystemExit("refusing: seed-database writes only to a database whose name ends in _test")
+    client, bucket = _raw_client()
+    # Older uploads are flat (raw/<time>_<name>), so the batch is described by a pattern and a count, not a folder.
+    objects = {o["Key"]: o for o in _list(client, bucket, "raw/") if re.fullmatch(pattern, o["Key"])}
+    if len(objects) != expected:
+        raise SystemExit(f"batch {batch}: expected {expected} videos in R2, found {len(objects)}")
+
+    def digest(o: dict) -> str:
+        h = hashlib.sha256()
+        for chunk in client.get_object(Bucket=bucket, Key=o["Key"])["Body"].iter_chunks(1 << 20):
+            h.update(chunk)
+        return h.hexdigest()
+
+    names = sorted(objects)
+    with ThreadPoolExecutor(4) as pool:
+        digests = list(pool.map(lambda name: digest(objects[name]), names))
+    with psycopg.connect(url) as conn:
+        conn.execute("INSERT INTO upload_batches(batch_id, state, expected_file_count) VALUES (%s, 'collecting', %s)",
+                     (batch, len(names)))
+        for name, sha in zip(names, digests):
+            size = objects[name]["Size"]
+            conn.execute(
+                "INSERT INTO source_uploads(batch_id, storage_key, source_filename, mime_type, status, source_size_bytes,"
+                " verified_size_bytes, verified_at, content_sha256) VALUES (%s, %s, %s, 'video/mp4', 'verified', %s, %s, now(), %s)",
+                (batch, name, os.path.basename(name), size, size, sha))
+    print(json.dumps({"batch": batch, "videos": len(names), "bytes": sum(o["Size"] for o in objects.values()),
+                      "different_contents": len(set(digests))}))
+    return 0
 
 
 def seed(run_id: str, batch: str) -> int:
@@ -117,9 +156,9 @@ def seed_check(run_id: str, batch: str) -> int:
     return 1 if bad or extra or not n else 0
 
 
-def _supabase_rows(table: str) -> tuple[int, str]:
-    base = os.environ["SUPABASE_URL"].rstrip("/")
-    key = os.environ.get("SUPABASE_SERVICE_KEY") or os.environ["SUPABASE_SERVICE_ROLE_KEY"]
+def _db_rows(table: str) -> tuple[int, str]:
+    base = os.environ["DB_REST_URL"].rstrip("/")
+    key = os.environ["DB_REST_KEY"]
     rows, offset = [], 0
     while True:
         req = urllib.request.Request(f"{base}/rest/v1/{table}?select=*", headers={
@@ -135,16 +174,16 @@ def _supabase_rows(table: str) -> tuple[int, str]:
 
 def snapshot(out: Path) -> int:
     client, bucket = _raw_client()
-    snap = {"r2": {}, "supabase": {}}
+    snap = {"r2": {}, "database": {}}
     for prefix in PROD_PREFIXES:
         objs = sorted((o["Key"], o["Size"], o.get("ETag")) for o in _list(client, bucket, prefix))
         snap["r2"][prefix] = {"objects": len(objs), "sha256": hashlib.sha256(json.dumps(objs).encode()).hexdigest()}
     for table in REVIEW_TABLES:
         try:
-            n, digest = _supabase_rows(table)
-            snap["supabase"][table] = {"rows": n, "sha256": digest}
+            n, digest = _db_rows(table)
+            snap["database"][table] = {"rows": n, "sha256": digest}
         except Exception as exc:          # a table that cannot be read is reported, never assumed unchanged
-            snap["supabase"][table] = {"error": f"{type(exc).__name__}: {str(exc)[:120]}"}
+            snap["database"][table] = {"error": f"{type(exc).__name__}: {str(exc)[:120]}"}
     out.write_text(json.dumps(snap, indent=1, sort_keys=True))
     print(json.dumps(snap, sort_keys=True))
     return 0
@@ -153,7 +192,7 @@ def snapshot(out: Path) -> int:
 def compare(a: Path, b: Path) -> int:
     sa, sb = json.loads(a.read_text()), json.loads(b.read_text())
     diffs = []
-    for area in ("r2", "supabase"):
+    for area in ("r2", "database"):
         for k in sorted(set(sa[area]) | set(sb[area])):
             if sa[area].get(k) != sb[area].get(k) or "error" in (sa[area].get(k) or {}):
                 diffs.append({"area": area, "item": k, "before": sa[area].get(k), "after": sb[area].get(k)})
@@ -179,6 +218,7 @@ def main() -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("seed"); s.add_argument("--run-id", required=True); s.add_argument("--batch", required=True)
     s = sub.add_parser("seed-check"); s.add_argument("--run-id", required=True); s.add_argument("--batch", required=True)
+    s = sub.add_parser("seed-database"); s.add_argument("--config", required=True, type=Path)
     s = sub.add_parser("snapshot"); s.add_argument("--out", required=True, type=Path)
     s = sub.add_parser("compare"); s.add_argument("a", type=Path); s.add_argument("b", type=Path)
     s = sub.add_parser("cleanup"); s.add_argument("--run-id", required=True)
@@ -187,6 +227,9 @@ def main() -> int:
         return seed(a.run_id, a.batch)
     if a.cmd == "seed-check":
         return seed_check(a.run_id, a.batch)
+    if a.cmd == "seed-database":
+        c = json.loads(a.config.read_text())
+        return seed_database(c["batch_id"], c["source_key_pattern"], int(c["expected_sources"]))
     if a.cmd == "snapshot":
         return snapshot(a.out)
     if a.cmd == "compare":

@@ -25,8 +25,8 @@ def main() -> int:
     for token in [
         "draft_decision_trace.json",
         "qa_reedit_task_verification.json",
-        "SUPABASE_URL",
-        "SUPABASE_SERVICE_KEY",
+        "DB_REST_URL",
+        "DB_REST_KEY",
         "reprocess_requests",
         "qa_blocked",
         "pending",
@@ -44,8 +44,7 @@ def main() -> int:
     for token in [
         "Verify QA re-edit task persistence",
         "python scripts/verify_qa_reedit_tasks.py",
-        "SUPABASE_URL: ${{ secrets.SUPABASE_URL }}",
-        "SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}",
+        "uses: ./.github/actions/gcp-database",
         "Upload pipeline diagnostics",
     ]:
         require(token, pipeline_workflow, "pipeline workflow")

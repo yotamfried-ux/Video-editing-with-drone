@@ -17,7 +17,7 @@ check_version() {
     return
   fi
   local actual
-  # stdout only, first semver token: JVM tools may print banners before the version.
+  # stdout only, first semver token: some tools print a banner before the version.
   actual="$("$tool" --version 2>/dev/null | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 || true)"
   if [[ "$actual" == "$expected" ]]; then
     ok "$tool $expected"
@@ -57,7 +57,6 @@ else
   bad "Graphify graph is missing or stale; run the bootstrap"
 fi
 
-check_version maestro "$MAESTRO_VERSION"
 
 if command -v node >/dev/null 2>&1 && command -v npx >/dev/null 2>&1; then
   ok "Node/npx available for project-scoped browser MCPs"
@@ -74,7 +73,6 @@ cfg = json.load(open(path, encoding="utf-8"))
 servers = cfg.get("mcpServers", {})
 expected = {
     "graphify": ("${HOME}/.local/bin/graphify-mcp", ["${PWD}/graphify-out/graph.json"]),
-    "maestro": ("maestro", ["mcp"]),
     "playwright": ("npx", ["-y", "@playwright/mcp@latest"]),
     "chrome-devtools": ("npx", ["-y", "chrome-devtools-mcp@latest"]),
 }
@@ -86,14 +84,14 @@ for name, (command, args) in expected.items():
         raise SystemExit(f"unexpected MCP config for {name}: {server!r}")
 PY
 then
-  ok "project .mcp.json declares Graphify, Maestro, Playwright and Chrome DevTools"
+  ok "project .mcp.json declares Graphify, Playwright and Chrome DevTools"
 else
   bad "project .mcp.json is missing or misconfigures a required qualification MCP"
 fi
 
 if command -v claude >/dev/null 2>&1; then
   mcp_list="$(cd "$ROOT" && claude mcp list 2>/dev/null || true)"
-  for mcp_name in graphify maestro playwright chrome-devtools; do
+  for mcp_name in graphify playwright chrome-devtools; do
     if grep -qi "$mcp_name" <<<"$mcp_list"; then
       ok "Claude Code sees the $mcp_name MCP entry"
     else

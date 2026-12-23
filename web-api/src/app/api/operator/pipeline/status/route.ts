@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireOperator } from '@/lib/operator-auth';
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
 import type { PipelineRunRow, PipelineStatusResponse, PipelineStatusRow } from '@/types/operator-contracts';
 
 export const dynamic = 'force-dynamic';
@@ -70,7 +70,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const { data: status, error: statusError } = await supabaseAdmin
+  const { data: status, error: statusError } = await dbClient
     .from('pipeline_status')
     .select('stage, progress, meta, updated_at')
     .eq('id', 1)
@@ -80,7 +80,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: statusError.message }, { status: 500 });
   }
 
-  const { data: latestRuns, error: runsError } = await supabaseAdmin
+  const { data: latestRuns, error: runsError } = await dbClient
     .from('pipeline_runs')
     .select(
       'id, source, status, stage, progress, github_run_url, input_files, output_drafts, error, meta, queued_at, started_at, finished_at, updated_at'
@@ -97,7 +97,7 @@ export async function GET(req: NextRequest) {
   // linked by upload_batches.pipeline_run_id. Resolve that authoritative link
   // without changing the run or the frozen inputs.
   if (latestRun?.status === 'failed' && !String(latestRun.meta?.batch_id ?? '').trim()) {
-    const { data: linkedBatches, error: batchError } = await supabaseAdmin
+    const { data: linkedBatches, error: batchError } = await dbClient
       .from('upload_batches')
       .select('batch_id, state, expected_file_count, actual_file_count, verified_file_count')
       .eq('pipeline_run_id', latestRun.id)

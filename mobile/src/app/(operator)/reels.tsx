@@ -17,6 +17,8 @@ import { Card } from '@/shared/components/Card';
 import { Button } from '@/shared/components/Button';
 import { Badge } from '@/shared/components/Badge';
 import { OperatorNav } from '@/features/operator/components/OperatorNav';
+import { OperatorHeader } from '@/features/operator/components/OperatorHeader';
+import { LoadErrorCard } from '@/features/operator/components/LoadErrorCard';
 import { operatorFetch } from '@/features/operator/lib/operatorApi';
 import type { OperatorReelRow, OperatorReelsResponse, ReprocessSubmitResponse } from '@/features/operator/types/contracts';
 import { Colors, Spacing } from '@/shared/constants/theme';
@@ -104,7 +106,7 @@ export default function OperatorReelsScreen() {
   };
 
   return (
-    <SafeArea>
+    <SafeArea width="operator">
       <View style={styles.container}>
         <OperatorNav />
         <FlatList
@@ -113,20 +115,14 @@ export default function OperatorReelsScreen() {
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.accent} />}
           ListHeaderComponent={
             <View style={{ marginBottom: Spacing.md }}>
-              <Text variant="display">Reels</Text>
-              <Text variant="caption" color={Colors.textSecondary}>
-                {reels.length} total · pull to refresh
-              </Text>
+              <OperatorHeader title="Reels" subtitle={`${reels.length} total`} onRefresh={onRefresh} refreshing={refreshing} />
             </View>
           }
           ListEmptyComponent={
             !loaded ? (
               <ActivityIndicator color={Colors.accent} style={{ marginTop: Spacing.xl }} />
             ) : loadError ? (
-              <Card bordered style={{ gap: Spacing.sm, borderColor: Colors.danger }}>
-                <Text variant="title">Could not load reels</Text>
-                <Text variant="caption" color={Colors.textSecondary}>{loadError}</Text>
-              </Card>
+              <LoadErrorCard title="Could not load reels" message={loadError} onRetry={onRefresh} />
             ) : (
               <Text variant="body" color={Colors.textSecondary}>No reels yet.</Text>
             )
@@ -153,8 +149,8 @@ export default function OperatorReelsScreen() {
                 )}
               </View>
               <View style={styles.actions}>
-                <Button label="Preview" onPress={() => item.token && router.push(`/reel/${item.token}`)} disabled={!item.token} variant="ghost" style={{ flex: 1, height: 44 }} />
-                <Button label="Share via WhatsApp" onPress={() => share(item)} disabled={!item.token} variant="secondary" style={{ flex: 1, height: 44 }} />
+                <Button label="Preview" onPress={() => item.token && router.push(`/reel/${item.token}`)} disabled={!item.token} variant="ghost" style={{ flex: 1, minHeight: 44 }} />
+                <Button label="Share via WhatsApp" onPress={() => share(item)} disabled={!item.token} variant="secondary" style={{ flex: 1, minHeight: 44 }} />
               </View>
               <Button
                 label="Send back for re-edit"
@@ -163,7 +159,7 @@ export default function OperatorReelsScreen() {
                   setReprocessTarget(item);
                 }}
                 variant="ghost"
-                style={{ height: 44 }}
+                style={{ minHeight: 44 }}
               />
             </Card>
           )}
@@ -187,13 +183,13 @@ export default function OperatorReelsScreen() {
               textAlignVertical="top"
             />
             <View style={styles.actions}>
-              <Button label="Cancel" onPress={() => setReprocessTarget(null)} variant="ghost" style={{ flex: 1, height: 44 }} />
+              <Button label="Cancel" onPress={() => setReprocessTarget(null)} variant="ghost" style={{ flex: 1, minHeight: 44 }} />
               <Button
                 label={submitting ? 'Sending...' : 'Send for re-edit'}
                 onPress={submitReprocess}
                 disabled={submitting || !reprocessNotes.trim()}
                 variant="secondary"
-                style={{ flex: 1, height: 44 }}
+                style={{ flex: 1, minHeight: 44 }}
               />
             </View>
           </Card>
@@ -208,7 +204,7 @@ const styles = StyleSheet.create({
   cardHead: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm },
   actions: { flexDirection: 'row', gap: Spacing.sm },
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'center', padding: Spacing.lg },
-  modalCard: { gap: Spacing.sm },
+  modalCard: { gap: Spacing.sm, width: '100%', maxWidth: 560, alignSelf: 'center' },
   notesInput: {
     borderWidth: 1,
     borderColor: Colors.cardBorder,

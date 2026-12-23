@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireOperator } from '@/lib/operator-auth';
 import { enforceRateLimit } from '@/lib/ratelimit';
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
 import type { DiscoverDiagnosticReel as ReelRow, DiscoverDiagnosticsResponse } from '@/types/operator-contracts';
 
 export const dynamic = 'force-dynamic';
@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
   const limited = await enforceRateLimit(req, 'discover-diagnostics', 60, 60);
   if (limited) return limited;
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from('reels')
     .select('id, token, sport, recording_date, stream_uid, status, expires_at, created_at, source_video, storage_path')
     .in('status', DISCOVER_STATUSES)

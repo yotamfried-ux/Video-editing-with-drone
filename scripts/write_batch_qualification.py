@@ -133,7 +133,7 @@ def build(manifest: Any, *, coverage: Any = None, gt_eval: Any = None, exit_code
         if verified:
             state = "PUBLISHED_VERIFIED"
             counts["verified_publishable_athlete_count"] += 1
-        elif verdicts and all(v == "INVALID_ACTION" for v in verdicts):
+        elif row.get("explicit_hard_reject_reason") or (verdicts and all(v == "INVALID_ACTION" for v in verdicts)):
             state = "HARD_REJECTED"
             counts["hard_rejected_athlete_count"] += 1
         elif parts and all(_source_limited(p) for p in parts if not _verified(p)):

@@ -23,9 +23,9 @@ def require_order(label: str, source: str, tokens: list[str]) -> None:
 
 
 def main() -> int:
-    migration = read("supabase/migrations/20260723_upload_batch_verified_gate.sql")
-    idempotency = read("supabase/migrations/20260723_upload_start_idempotency.sql")
-    size_evidence = read("supabase/migrations/20260723_single_put_size_evidence.sql")
+    migration = read("database/migrations/20260723_upload_batch_verified_gate.sql")
+    idempotency = read("database/migrations/20260723_upload_start_idempotency.sql")
+    size_evidence = read("database/migrations/20260723_single_put_size_evidence.sql")
     helper = read("web-api/src/lib/upload-batch-manifest.ts")
     multipart_manifest = read("web-api/src/lib/multipart-upload-manifest.ts")
     multipart_start = read("web-api/src/app/api/operator/upload/multipart/start/route.ts")
@@ -212,7 +212,7 @@ def main() -> int:
             "assertUploadBatchReady",
             ".from('pipeline_runs')",
             "markUploadBatchRunning",
-            "api.github.com/repos",
+            "await startJob(",
         ],
     )
 

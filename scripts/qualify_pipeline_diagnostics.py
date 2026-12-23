@@ -162,7 +162,7 @@ def _report(run_id: str, checks: list[dict[str, Any]], *, note: str = "") -> dic
             "system_e2e_status": "NOT_TESTED", "checks": checks,
             "scope": "offline-artifact-consistency", "note": note,
             "unverified": ["real source-to-output visual correspondence", "LLM/provider boundary reliability",
-                           "production R2/Supabase current state", "Android/Operator live journey"]}
+                           "production R2/database current state", "Android/Operator live journey"]}
 
 
 def as_markdown(report: dict[str, Any]) -> str:

@@ -1,0 +1,51 @@
+name: Live check
+
+# Read-only: calls the deployed service and opens it in a real browser. Changes no data.
+on:
+  workflow_call:
+    inputs:
+      url: { type: string, required: true }
+      expected_sha: { type: string, default: '' }
+    secrets:
+      OPERATOR_SECRET: { required: false }
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Address to check
+        type: string
+        default: https://video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    runs-on: ubuntu-24.04  # the pinned browser supports this version
+    timeout-minutes: 10
+    env:
+      URL: ${{ inputs.url }}
+      EXPECTED_SHA: ${{ inputs.expected_sha }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '22'
+      - name: API, prices, fonts, legal pages and access control
+        env:
+          # Only a release sets expected_sha. A manual run accepts any address, so it never gets the password.
+          OPERATOR_SECRET: ${{ inputs.expected_sha != '' && secrets.OPERATOR_SECRET || '' }}
+        run: python3 scripts/live_check.py "$URL" --expected-sha "$EXPECTED_SHA" --evidence "$RUNNER_TEMP/live-check.json"
+      - name: Pages in a real browser
+        if: ${{ !cancelled() }}
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" playwright@1.63.0
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+          NODE_PATH="$RUNNER_TEMP/pw/node_modules" node scripts/live_browser_check.cjs "$URL" "$RUNNER_TEMP/screens"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-check-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/live-check.json
+            ${{ runner.temp }}/screens
+          if-no-files-found: warn

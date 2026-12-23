@@ -17,11 +17,6 @@ KEY = "review/athlete_reel_part1.mp4"
 
 import types  # noqa: E402
 
-_stub = types.ModuleType("supabase")
-_stub.create_client = lambda *a, **k: None
-_stub.Client = object
-sys.modules["supabase"] = _stub
-
 
 class _Query:
     def __init__(self, log, table):
@@ -40,7 +35,7 @@ class _Query:
         return type("R", (), {"data": []})()
 
 
-class _Supabase:
+class _Database:
     def __init__(self, log):
         self.log = log
 
@@ -50,16 +45,16 @@ class _Supabase:
 
 def _run(db_fails=False):
     import integrations.r2_storage as r2
-    import integrations.supabase_uploader as su
+    import integrations.reel_store as su
 
     log = []
-    saved = (su._supabase, r2.upload_object)
+    saved = (su._db, r2.upload_object)
     if db_fails:
         def boom():
-            raise RuntimeError("supabase down")
-        su._supabase = boom
+            raise RuntimeError("database down")
+        su._db = boom
     else:
-        su._supabase = lambda: _Supabase(log)
+        su._db = lambda: _Database(log)
     r2.upload_object = lambda path, key, ct=None: log.append(("upload", key)) or key
     try:
         try:
@@ -68,7 +63,7 @@ def _run(db_fails=False):
         except Exception as exc:  # noqa: BLE001
             error = exc
     finally:
-        su._supabase, r2.upload_object = saved
+        su._db, r2.upload_object = saved
     return log, error
 
 

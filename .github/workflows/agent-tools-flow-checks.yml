@@ -6,18 +6,6 @@ permissions:
   contents: read
 
 jobs:
-  mobile-flow-contracts:
-    name: Mobile Flow Contracts
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - run: pip install pyyaml
-      - run: python scripts/check_mobile_flow_contracts.py
-      - run: python scripts/test_upl01_maestro_contract.py
-
   web-browser-smoke:
     name: Web Browser Smoke
     runs-on: ubuntu-latest

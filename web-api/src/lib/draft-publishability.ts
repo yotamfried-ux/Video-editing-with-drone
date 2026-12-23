@@ -1,4 +1,5 @@
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
+import { operatorQuestions } from '@/lib/draft-review-policy';
 
 export type DraftPublishabilityAuthority = {
   storage_object_id: string;
@@ -76,7 +77,7 @@ export async function loadAuthoritativeDraftPublishability(
   const objectIds = [...new Set(drafts.map((draft) => draft.id).filter(Boolean))];
   if (!objectIds.length) return result;
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from('draft_publishability')
     .select(AUTHORITY_COLUMNS)
     .in('storage_object_id', objectIds);
@@ -92,6 +93,8 @@ export async function loadAuthoritativeDraftPublishability(
 export async function requireAuthoritativeDraftPublishability(input: {
   storageObjectId: string;
   draftName: string;
+  /** The operator watched exactly this version of the reel and answered its open questions with yes. */
+  confirmedFor?: string | null;
 }): Promise<DraftPublishabilityAuthority> {
   const authorities = await loadAuthoritativeDraftPublishability([
     { id: input.storageObjectId },
@@ -115,7 +118,10 @@ export async function requireAuthoritativeDraftPublishability(input: {
     && authority.qa_verdict === 'PASS'
     && authority.qa_passed
     && authority.technical_issues.length === 0;
-  if (!valid) {
+  const confirmed = Boolean(input.confirmedFor)
+    && input.confirmedFor === authority.manifest_revision
+    && operatorQuestions(authority).length > 0;
+  if (!valid && !confirmed) {
     throw new DraftPublishabilityError(
       'The authoritative pipeline result does not allow this draft to be published.',
       409,

@@ -1,7 +1,7 @@
 # Run 43303438106 against the manual catalog
 
 Run: `Run Pipeline · 0d35aff8…` on `main@041eadb` (#371), 2026-11-12, **success / partial**: 14 athletes entered
-compile, 13 published, 1 QA-failed. Catalog: Supabase `ground_truth`, latest approved revision per source (24 sources,
+compile, 13 published, 1 QA-failed. Catalog: database `ground_truth`, latest approved revision per source (24 sources,
 13 athletes with an included action). Pipeline side: the job log's DIAG digest and `IDTRACE_JSON`.
 
 Limit of this evidence: the `pipeline-diagnostics` artifact could not be downloaded from the investigation host

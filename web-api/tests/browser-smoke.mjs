@@ -7,6 +7,7 @@
 // Run: node web-api/tests/browser-smoke.mjs
 
 import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { existsSync } from 'node:fs';
 import { resolve, join, dirname } from 'node:path';
@@ -20,7 +21,8 @@ const WEB_DIR = resolve(__dirname, '..');
 // 1. Verify playwright is available in the environment
 let playwright;
 try {
-  playwright = await import('playwright');
+  // require() also finds a globally installed Playwright (NODE_PATH), which import() ignores.
+  playwright = createRequire(import.meta.url)('playwright');
 } catch {
   console.error('[browser-smoke] FAIL: playwright is not installed in the environment.');
   console.error('Note: Claude Code cloud containers include preinstalled Playwright and Chromium at /opt/pw-browsers/chromium.');
@@ -119,17 +121,12 @@ async function main() {
     const context = await browser.newContext();
     const page = await context.newPage();
 
-    // Route 1: Home page (email confirmation landing)
-    console.log('[browser-smoke] Navigating to / (home page)...');
-    await page.goto(`${baseUrl}/`);
-    await page.waitForSelector('h1');
-    const homeH1 = await page.locator('h1').textContent();
-    const homeH2 = await page.locator('h2').textContent();
-    const homeBody = await page.textContent('body');
-    assert.equal(homeH1?.trim(), 'SportReel', 'Home page h1 must match brand name');
-    assert.equal(homeH2?.trim(), 'Email confirmed', 'Home page h2 must display confirmation');
-    assert.ok(homeBody.includes('Your email address has been verified successfully.'), 'Home page confirms verification message');
-    console.log('  [PASS] /: Rendered SportReel brand, Email confirmed header, and verification message.');
+    // Route 1: the root address opens the app itself (Expo Router Web SPA)
+    console.log('[browser-smoke] Navigating to / (app root)...');
+    const homeResp = await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
+    assert.equal(homeResp?.status(), 200, '/ must return 200');
+    await page.waitForSelector('#root', { state: 'attached' });
+    console.log('  [PASS] /: App shell served.');
 
     // Route 2: Checkout cancel page
     console.log('[browser-smoke] Navigating to /checkout/cancel ...');
@@ -144,10 +141,10 @@ async function main() {
     // Route 3: Checkout success page (client-side state machine without session)
     console.log('[browser-smoke] Navigating to /checkout/success (without session) ...');
     await page.goto(`${baseUrl}/checkout/success`);
-    await page.waitForSelector('text=Missing checkout session.');
+    await page.waitForSelector('text=Payment not found');
     const successBody = await page.textContent('body');
-    assert.ok(successBody.includes('Missing checkout session.'), 'Client component rendered error state');
-    console.log('  [PASS] /checkout/success: Client component resolved Missing checkout session.');
+    assert.ok(successBody.includes('Payment not found'), 'Client component rendered error state');
+    console.log('  [PASS] /checkout/success: Client component resolved Payment not found');
 
     // Route 4: Co-hosted Expo Router Web SPA (/login & /discover & /operator/review redirect)
     console.log('[browser-smoke] Navigating to /login (Expo Router Web SPA)...');

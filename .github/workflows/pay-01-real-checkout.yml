@@ -12,7 +12,7 @@ jobs:
     steps:
       - name: Initiate real Stripe checkout without completing payment
         env:
-          API_BASE: https://video-editing-with-drone.vercel.app
+          API_BASE: https://video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app
           REEL_TOKEN: 44244c1b-c098-4004-8960-0215f2c4f0f0
         run: |
           set -euo pipefail

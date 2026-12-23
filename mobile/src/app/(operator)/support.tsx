@@ -7,6 +7,8 @@ import { Card } from '@/shared/components/Card';
 import { Button } from '@/shared/components/Button';
 import { Spacer } from '@/shared/components/Spacer';
 import { OperatorNav } from '@/features/operator/components/OperatorNav';
+import { OperatorHeader } from '@/features/operator/components/OperatorHeader';
+import { LoadErrorCard } from '@/features/operator/components/LoadErrorCard';
 import { operatorFetch } from '@/features/operator/lib/operatorApi';
 import type { OperatorSuggestion, OperatorSupportResponse, OperatorSupportTicket, SupportReplyResponse } from '@/features/operator/types/contracts';
 import { Colors, Spacing } from '@/shared/constants/theme';
@@ -47,6 +49,7 @@ function TicketCard({ ticket, onReplied }: { ticket: OperatorSupportTicket; onRe
         value={reply}
         onChangeText={setReply}
         placeholder="Write a reply…"
+        accessibilityLabel="Reply"
         placeholderTextColor={Colors.textSecondary}
         multiline
         style={styles.input}
@@ -55,7 +58,9 @@ function TicketCard({ ticket, onReplied }: { ticket: OperatorSupportTicket; onRe
         label={ticket.status === 'replied' ? 'Update Reply' : 'Send Reply'}
         onPress={send}
         loading={sending}
+        disabled={!reply.trim() || reply.trim() === (ticket.operator_reply ?? '')}
         variant="secondary"
+        style={styles.send}
       />
     </Card>
   );
@@ -64,29 +69,35 @@ function TicketCard({ ticket, onReplied }: { ticket: OperatorSupportTicket; onRe
 export default function OperatorSupportScreen() {
   const [tickets, setTickets] = useState<OperatorSupportTicket[]>([]);
   const [suggestions, setSuggestions] = useState<OperatorSuggestion[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
+    setLoading(true);
     try {
       const data = await operatorFetch<OperatorSupportResponse>('/api/operator/support');
       setTickets(data.tickets ?? []);
       setSuggestions(data.suggestions ?? []);
-    } catch {
-      setTickets([]);
-      setSuggestions([]);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load support messages');
+    } finally {
+      setLoading(false);
     }
   }, []);
 
   useEffect(() => { load(); }, [load]);
 
   return (
-    <SafeArea>
+    <SafeArea width="operator">
       <View style={styles.container}>
         <OperatorNav />
         <ScrollView contentContainerStyle={{ gap: Spacing.md, paddingBottom: Spacing.xl }}>
-          <Text variant="display">Support</Text>
+          <OperatorHeader title="Support" subtitle="Messages from users" onRefresh={load} refreshing={loading} />
+          {error ? <LoadErrorCard title="Could not load support" message={error} onRetry={load} /> : null}
 
           <Text variant="title">Tickets ({tickets.length})</Text>
-          {tickets.length === 0 && (
+          {!loading && !error && tickets.length === 0 && (
             <Text variant="body" color={Colors.textSecondary}>No tickets.</Text>
           )}
           {tickets.map((t) => (
@@ -95,7 +106,7 @@ export default function OperatorSupportScreen() {
 
           <Spacer size={Spacing.md} />
           <Text variant="title">Suggestions ({suggestions.length})</Text>
-          {suggestions.length === 0 && (
+          {!loading && !error && suggestions.length === 0 && (
             <Text variant="body" color={Colors.textSecondary}>No suggestions.</Text>
           )}
           {suggestions.map((s) => (
@@ -114,6 +125,7 @@ export default function OperatorSupportScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, padding: Spacing.lg },
+  send: { alignSelf: 'flex-end', minHeight: 44 },
   cardHead: { flexDirection: 'row', justifyContent: 'space-between' },
   input: {
     backgroundColor: Colors.background,

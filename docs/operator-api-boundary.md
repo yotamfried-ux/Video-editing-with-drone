@@ -4,11 +4,11 @@ Operator-only mobile screens must use the operator API boundary for privileged d
 
 ## Rule
 
-Operator screens should call `operatorFetch()` for operator-only state instead of reading Supabase tables directly from the mobile app.
+Operator screens should call `operatorFetch()` for operator-only state instead of reading database tables directly from the mobile app.
 
 ## Why
 
-The operator API attaches the operator secret and lets the server use privileged Supabase access safely. Direct mobile reads can bypass the debugging and authorization boundary that the operator app relies on.
+The operator API attaches the operator secret and lets the server use privileged database access safely. Direct mobile reads can bypass the debugging and authorization boundary that the operator app relies on.
 
 ## Current status reads
 
@@ -16,10 +16,10 @@ The operator API attaches the operator secret and lets the server use privileged
 - Pipeline run history: `GET /api/operator/pipeline/runs`
 - Delivery run history: `GET /api/operator/delivery-status`
 
-## Allowed direct mobile Supabase access
+## Allowed direct mobile database access
 
-Direct Supabase access is still allowed for end-user auth, user profile, athlete photo upload, and RLS-protected athlete data.
+Direct database access is still allowed for end-user auth, user profile, athlete photo upload, and RLS-protected athlete data.
 
 ## Not allowed
 
-Do not import `@/shared/lib/supabase` from operator-only mobile screens or operator feature code for privileged state. Add or use an operator API route instead.
+Do not import `@/shared/lib/database` from operator-only mobile screens or operator feature code for privileged state. Add or use an operator API route instead.

@@ -50,13 +50,13 @@ def main() -> int:
 
     run_id = args.run_id.strip()
     batch_id = args.batch_id.strip()
-    base = os.getenv("SUPABASE_URL", "").rstrip("/")
-    key = os.getenv("SUPABASE_SERVICE_KEY", "").strip()
+    base = os.getenv("DB_REST_URL", "").rstrip("/")
+    key = os.getenv("DB_REST_KEY", "").strip()
     if not run_id or not batch_id:
         print("batch-finalize: missing tracked run id or batch id; nothing to do")
         return 0
     if not base or not key:
-        print("batch-finalize: Supabase credentials missing; cannot finalize")
+        print("batch-finalize: database credentials missing; cannot finalize")
         return 0
 
     query = urllib.parse.urlencode({"select": "id,status", "id": f"eq.{run_id}", "limit": "1"})

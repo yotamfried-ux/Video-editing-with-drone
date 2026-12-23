@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { supabase, type Session, type User } from '../lib/supabase';
+import { sessionClient, type Session, type User } from '../lib/session';
 
 interface AuthState {
   session: Session | null;

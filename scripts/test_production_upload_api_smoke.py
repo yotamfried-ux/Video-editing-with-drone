@@ -52,7 +52,7 @@ def expect(response: requests.Response, status: int, label: str) -> dict[str, An
 def main() -> int:
     base = required("PRODUCTION_API_BASE_URL").rstrip("/")
     secret = required("PRODUCTION_OPERATOR_SECRET")
-    db_url = required("SUPABASE_DB_URL")
+    db_url = required("DATABASE_URL")
     evidence_path = Path(os.getenv("PRODUCTION_SMOKE_EVIDENCE_PATH", "/tmp/production-upload-smoke.json"))
     token = uuid.uuid4().hex
     batch_id = f"release_smoke_{token[:20]}"

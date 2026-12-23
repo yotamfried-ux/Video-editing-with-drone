@@ -1,4 +1,4 @@
-// Hosted mode (Vercel + Supabase): the same Studio handler, with no long-lived process and no persistent disk.
+// Hosted mode (Cloud Run + Cloud SQL): the same Studio handler, with no long-lived process and no persistent disk.
 // Proven here against real media and an S3-compatible stub that verifies pre-signed links (as R2 does):
 //   only configured hosts; login code in a POST body (Secure cookie over https); long jobs complete in the request;
 //   originals reach the browser through a short-lived read-only R2 link (nothing large passes the function, no secret

@@ -16,6 +16,8 @@ import { Text } from '@/shared/components/Text';
 import { Card } from '@/shared/components/Card';
 import { Button } from '@/shared/components/Button';
 import { OperatorNav } from '@/features/operator/components/OperatorNav';
+import { OperatorHeader } from '@/features/operator/components/OperatorHeader';
+import { LoadErrorCard } from '@/features/operator/components/LoadErrorCard';
 import { operatorFetch } from '@/features/operator/lib/operatorApi';
 import type {
   ApproveDraftResponse,
@@ -28,6 +30,7 @@ import { Colors, Spacing } from '@/shared/constants/theme';
 function formatSize(bytes: number | null): string {
   if (!bytes) return '';
   const mb = bytes / (1024 * 1024);
+  if (mb < 1) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`;
 }
 
@@ -44,8 +47,31 @@ function draftIsApprovalBlocked(draft: DraftRow): boolean {
     draft.approval_blocked
       || draft.review_required
       || draft.reedit_task
-      || draft.name.toUpperCase().includes('QA-FLAGGED'),
+      // The server decides; the name keeps the label of the first render even after a later one passed.
+      || (draft.approval_blocked == null && draft.name.toUpperCase().includes('QA-FLAGGED')),
   );
+}
+
+type Question = NonNullable<DraftRow['operator_questions']>[number];
+
+const QUESTIONS: Record<Question, { status: string; explain: string; ask: string; no: string }> = {
+  same_athlete: {
+    status: 'check the athlete',
+    explain: 'This reel joins several clips. Watch it and confirm that they all show the same athlete.',
+    ask: 'Is it the same athlete in every clip?',
+    no: 'The clips do not all show the same athlete.',
+  },
+  footage: {
+    status: 'check the footage',
+    explain: 'The athlete could not be followed through the whole clip. Watch it and confirm that it shows them riding, in view from start to end.',
+    ask: 'Does it show the athlete riding, in view from start to end?',
+    no: 'The athlete is not riding or not in view for part of the clip.',
+  },
+};
+
+function openQuestions(draft: DraftRow): (typeof QUESTIONS)[Question][] {
+  if (!draft.authoritative_publishability?.manifest_revision) return [];
+  return (draft.operator_questions ?? []).map((question) => QUESTIONS[question]);
 }
 
 function approvalReasons(draft: DraftRow): string[] {
@@ -56,7 +82,7 @@ function approvalReasons(draft: DraftRow): string[] {
     ? draft.approval_blocked_reasons.filter(Boolean)
     : [];
   if (taskReasons.length) return taskReasons;
-  if (!reasons.length && draft.name.toUpperCase().includes('QA-FLAGGED')) {
+  if (!reasons.length && draft.approval_blocked == null && draft.name.toUpperCase().includes('QA-FLAGGED')) {
     return ['Final QA did not pass. Re-edit or manual review is required before approval.'];
   }
   return reasons;
@@ -65,6 +91,8 @@ function approvalReasons(draft: DraftRow): string[] {
 function reeditNotesForDraft(draft: DraftRow): string {
   const taskNotes = draft.reedit_task?.notes?.trim();
   if (taskNotes) return taskNotes;
+  const questions = openQuestions(draft);
+  if (questions.length) return questions.map((question) => question.no).join('\n');
   return approvalReasons(draft).join('\n');
 }
 
@@ -157,7 +185,9 @@ export default function OperatorReviewScreen() {
   };
 
   const approve = (draft: DraftRow) => {
-    if (draftIsApprovalBlocked(draft)) {
+    const questions = openQuestions(draft);
+    const confirm = questions.length > 0;
+    if (draftIsApprovalBlocked(draft) && !confirm) {
       showAlert(
         'Approval blocked',
         `${draft.name} did not pass final QA. Send it to re-edit before approval.\n\n${approvalReasons(draft).join('\n')}`,
@@ -165,12 +195,14 @@ export default function OperatorReviewScreen() {
       return;
     }
     showAlert(
-      'Approve this performance reel?',
-      'The reel will move to APPROVED and the delivery workflow will start.',
+      confirm ? 'Did you watch the whole reel?' : 'Approve this performance reel?',
+      confirm
+        ? `${questions.map((question) => question.ask).join('\n')}\n\nApprove only if the answer is yes. The reel will be delivered and sold.`
+        : 'The reel will move to APPROVED and the delivery workflow will start.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Approve',
+          text: confirm ? 'Yes, approve' : 'Approve',
           onPress: async () => {
             setApproving(draft.id);
             try {
@@ -179,6 +211,9 @@ export default function OperatorReviewScreen() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                   file_id: draft.id,
+                  ...(confirm && {
+                    confirmed_for: draft.authoritative_publishability?.manifest_revision,
+                  }),
                 }),
               });
               setDrafts((current) => current.filter((item) => item.id !== draft.id));
@@ -221,10 +256,10 @@ export default function OperatorReviewScreen() {
     }
   };
 
-  const blockedCount = drafts.filter(draftIsApprovalBlocked).length;
+  const blockedCount = drafts.filter((draft) => draftIsApprovalBlocked(draft) && !openQuestions(draft).length).length;
 
   return (
-    <SafeArea>
+    <SafeArea width="operator">
       <View style={styles.container}>
         <OperatorNav />
         <FlatList
@@ -239,10 +274,7 @@ export default function OperatorReviewScreen() {
           )}
           ListHeaderComponent={(
             <View style={styles.header}>
-              <Text variant="display">Review</Text>
-              <Text variant="caption" color={Colors.textSecondary}>
-                Performance reels waiting for review · pull to refresh
-              </Text>
+              <OperatorHeader title="Review" subtitle="Performance reels waiting for review" onRefresh={onRefresh} refreshing={refreshing} />
               {blockedCount > 0 && (
                 <Card bordered style={styles.operatorAlert}>
                   <Text variant="title">
@@ -259,10 +291,7 @@ export default function OperatorReviewScreen() {
             !loaded ? (
               <ActivityIndicator color={Colors.accent} style={styles.loading} />
             ) : loadError ? (
-              <Card bordered style={styles.errorCard}>
-                <Text variant="title">Could not load drafts</Text>
-                <Text variant="caption" color={Colors.textSecondary}>{loadError}</Text>
-              </Card>
+              <LoadErrorCard title="Could not load drafts" message={loadError} onRetry={onRefresh} />
             ) : (
               <Text variant="body" color={Colors.textSecondary}>
                 No performance reels are waiting for review.
@@ -271,7 +300,9 @@ export default function OperatorReviewScreen() {
           )}
           ItemSeparatorComponent={() => <View style={styles.separator} />}
           renderItem={({ item }) => {
-            const blocked = draftIsApprovalBlocked(item);
+            const questions = openQuestions(item);
+            const ask = questions.length > 0;
+            const blocked = draftIsApprovalBlocked(item) && !ask;
             const reasons = approvalReasons(item);
             const attemptLabel = reeditAttemptLabel(item);
             const label = readableDraftLabel(item.name);
@@ -285,7 +316,10 @@ export default function OperatorReviewScreen() {
                 </Text>
 
                 <View style={[styles.statusBox, blocked ? styles.statusBlocked : styles.statusReady]}>
-                  <Text variant="title">{blocked ? 'QA failed · re-edit required' : 'QA passed · ready to review'}</Text>
+                  <Text variant="title">{blocked ? 'QA failed · re-edit required' : ask ? `QA passed · ${questions.map((question) => question.status).join(' and ')}` : 'QA passed · ready to review'}</Text>
+                  {questions.map((question) => (
+                    <Text key={question.status} variant="caption" color={Colors.textSecondary}>{question.explain}</Text>
+                  ))}
                   {attemptLabel && (
                     <Text variant="caption" color={Colors.textSecondary}>{attemptLabel}</Text>
                   )}
@@ -299,7 +333,8 @@ export default function OperatorReviewScreen() {
                     label="Watch performance reel"
                     onPress={() => { void openExternalUrl(item.watch_url!); }}
                     variant="ghost"
-                    style={styles.fullButton}
+                    icon="play-circle-outline"
+                    style={styles.watchButton}
                   />
                 )}
                 <View style={styles.actions}>
@@ -312,7 +347,7 @@ export default function OperatorReviewScreen() {
                   />
                   <Button
                     testID={draftControlId('review-approve', item.name)}
-                    label={blocked ? 'Approval blocked' : approving === item.id ? 'Approving…' : 'Approve reel'}
+                    label={blocked ? 'Approval blocked' : approving === item.id ? 'Approving…' : ask ? 'Confirm and approve' : 'Approve reel'}
                     onPress={() => approve(item)}
                     disabled={approving !== null || blocked}
                     style={styles.fullButton}
@@ -379,10 +414,11 @@ const styles = StyleSheet.create({
   separator: { height: Spacing.sm },
   draftCard: { gap: Spacing.sm },
   blockedCard: { borderColor: Colors.danger },
-  actions: { gap: Spacing.sm },
-  fullButton: { width: '100%', minHeight: 48 },
+  // One column on a phone; side by side when the card is wide enough for both.
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
+  fullButton: { flexGrow: 1, flexBasis: 260, minHeight: 48 },
+  watchButton: { minHeight: 48 },
   operatorAlert: { borderColor: Colors.danger, gap: Spacing.xs },
-  errorCard: { gap: Spacing.sm, borderColor: Colors.danger },
   statusBox: {
     borderWidth: 1,
     borderRadius: 8,
@@ -397,7 +433,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: Spacing.lg,
   },
-  modalCard: { gap: Spacing.sm },
+  modalCard: { gap: Spacing.sm, width: '100%', maxWidth: 560, alignSelf: 'center' },
   notesInput: {
     borderWidth: 1,
     borderColor: Colors.cardBorder,

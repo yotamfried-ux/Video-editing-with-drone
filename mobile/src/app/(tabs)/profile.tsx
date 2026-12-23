@@ -16,7 +16,7 @@ import { ListRow } from '@/shared/components/ListRow';
 import { EmptyState } from '@/shared/components/EmptyState';
 import { useAuth } from '@/shared/hooks/useAuth';
 import { useProfile } from '@/features/profile/hooks/useProfile';
-import { supabase } from '@/shared/lib/supabase';
+import { sessionClient } from '@/shared/lib/session';
 import { getOperatorSecret } from '@/features/operator/lib/operatorSecret';
 import { useOperatorUnlock } from '@/features/operator/hooks/useOperatorUnlock';
 import { deleteAccount } from '@/features/account/deleteAccount';
@@ -74,7 +74,7 @@ export default function ProfileScreen() {
 
   if (!user) {
     return (
-      <SafeArea>
+      <SafeArea width="page">
         <View style={styles.center}>
           <EmptyState
             icon="account-circle-outline"
@@ -94,7 +94,7 @@ export default function ProfileScreen() {
   }
 
   return (
-    <SafeArea>
+    <SafeArea width="page">
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         <TouchableOpacity testID="profile-operator-entry" onPress={handleLogoTap} activeOpacity={1} style={styles.avatarWrap}>
           <View style={styles.avatar}>
@@ -120,7 +120,10 @@ export default function ProfileScreen() {
           <Button
             testID="profile-save-name"
             label="Save Name"
-            onPress={() => updateName(currentName)}
+            onPress={async () => {
+              if (await updateName(currentName)) setName(null);
+              else showAlert('Could not save your name', 'Check your connection and try again.');
+            }}
             variant="secondary"
             disabled={!currentName.trim() || currentName === savedName}
           />
@@ -143,7 +146,7 @@ export default function ProfileScreen() {
         </Card>
 
         <Spacer size={Spacing.xl} />
-        <Button testID="profile-sign-out" label="Sign Out" icon="logout" onPress={() => supabase.auth.signOut()} variant="secondary" />
+        <Button testID="profile-sign-out" label="Sign Out" icon="logout" onPress={() => sessionClient.auth.signOut()} variant="secondary" />
         <Spacer size={Spacing.sm} />
         <Button
           testID="profile-delete-account"

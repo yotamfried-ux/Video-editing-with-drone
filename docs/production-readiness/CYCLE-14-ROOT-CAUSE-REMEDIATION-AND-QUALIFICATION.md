@@ -280,13 +280,13 @@ The roughly 30-minute target is not met cold on 4 vCPU. The next step is a large
 
 ### 9.3 Strict no-memory database role (BLK-14-002)
 
-`supabase/migrations/20261119_inference_role.sql` (prepared, **not applied**) creates role `sportreel_inference`:
+`database/migrations/20261119_inference_role.sql` (prepared, **not applied**) creates role `sportreel_inference`:
 - It gets exactly the tables inference writes for its own run.
 - `draft_feedback` and `reprocess_requests` are explicitly revoked.
 - It has no `ground_truth` and no delivery tables.
 
 Supporting changes:
-- Strict runs use `SUPABASE_INFERENCE_KEY` when set. Otherwise the isolation report records
+- Strict runs use `DB_INFERENCE_KEY` when set. Otherwise the isolation report records
   `service_role_fallback_not_isolated`.
 - Under the inference key, the reprocess stage is skipped inside inference and must move to a separate pre-step.
 - Contract D1–D6, including a negative control.

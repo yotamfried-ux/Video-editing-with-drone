@@ -26,6 +26,10 @@ on:
         type: string
         default: ''
 
+permissions:
+  contents: read
+  id-token: write  # Workload Identity sign-in to Google Cloud
+
 concurrency:
   group: pipeline-run
   cancel-in-progress: false
@@ -47,13 +51,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - uses: ./.github/actions/gcp-database
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOYER_SA }}
+
       - name: Record exact GitHub run on the operator pipeline row
         timeout-minutes: 2
-        # Stdlib-only and first, so even a workflow that dies during dependency install is
+        # Stdlib-only and right after the database connection, so even a workflow that dies during dependency install is
         # correlated to this run (and attempt) and can be finalized by the failure step.
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           TRACKED_RUN_ID: ${{ github.event.client_payload.pipeline_run_id || inputs.pipeline_run_id || '' }}
         run: python3 scripts/record_run_correlation.py --run-id "$TRACKED_RUN_ID"
 
@@ -242,19 +249,14 @@ jobs:
           RAW_BATCH_ID: ${{ github.event.client_payload.batch_id || inputs.batch_id || '' }}
         run: python scripts/check_storage_access.py
 
-      - name: Preflight QA re-edit Supabase schema
+      - name: Preflight QA re-edit database schema
         timeout-minutes: 5
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
         run: python scripts/check_qa_reedit_schema.py
 
       - name: Load frozen pipeline input manifest
         timeout-minutes: 5
         if: ${{ (github.event.client_payload.pipeline_run_id || inputs.pipeline_run_id || '') != '' && (github.event.client_payload.batch_id || inputs.batch_id || '') != '' }}
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           TRACKED_RUN_ID: ${{ github.event.client_payload.pipeline_run_id || inputs.pipeline_run_id || '' }}
         run: |
           python scripts/export_pipeline_input_manifest.py "$TRACKED_RUN_ID" >> "$GITHUB_ENV"
@@ -277,10 +279,8 @@ jobs:
           R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
           R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
           OWNER_EMAIL: ${{ secrets.OWNER_EMAIL }}
-          # Required: the reset verifies source provenance (source_uploads) in Supabase and
+          # Required: the reset verifies source provenance (source_uploads) in the database and
           # records its progress on the tracked pipeline_runs row.
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           TMP_DIR: /tmp/dtor
           PIPELINE_RUN_ID: ${{ github.event.client_payload.pipeline_run_id || inputs.pipeline_run_id || '' }}
           RAW_BATCH_ID: ${{ github.event.client_payload.batch_id || inputs.batch_id || '' }}
@@ -301,8 +301,6 @@ jobs:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_BUCKET: ${{ secrets.R2_BUCKET || 'sportreel' }}
           R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           PIPELINE_RUN_ID: ${{ github.event.client_payload.pipeline_run_id || inputs.pipeline_run_id || '' }}
           RAW_BATCH_ID: ${{ github.event.client_payload.batch_id || inputs.batch_id || '' }}
         run: python scripts/preflight_frozen_inputs.py --phase run
@@ -347,8 +345,6 @@ jobs:
           PENDING_PAYMENT_FOLDER_ID: ${{ secrets.PENDING_PAYMENT_FOLDER_ID }}
           OWNER_EMAIL: ${{ secrets.OWNER_EMAIL }}
           NOTIFY_EMAIL: ${{ secrets.NOTIFY_EMAIL }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           SPORTREEL_PERCEPTION_COMMAND: ${{ secrets.SPORTREEL_PERCEPTION_COMMAND || vars.SPORTREEL_PERCEPTION_COMMAND || '' }}
           SPORTREEL_REQUIRE_PERCEPTION: '1'
@@ -373,8 +369,6 @@ jobs:
       - name: Verify QA re-edit task persistence
         timeout-minutes: 5
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           TMP_DIR: /tmp/dtor
         run: python scripts/verify_qa_reedit_tasks.py
 
@@ -419,8 +413,6 @@ jobs:
         # cancelled() covers timeout-minutes and manual cancellation, where failure() is false.
         if: failure() || cancelled()
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           JOB_STATUS: ${{ job.status }}
           TRACKED_RUN_ID: ${{ github.event.client_payload.pipeline_run_id || inputs.pipeline_run_id || '' }}
         run: python3 scripts/finalize_unfinished_run.py --table pipeline_runs --run-id "$TRACKED_RUN_ID"
@@ -431,8 +423,6 @@ jobs:
         # have a terminal pipeline status before the batch state is reconciled.
         if: always()
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           TRACKED_RUN_ID: ${{ github.event.client_payload.pipeline_run_id || inputs.pipeline_run_id || '' }}
           RAW_BATCH_ID: ${{ github.event.client_payload.batch_id || inputs.batch_id || '' }}
         run: python3 scripts/finalize_upload_batch.py --run-id "$TRACKED_RUN_ID" --batch-id "$RAW_BATCH_ID"

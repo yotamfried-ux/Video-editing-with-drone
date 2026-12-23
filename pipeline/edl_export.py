@@ -188,6 +188,8 @@ def _subject_track(source_path: str, event: dict[str, Any], src_fps: float, star
     out: list[dict[str, Any]] = []
     last = -10**9
     for sample in sorted(samples, key=lambda item: item["time_sec"]):
+        if sample.get("observed"):
+            continue                 # seen by the model, not measured: no box
         frame = int(round(sample["time_sec"] * src_fps))
         if frame - last < SUBJECT_TRACK_MIN_FRAME_STRIDE:
             continue

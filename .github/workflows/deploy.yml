@@ -1,0 +1,232 @@
+name: Deploy to Google Cloud
+
+# Every merge to main is tested, built once, and released to Cloud Run: database migrations, then the pipeline job,
+# then the web service. New web revisions get no traffic until they pass the live checks; a failure after the switch
+# goes back to the previous revision. Setup: docs/infrastructure/DEPLOY.md
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**/*.md']
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Release again even if this commit is already live
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  GCP_PROJECT: ${{ vars.GCP_PROJECT || 'sportreel-test-lab' }}
+  GCP_REGION: ${{ vars.GCP_REGION || 'us-central1' }}
+  CLOUD_RUN_SERVICE: ${{ vars.CLOUD_RUN_SERVICE || 'video-editing-with-drone-staging' }}
+  PIPELINE_JOB: ${{ vars.PIPELINE_JOB || 'sportreel-pipeline-runner' }}
+  PUBLIC_URL: ${{ vars.PUBLIC_URL || 'https://video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app' }}
+  REGISTRY: ${{ vars.ARTIFACT_REGISTRY || 'us-central1-docker.pkg.dev/sportreel-test-lab/cloud-run-source-deploy' }}
+
+jobs:
+  preflight:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      release: ${{ steps.live.outputs.release }}
+    steps:
+      - name: Check that the release is configured
+        env:
+          GCP_WIF_PROVIDER: ${{ secrets.GCP_WIF_PROVIDER }}
+          GCP_DEPLOYER_SA: ${{ secrets.GCP_DEPLOYER_SA }}
+          FIREBASE_API_KEY: ${{ vars.EXPO_PUBLIC_FIREBASE_API_KEY }}
+          FIREBASE_AUTH_DOMAIN: ${{ vars.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+          FIREBASE_PROJECT_ID: ${{ vars.EXPO_PUBLIC_FIREBASE_PROJECT_ID }}
+          FIREBASE_TENANT_ID: ${{ vars.EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL }}
+        run: |
+          missing=()
+          for name in GCP_WIF_PROVIDER GCP_DEPLOYER_SA FIREBASE_API_KEY FIREBASE_AUTH_DOMAIN FIREBASE_PROJECT_ID FIREBASE_TENANT_ID; do
+            [[ -n "${!name}" ]] || missing+=("$name")
+          done
+          if (( ${#missing[@]} )); then
+            echo "::error::Not configured: ${missing[*]}. See docs/infrastructure/DEPLOY.md"
+            exit 1
+          fi
+      - uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOYER_SA }}
+      - uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2
+      - id: live
+        name: Compare with the live commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force || false }}
+        run: |
+          set -euo pipefail
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          live="$(gcloud run services describe "$CLOUD_RUN_SERVICE" --project="$GCP_PROJECT" --region="$GCP_REGION" --format=json |
+            jq -r '[.status.traffic[] | select((.percent // 0) > 0) | .revisionName][0]')"
+          live_sha="$(gcloud run revisions describe "$live" --project="$GCP_PROJECT" --region="$GCP_REGION" \
+            --format='value(metadata.labels.commit-sha)')"
+          release=true
+          [[ "$latest" == "$GITHUB_SHA" ]] || { echo 'A newer commit is on main; its own run releases it.'; release=false; }
+          [[ "$live_sha" != "$GITHUB_SHA" || "$FORCE" == true ]] || { echo 'This commit is already live.'; release=false; }
+          echo "Live revision $live has commit ${live_sha:-none recorded}"
+          echo "release=$release" >>"$GITHUB_OUTPUT"
+
+  verify:
+    needs: preflight
+    if: needs.preflight.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/sportreel_test
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            web-api/package-lock.json
+            mobile/package-lock.json
+      - name: Install dependencies
+        run: |
+          (cd web-api && npm ci --no-audit --no-fund) & web=$!
+          (cd mobile && npm ci --no-audit --no-fund)
+          wait $web
+      - name: Release tooling contracts
+        run: |
+          python3 scripts/sync_legal_text.py --check
+          python3 scripts/test_verify_production_deployment.py
+          python3 scripts/test_cloud_run_release.py
+          python3 scripts/test_setup_cloud_release.py
+      - name: App types and tests
+        working-directory: mobile
+        run: npx tsc --noEmit && npx jest --ci
+      - name: Web API types and tests
+        working-directory: web-api
+        run: |
+          npx tsc --noEmit
+          bash scripts/prepare-test-db.sh sportreel_test
+          NODE_ENV=test npx -y tsx@4.20.6 --test scripts/payments-plugin.test.ts scripts/athletes.test.ts
+          NODE_ENV=test npx -y tsx@4.20.6 --test scripts/entitlement-adversarial.test.ts
+      - name: Operator data needs the operator password
+        run: |
+          (cd web-api && npx next build)
+          python3 scripts/web_api_operator_auth_boundary.py
+
+  build:
+    needs: preflight
+    if: needs.preflight.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      matrix:
+        include:
+          - { name: web, file: web-api/Dockerfile }
+          - { name: pipeline, file: Dockerfile.pipeline }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOYER_SA }}
+      - uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2
+      - run: gcloud auth configure-docker "${REGISTRY%%/*}" --quiet
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          push: true
+          provenance: false
+          tags: ${{ env.REGISTRY }}/sportreel-${{ matrix.name }}:${{ github.sha }}
+          cache-from: type=registry,ref=${{ env.REGISTRY }}/sportreel-${{ matrix.name }}:buildcache
+          cache-to: type=registry,ref=${{ env.REGISTRY }}/sportreel-${{ matrix.name }}:buildcache,mode=max
+          build-args: |
+            EXPO_PUBLIC_FIREBASE_API_KEY=${{ vars.EXPO_PUBLIC_FIREBASE_API_KEY }}
+            EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=${{ vars.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+            EXPO_PUBLIC_FIREBASE_PROJECT_ID=${{ vars.EXPO_PUBLIC_FIREBASE_PROJECT_ID }}
+            EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL=${{ vars.EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL }}
+
+  release:
+    needs: [verify, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: ./.github/actions/gcp-database
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOYER_SA }}
+      - id: images
+        name: Resolve the images built for this commit
+        run: |
+          set -euo pipefail
+          for name in web pipeline; do
+            digest="$(gcloud artifacts docker images describe "$REGISTRY/sportreel-$name:$GITHUB_SHA" --format='value(image_summary.digest)')"
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            echo "$name=$REGISTRY/sportreel-$name@$digest" >>"$GITHUB_OUTPUT"
+          done
+          echo "### Release of \`$GITHUB_SHA\`" >>"$GITHUB_STEP_SUMMARY"
+      # The older schema was imported into Cloud SQL, so only the migrations written since then are pending.
+      - name: Apply database migrations
+        run: python3 scripts/apply_upload_release_migrations.py --since 20261218 --evidence "$RUNNER_TEMP/migrations.json"
+      - name: Release the pipeline job
+        env:
+          IMAGE: ${{ steps.images.outputs.pipeline }}
+          PIPELINE_TIMEOUT: ${{ vars.PIPELINE_TIMEOUT || '6h' }}
+        run: bash scripts/release/cloud_run.sh pipeline
+      - name: Release the web service
+        env:
+          IMAGE: ${{ steps.images.outputs.web }}
+          FIREBASE_PROJECT_ID: ${{ vars.EXPO_PUBLIC_FIREBASE_PROJECT_ID }}
+          FIREBASE_TENANT_ID_SPORTREEL: ${{ vars.EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL }}
+          OPERATOR_SECRET: ${{ secrets.PRODUCTION_OPERATOR_SECRET || secrets.OPERATOR_SECRET }}
+        run: bash scripts/release/cloud_run.sh web
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/migrations.json
+            ${{ runner.temp }}/candidate-check.json
+          if-no-files-found: warn
+
+  live-tests:
+    needs: release
+    uses: ./.github/workflows/live-check.yml
+    with:
+      url: ${{ vars.PUBLIC_URL || 'https://video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app' }}
+      expected_sha: ${{ github.sha }}
+    secrets:
+      OPERATOR_SECRET: ${{ secrets.PRODUCTION_OPERATOR_SECRET || secrets.OPERATOR_SECRET }}

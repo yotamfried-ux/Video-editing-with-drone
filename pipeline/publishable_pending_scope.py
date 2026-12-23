@@ -74,8 +74,8 @@ def bind_invocation_id(token: str, invocation_id: str) -> None:
         _INVOCATION_BY_TOKEN[token] = inv_str
 
 
-def discard_pending_scope(*, invocation_id: str | None = None, token: str | None = None) -> None:
-    """Discard an unconsumed pending scope after a render failure or abort."""
+def discard_pending_scope(*, invocation_id: str | None = None, token: str | None = None) -> str | None:
+    """Discard an unconsumed pending scope after a render failure, an abort or a replaced render; returns its token."""
     with _PENDING_LOCK:
         if invocation_id is not None and token is not None:
             if _SCOPES_BY_INVOCATION_ID.get(str(invocation_id)) != token:
@@ -94,6 +94,7 @@ def discard_pending_scope(*, invocation_id: str | None = None, token: str | None
                     pass
                 if not q:
                     _PENDING_TOKENS.pop(ident, None)
+        return resolved_token
 
 
 def activate_next_scope(sport: str, athlete_label: str, *, invocation_id: str | None = None) -> str:

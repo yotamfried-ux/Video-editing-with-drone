@@ -7,6 +7,7 @@ import { Button } from '@/shared/components/Button';
 import { Card } from '@/shared/components/Card';
 import { ScreenHeader } from '@/shared/components/ScreenHeader';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useReelStream } from '@/features/video/hooks/useReelStream';
 import { useCheckout } from '@/features/payment/hooks/useCheckout';
 import { formatIls } from '@/features/payment/lib/checkout';
 import { Colors, Spacing } from '@/shared/constants/theme';
@@ -24,9 +25,12 @@ export default function CheckoutScreen() {
   const { token } = useLocalSearchParams<{ token: string }>();
   const router = useRouter();
   const { checkout, loading, error, start } = useCheckout(token);
+  const { data: reel } = useReelStream(token);
+  // The amount of the created payment wins; until then, the price the server lists for this clip.
+  const price = checkout?.amount_ils ?? reel?.priceIls;
 
   return (
-    <SafeArea>
+    <SafeArea width="form">
       <ScreenHeader
         backTestID="checkout-back"
         onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/discover'))}
@@ -34,11 +38,11 @@ export default function CheckoutScreen() {
       <View style={styles.container}>
         <Card bordered style={styles.card}>
           <Text variant="display">Buy this clip</Text>
-          {checkout && (
+          {price ? (
             <Text testID="checkout-price" variant="display" color={Colors.accent}>
-              {formatIls(checkout.amount_ils)}
+              {formatIls(price)}
             </Text>
-          )}
+          ) : null}
           <View style={styles.points}>
             <Point icon="movie-open-check-outline" text="The full clip in full quality, without the watermark" />
             <Point icon="download-outline" text="Download it from the clip's page after paying" />
@@ -57,7 +61,7 @@ export default function CheckoutScreen() {
             onPress={start}
           />
           <Text variant="caption" color={Colors.textSecondary}>
-            Payment opens on a secure page in your browser. After paying, come back to SportReel.
+            You continue on the payment provider's secure page and return here after paying.
           </Text>
         </Card>
       </View>

@@ -52,6 +52,18 @@ class ColdInferenceGateTest(unittest.TestCase):
                 p = subprocess.run([sys.executable, script], cwd=root, env=env, capture_output=True, text=True)
                 self.assertNotEqual(p.returncode, 0)
 
+    def test_cloud_run_job_is_prepared_and_a_workstation_is_refused(self):
+        script = str(ROOT / "scripts/assert_cold_inference.py")
+        base = {k: v for k, v in os.environ.items() if k not in ("GITHUB_ACTIONS", "CLOUD_RUN_JOB")}
+        base.update(SPORTREEL_STRICT_COLD_INFERENCE="1", LLM_CACHE="0", SPORTREEL_IDENTITY_REVIEW_DECISIONS="")
+        for extra, allowed in (({"CLOUD_RUN_JOB": "sportreel-pipeline-runner"}, True), ({}, False)):
+            with tempfile.TemporaryDirectory() as d:  # a container image has no .git folder
+                fixtures = Path(d) / "evaluation/ground_truth"
+                fixtures.mkdir(parents=True)
+                p = subprocess.run([sys.executable, script, "--prepare"], cwd=d, env={**base, **extra},
+                                   capture_output=True, text=True)
+                self.assertEqual((p.returncode == 0, fixtures.exists()), (allowed, not allowed), p.stderr)
+
     def test_strict_mode_overrides_accidental_cache_enable(self):
         from unittest import mock
         sys.path.insert(0, str(ROOT))

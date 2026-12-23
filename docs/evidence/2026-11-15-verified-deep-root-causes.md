@@ -53,13 +53,13 @@
 
 - pipeline/edl_export.py::record_clip copies optional event.get('event_id') or event.get('id'), but parser never guarantees either; hence all 25 EDL render shots lack an ID. The diagnostic candidate ledger infers selected lineage, but this is not the same as a canonical immutable event reference.
 - pipeline/bootstrap.py stacks many monkey-patched wrappers whose order determines runtime behavior; validation of any individual helper without actual-bootstrap execution is inadequate.
-- The pipeline does not automatically persist an independent frozen-GT evaluation as part of completed qualification (prior read-only Supabase inspection found zero rows in pipeline_predictions, edl_records, evaluation_runs).
+- The pipeline does not automatically persist an independent frozen-GT evaluation as part of completed qualification (prior read-only database inspection found zero rows in pipeline_predictions, edl_records, evaluation_runs).
 - scripts/record_publishable_business_gate_status.py records partial product outcome and returns 0 while preserving run execution success. This is a valid *execution status* distinction but not a valid proof all customer reels are correct.
 - Required: source-scoped event_uid at event creation, traced stage snapshots, deterministic post-run evaluator with strict role separation, output qualification proof and a distinct business-ready signal.
 
 ### M5: QA lifecycle is not a verified repair loop
 
-- integrations/supabase_uploader.py::upsert_qa_reedit_task creates qa_blocked rows that require operator activation, an intentional manual policy. Prior read-only DB query found 179 historical qa_gate/qa_blocked rows with attempt_count=0. These are **not 179 new defects in one run**.
+- integrations/reel_store.py::upsert_qa_reedit_task creates qa_blocked rows that require operator activation, an intentional manual policy. Prior read-only DB query found 179 historical qa_gate/qa_blocked rows with attempt_count=0. These are **not 179 new defects in one run**.
 - pipeline/orchestrator.py handles pending operator requests, marks them queued, and later calls close_queued_reprocess. The latter updates **every** queued row to done without task-specific successful independent QA evidence. That global completion mechanism is a confirmed lifecycle correctness hazard.
 - The QA task verifier proves task presence, not repaired output equivalence or no regression.
 - Required: per-request idempotent lifecycle, scoped completion by exact repaired output hash, source+athlete identity, independent QA and policy proof; bounded retries, stable defect fingerprints and manual review for ambiguity. Historical tasks remain immutable.

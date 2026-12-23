@@ -1,4 +1,4 @@
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
 import { SourceUploadManifestError } from '@/lib/source-upload-manifest';
 
 export type MultipartPartRecord = {
@@ -56,7 +56,7 @@ export async function attachMultipartSession(input: {
   expectedPartCount: number;
   localCleanupRequired: boolean;
 }): Promise<RpcJson> {
-  const { data, error } = await supabaseAdmin.rpc('attach_source_multipart_session', {
+  const { data, error } = await dbClient.rpc('attach_source_multipart_session', {
     p_upload_id: input.uploadId,
     p_multipart_upload_id: input.multipartUploadId,
     p_part_size_bytes: input.partSizeBytes,
@@ -85,7 +85,7 @@ export async function createMultipartSourceManifest(input: {
   localCleanupRequired: boolean;
 }): Promise<{ uploadId: string; created: boolean }> {
   const now = new Date().toISOString();
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from('source_uploads')
     .insert({
       client_upload_id: input.clientUploadId,
@@ -124,7 +124,7 @@ export async function createMultipartSourceManifest(input: {
 export async function findMultipartSessionByClientUploadId(
   clientUploadId: string,
 ): Promise<MultipartSession | null> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from('source_uploads')
     .select('id')
     .eq('client_upload_id', clientUploadId)
@@ -137,7 +137,7 @@ export async function findMultipartSessionByClientUploadId(
 }
 
 export async function registerMultipartBatchMembership(uploadId: string): Promise<RpcJson> {
-  const { data, error } = await supabaseAdmin.rpc('register_source_upload_batch_membership', {
+  const { data, error } = await dbClient.rpc('register_source_upload_batch_membership', {
     p_upload_id: uploadId,
     p_source_kind: 'android_external',
     p_grouping_kind: 'unassigned',
@@ -152,7 +152,7 @@ export async function registerMultipartBatchMembership(uploadId: string): Promis
 }
 
 export async function getMultipartSession(uploadId: string): Promise<MultipartSession> {
-  const { data: upload, error: uploadError } = await supabaseAdmin
+  const { data: upload, error: uploadError } = await dbClient
     .from('source_uploads')
     .select('id,client_upload_id,batch_id,storage_key,source_filename,mime_type,source_size_bytes,status,upload_protocol,multipart_upload_id,part_size_bytes,expected_part_count,completed_part_count,local_cleanup_required,local_cleanup_status,local_cleanup_confirmed_at,local_cleanup_error,local_cleanup_artifact_count,local_cleanup_reclaimed_bytes,local_cleanup_source_preserved,local_cleanup_checked_at,last_error')
     .eq('id', uploadId)
@@ -172,7 +172,7 @@ export async function getMultipartSession(uploadId: string): Promise<MultipartSe
     throw new SourceUploadManifestError(`Source upload ${uploadId} has no complete multipart session`, 409);
   }
 
-  const { data: parts, error: partsError } = await supabaseAdmin
+  const { data: parts, error: partsError } = await dbClient
     .from('source_upload_parts')
     .select('part_number,etag,size_bytes')
     .eq('source_upload_id', uploadId)
@@ -218,7 +218,7 @@ export async function recordMultipartPart(input: {
   etag: string;
   sizeBytes: number;
 }): Promise<RpcJson> {
-  const { data, error } = await supabaseAdmin.rpc('record_source_upload_part', {
+  const { data, error } = await dbClient.rpc('record_source_upload_part', {
     p_upload_id: input.uploadId,
     p_part_number: input.partNumber,
     p_etag: input.etag,
@@ -242,7 +242,7 @@ export async function beginMultipartCompletion(uploadId: string): Promise<{
   local_cleanup_status: string;
   parts: MultipartPartRecord[];
 }> {
-  const { data, error } = await supabaseAdmin.rpc('begin_source_upload_completion', {
+  const { data, error } = await dbClient.rpc('begin_source_upload_completion', {
     p_upload_id: uploadId,
   });
   if (error) {
@@ -277,7 +277,7 @@ export async function beginMultipartCompletion(uploadId: string): Promise<{
 }
 
 export async function setMultipartRecoverableError(uploadId: string, message: string): Promise<void> {
-  const { error } = await supabaseAdmin.rpc('set_source_upload_recoverable_error', {
+  const { error } = await dbClient.rpc('set_source_upload_recoverable_error', {
     p_upload_id: uploadId,
     p_error: message,
   });
@@ -287,7 +287,7 @@ export async function setMultipartRecoverableError(uploadId: string, message: st
 }
 
 export async function markMultipartAborted(uploadId: string, message?: string | null): Promise<void> {
-  const { error } = await supabaseAdmin.rpc('mark_source_upload_aborted', {
+  const { error } = await dbClient.rpc('mark_source_upload_aborted', {
     p_upload_id: uploadId,
     p_error: message ?? null,
   });
@@ -304,7 +304,7 @@ export async function recordLocalCleanup(input: {
   sourcePreserved: boolean;
   error?: string | null;
 }): Promise<RpcJson> {
-  const { data, error } = await supabaseAdmin.rpc('record_source_upload_local_cleanup_evidence', {
+  const { data, error } = await dbClient.rpc('record_source_upload_local_cleanup_evidence', {
     p_upload_id: input.uploadId,
     p_status: input.status,
     p_artifact_count: input.artifactCount,

@@ -34,7 +34,7 @@ The system is not:
 5. **Mobile-first, one-pass operation.** The primary workflow is watch once → annotate with large controls → auto-advance. The default queue shows only unfinished work.
 6. **Append-only history.** Autosave and undo never erase history. Corrections create a new revision or compensating action. Frozen dataset versions are immutable.
 7. **Human labels are not automatically promoted to production behavior.** A separate, reviewed future decision may convert an observed failure into a replay case, policy change, or training set. The evaluation dataset itself remains isolated.
-8. **No vendor runtime dependency.** Google, AWS, and Azure documentation supplies patterns and constraints. SportReel owns the implementation because the product requires a narrow workflow, the current stack is Supabase/R2/Vercel/Expo, Google Document AI HITL is retired, and AWS Ground Truth/A2I closes new-customer access on 2026-07-30.
+8. **No vendor runtime dependency.** Google, AWS, and Azure documentation supplies patterns and constraints. SportReel owns the implementation because the product requires a narrow workflow, the current stack is the database/R2/the web host/Expo, Google Document AI HITL is retired, and AWS Ground Truth/A2I closes new-customer access on 2026-07-30.
 
 ## 3. Repository fit and existing boundaries
 
@@ -45,7 +45,7 @@ Operator mobile app
   -> Next.js web-api
   -> GitHub Actions
   -> Python pipeline
-  -> R2 + Supabase
+  -> R2 + the database
 ```
 
 The existing repository already establishes:
@@ -205,9 +205,9 @@ Android guidance recommends touch targets of at least `48dp × 48dp`.
 - no icon-only destructive or ambiguous action;
 - event controls remain reachable without precision tapping.
 
-### 4.8 Supabase and R2 security
+### 4.8 database and R2 security
 
-Supabase documentation requires RLS on exposed data and warns that service-role/secret keys bypass RLS and must never be exposed to clients. R2 presigned URLs authorize one operation on one object until expiry and must be treated as bearer tokens.
+Database documentation requires RLS on exposed data and warns that service-role/secret keys bypass RLS and must never be exposed to clients. R2 presigned URLs authorize one operation on one object until expiry and must be treated as bearer tokens.
 
 **Adopted for SportReel**
 
@@ -221,7 +221,7 @@ Supabase documentation requires RLS on exposed data and warns that service-role/
 
 ```mermaid
 flowchart LR
-    M[Operator mobile app\nGround Truth feature] -->|operator auth + dedicated contract| A[Ground Truth API boundary\nNext.js / Vercel]
+    M[Operator mobile app\nGround Truth feature] -->|operator auth + dedicated contract| A[Ground Truth API boundary\nNext.js / the web host]
     A -->|short-lived GET for one exact key| R[(R2 raw/<batch_id>/...)]
     A --> G[(ground_truth schema\nnot exposed to pipeline)]
     G --> F[Immutable dataset version\nmanifest + accepted revisions]
@@ -786,7 +786,7 @@ Forbidden transport surfaces include:
 - raw object metadata;
 - filenames or folder names;
 - upload/source manifest fields;
-- Supabase queries;
+- database queries;
 - generated sidecars;
 - caches or artifacts downloaded before completion.
 
@@ -1056,7 +1056,7 @@ Freeze captures:
 ### Phase 0 — Design registration (this change)
 
 - [x] Read current repository architecture and audit.
-- [x] Research required official Google, AWS, Azure, Android, Supabase, and R2 sources.
+- [x] Research required official Google, AWS, Azure, Android, the database, and R2 sources.
 - [x] Define architecture, logical model, UX, blind contract, security, metrics, phases, and migration.
 - [x] Register `GAP-027` as open.
 - [ ] No feature implementation begins.
@@ -1254,9 +1254,9 @@ GAP-027 remains open until all are evidenced:
 
 - Android Developers — Accessibility for mobile: https://developer.android.com/design/ui/mobile/guides/foundations/accessibility
 - Android Developers — Make apps more accessible: https://developer.android.com/guide/topics/ui/accessibility/apps
-- Supabase — Row Level Security: https://supabase.com/docs/guides/database/postgres/row-level-security
-- Supabase — Securing your data: https://supabase.com/docs/guides/database/secure-data
-- Supabase — Securing the Data API: https://supabase.com/docs/guides/api/securing-your-api
+- Database — Row Level Security: https://www.postgresql.org/docs/current/ddl-rowsecurity.html
+- Database — Securing your data: (link removed: the provider is no longer used)
+- Database — Securing the Data API: (link removed: the provider is no longer used)
 - Cloudflare R2 — Presigned URLs: https://developers.cloudflare.com/r2/api/s3/presigned-urls/
 - Cloudflare R2 — Protect a bucket with Access: https://developers.cloudflare.com/r2/tutorials/cloudflare-access/
 

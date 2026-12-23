@@ -1,8 +1,8 @@
-> **[INFRASTRUCTURE.md](INFRASTRUCTURE.md) (2026-12-11):** Migrated from Render/Supabase/Vercel/Upstash to **Google Cloud** (`sportreel-test-lab`: Cloud Run + cross-project Cloud SQL `sportreel_db`) with **Cloudflare R2** video storage, **Stripe**, **Resend**, and **Gemini API**.
+> Runs on **Google Cloud** (`sportreel-test-lab`: Cloud Run and Cloud SQL `sportreel_db`) with **Cloudflare R2** video storage, **Firebase Identity Platform**, **Stripe**, **Resend** and the **Gemini API**. See [INFRASTRUCTURE.md](INFRASTRUCTURE.md) and [docs/infrastructure/DEPLOY.md](docs/infrastructure/DEPLOY.md).
 
 # SportReel — personal sports reels from shared footage
 
-SportReel turns raw or edited sports footage into a personal, publishable social-media video for every athlete who performs at least one usable action in the footage. The system is an app-controlled production platform with a mobile operator surface, a Next.js API boundary, GitHub Actions orchestration, Python video processing, storage, Supabase tracking, delivery approval, payments, and Discover.
+SportReel turns raw or edited sports footage into a personal, publishable social-media video for every athlete who performs at least one usable action in the footage. The system is an app-controlled web platform (no Android or iOS app) with an operator console, a Next.js API boundary, Cloud Run jobs, Python video processing, storage, database tracking, delivery approval, payments, and Discover.
 
 ## Product vision — source of truth
 
@@ -47,7 +47,7 @@ Operator mobile app
   -> Next.js web-api operator routes
   -> GitHub Actions workflows
   -> Python pipeline / delivery scripts
-  -> storage + Supabase tracking tables
+  -> storage + database tracking tables
   -> mobile status screens, Review, Delivery, and Discover
 ```
 
@@ -59,10 +59,10 @@ Public athlete/viewer flows use the mobile app and web-api for Discover, reel ch
 |---|---|---|
 | Operator / public mobile app | `mobile/` | Expo app for operator controls, Review, Pipeline status, support, analytics, Discover, checkout, and reel viewing. No face enrollment or biometric reel matching. |
 | API layer | `web-api/` | Next.js API routes for operator actions, checkout, webhooks, analytics, Discover sessions, signed URLs, and service-role operations. |
-| Pipeline | `pipeline/`, `scripts/run_tracked.py`, `run.py` | Python, Gemini, mandatory Ultralytics/BoT-SORT perception, FFmpeg, storage, Supabase, QA, identity-continuity, and editing logic. Runs in GitHub Actions or locally for development. |
+| Pipeline | `pipeline/`, `scripts/run_tracked.py`, `run.py` | Python, Gemini, mandatory Ultralytics/BoT-SORT perception, FFmpeg, storage, the database, QA, identity-continuity, and editing logic. Runs in GitHub Actions or locally for development. |
 | Delivery | `deliver.py`, `services/delivery.py`, `.github/workflows/deliver.yml` | Moves approved reels through explicit Discover/delivery/payment handoff and records durable delivery runs. |
 | Storage automation | `apps_script/`, `.github/workflows/pipeline-run.yml` | Watches incoming uploads and dispatches pipeline runs once uploads settle. |
-| Database and diagnostics | `supabase/`, `scripts/run_pipeline_with_diagnostics.sh` | Migrations, tracking tables, run evidence, coverage reports, framing decisions, Discover smoke SQL, and payment/pipeline state. |
+| Database and diagnostics | `database/`, `scripts/run_pipeline_with_diagnostics.sh` | Migrations, tracking tables, run evidence, coverage reports, framing decisions, Discover smoke SQL, and payment/pipeline state. |
 | Contracts and audits | `docs/` | Product contracts, official-source research, smoke loops, audit state, and focused repair notes. |
 
 ## Supported operator actions
@@ -107,9 +107,9 @@ npm install
 npm run build
 ```
 
-Configure `web-api/.env.example` values in Vercel or a local `.env.local` equivalent. Operator routes require `OPERATOR_SECRET`; GitHub dispatch requires `GITHUB_DISPATCH_TOKEN` and `GITHUB_REPO`.
+Configure `web-api/.env.example` values on the Cloud Run service or in a local `.env.local`. Operator routes require `OPERATOR_SECRET`; GitHub dispatch requires `GITHUB_DISPATCH_TOKEN` and `GITHUB_REPO`.
 
-### Mobile
+### Web app (`mobile/`)
 
 ```bash
 cd mobile
@@ -118,7 +118,7 @@ npm run type-check
 npm test
 ```
 
-Mobile PRs are guarded by `.github/workflows/mobile-check.yml`. The mobile app may read end-user auth/profile/RLS data directly through Supabase, but privileged operator data must go through the API boundary.
+The web app is checked by `.github/workflows/mobile-check.yml` and `web-app-e2e.yml`. It signs in with Firebase and reaches all data through the API.
 
 ### Pipeline
 
@@ -131,7 +131,7 @@ Local pipeline runs are for development and diagnostics. Production-style operat
 
 ## Deployment and operations
 
-Use `DEPLOYMENT.md` for environment setup, Vercel, EAS, GitHub Actions, Supabase migrations, storage automation, webhooks, and verification checklists.
+Use `DEPLOYMENT.md` for environment setup, Cloud Run, GitHub Actions, database migrations, storage automation, webhooks, and verification checklists.
 
 Important focused docs:
 

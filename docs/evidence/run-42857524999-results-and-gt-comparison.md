@@ -41,7 +41,7 @@ Stage totals: `render_reels` 1634 s for 13 reels, `qa_gate` 1184 s (overlapping 
    40 GB is free, which skips it on today's image. That saves ~4-6 min against this run and ~2 min against run
    42814819534.
 
-## 3. Comparison with the manual catalog (Supabase `ground_truth`)
+## 3. Comparison with the manual catalog (database `ground_truth`)
 
 Catalog: 24 sources, 45 segments, 14 athletes, all approved, split train 15 / validation 5 / test 4. Pipeline:
 final draft window per source and the final athlete clusters from the run's identity trace.

@@ -41,22 +41,26 @@ class _Model:
       media_resolution: "LOW" | "MEDIUM" | "HIGH" — tokens per video frame.
       video_metadata:   {"fps": float, "start_offset": "12s", "end_offset": "90s"} applied to
                         every uploaded video part.
+      thinking_level:   "LOW" | "MEDIUM" | "HIGH" — how long the model thinks before it answers.
     """
 
     def __init__(self, model_name: str, media_resolution: str | None = None,
-                 video_metadata: dict | None = None):
+                 video_metadata: dict | None = None, thinking_level: str | None = None):
         self._model = model_name
+        self._thinking_level = thinking_level
         self._media_resolution = (media_resolution or "").strip().upper() or None
         self._video_metadata = {k: v for k, v in (video_metadata or {}).items() if v not in (None, "")}
 
     def _config(self):
+        thinking = {"thinking_config": _types.ThinkingConfig(thinking_level=self._thinking_level)} \
+            if self._thinking_level else {}
         if not self._media_resolution:
-            return None
+            return _types.GenerateContentConfig(**thinking) if thinking else None
         level = getattr(_types.MediaResolution, f"MEDIA_RESOLUTION_{self._media_resolution}", None)
         if level is None:
             logger.warning("Unknown media_resolution %r ignored", self._media_resolution)
             return None
-        return _types.GenerateContentConfig(media_resolution=level)
+        return _types.GenerateContentConfig(media_resolution=level, **thinking)
 
     def _video_part(self, file_obj):
         return _types.Part(
@@ -148,8 +152,9 @@ class _GenaiCompat:
             logger.debug("delete_file(%s) failed: %s", name, exc)
 
     def GenerativeModel(self, model_name: str = None, media_resolution: str | None = None,  # noqa: N802
-                        video_metadata: dict | None = None, **_kwargs) -> _Model:
-        return _Model(model_name, media_resolution=media_resolution, video_metadata=video_metadata)
+                        video_metadata: dict | None = None, thinking_level: str | None = None, **_kwargs) -> _Model:
+        return _Model(model_name, media_resolution=media_resolution, video_metadata=video_metadata,
+                      thinking_level=thinking_level)
 
 
 # Public export — import `genai` from here instead of google.generativeai

@@ -49,7 +49,7 @@ export type PipelineDispatchResponse = {
   ok: true;
   pipeline_run_id: string;
   batch_id?: string | null;
-  github_actions_url?: string;
+  github_actions_url?: string | null;
 };
 
 export type PipelineResetResponse = PipelineDispatchResponse & {
@@ -97,7 +97,7 @@ export type ReprocessSubmitResponse = {
   ok: true;
   request_id: string;
   pipeline_run_id: string;
-  github_actions_url?: string;
+  github_actions_url?: string | null;
 };
 
 export type DraftPublishabilityAuthority = {
@@ -127,6 +127,7 @@ export type DraftRow = {
   approval_blocked?: boolean;
   approval_blocked_reasons?: string[];
   approval_policy_version?: string;
+  operator_questions?: ('same_athlete' | 'footage')[];
   authoritative_publishability?: DraftPublishabilityAuthority | null;
   reedit_task?: ReprocessRow | null;
 };
@@ -141,7 +142,7 @@ export type ApproveDraftResponse = {
   storage_move_completed?: boolean;
   delivery_started: boolean;
   delivery_run_id: string;
-  github_actions_url?: string;
+  github_actions_url?: string | null;
 };
 
 export type DeliveryRunStatus = 'queued' | 'running' | 'discover_published' | 'succeeded' | 'failed' | 'dispatch_failed' | string;
@@ -294,8 +295,9 @@ export type StorageCleanInventory = {
   r2_non_video_objects: number;
   r2_unscoped_video_objects: number;
   r2_incomplete_multipart: number;
-  supabase_reels_videos: number;
-  supabase_reels_non_video: number;
+  stored_reels_videos: number;
+  paid_videos_kept: number;
+  stored_reels_non_video: number;
   protected_bucket_counts: Record<string, number>;
   total_removable: number;
 };

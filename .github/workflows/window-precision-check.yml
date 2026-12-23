@@ -9,6 +9,16 @@ on:
       - 'pipeline/window_refinement.py'
       - 'pipeline/window_policy.py'
       - 'pipeline/perception/runtime.py'
+      - 'pipeline/chunk_timeline_runtime.py'
+      - 'pipeline/event_length.py'
+      - 'pipeline/context_qa_gate.py'
+      - 'integrations/event_funnel.py'
+      - 'pipeline/required_perception_policy.py'
+      - 'pipeline/output_qualification.py'
+      - 'pipeline/quality_preserving_framing.py'
+      - 'scripts/build_selection_decision_audit.py'
+      - 'scripts/build_athlete_coverage_report.py'
+      - 'scripts/test_fast_camera_boundaries_contract.py'
       - 'scripts/test_window_precision_contract.py'
 
 concurrency:
@@ -27,6 +37,7 @@ jobs:
         run: python scripts/test_window_precision_contract.py
       - name: Existing window and analyzer contracts still hold
         run: |
+          python scripts/test_fast_camera_boundaries_contract.py
           python scripts/test_cut_window_guard_contract.py
           python scripts/test_event_window_contract.py
           python scripts/test_analyzer_phase_time_contract.py

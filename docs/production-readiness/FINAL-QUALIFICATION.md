@@ -1,7 +1,7 @@
 # SportReel — final production qualification
 
 Date: 2026-11-14. Assessed code: branch `ccr-3f12fc2f-pdvirt` (PR #382) on top of `main` = `7d6b544`.
-Production today: Vercel web-api = `7d6b544`; Supabase project `bcndgmymnismbxvdeetc`, last applied migration
+Production today: web host web-api = `7d6b544`; the database, last applied migration
 `20261006190446`; no mobile build has been submitted to a store.
 
 Statuses are only PASS, FAIL, UNKNOWN or BLOCKED. UNKNOWN is not PASS. Gate ids follow the specification in
@@ -39,9 +39,9 @@ Nothing in PR #382 is live.
 | P0-01e | A draft its QA gate blocks is not publishable | Run 43583126199, diagnostics: two drafts with `qa_gate.decision = blocked_review_required` (primary actor unclear on 0115; always-blocking premature cut on the tandem ride) are `publishable = true` in the manifest and in production `draft_publishability`. Only the final-QA verdict reached the manifest. Fixed: the gate's block is recorded before upload | FAIL in production today; PASS in isolation | P0 | done in PR #382; the two rows of that run stay as they are until the owner re-runs or blocks them in Review | `scripts/test_qa_gate_block_not_publishable_contract.py` |
 | P0-01f | A final-QA FAIL verdict never becomes publishable | `draft_publishability`, run of 2026-11-14: the one FAIL row is `publishable=false` (gate blocks: see P0-01e) | PASS | P0 | — | SQL on production, `scripts/test_real_qa_fail_closed.py` |
 | P0-02a | Discover shows a short watermarked preview, never the full reel | Code in PR #382: 40 % of the reel, at most 12 s, 720 px, tiled watermark; contract test | PASS in isolation, not deployed | P0 | deploy (blocked, section D) | `scripts/test_discover_preview_contract.py` |
-| P0-02b | Full file only after a server-verified payment; refund revokes; replay and concurrency idempotent; signed URL expires | 11 adversarial tests run the real route handlers against a fake Supabase and a fake Stripe with real signatures | PASS in isolation, not deployed | P0 | deploy (blocked) | `web-api/scripts/entitlement-adversarial.test.ts` |
+| P0-02b | Full file only after a server-verified payment; refund revokes; replay and concurrency idempotent; signed URL expires | 11 adversarial tests run the real route handlers against a fake database and a fake Stripe with real signatures | PASS in isolation, not deployed | P0 | deploy (blocked) | `web-api/scripts/entitlement-adversarial.test.ts` |
 | P0-02c | No direct object URL to the paid file | Production `storage.objects` policy on bucket `reels`: service role only; bucket private | PASS | P0 | — | SQL on `pg_policies` |
-| P0-02d | Reel rows are not listable with the public key | Production policy `token_access` lets anon read every `reels` row | FAIL | P1 | `supabase/migrations/20261114_security_hardening.sql` written, not applied | apply (blocked), then anon `select` returns nothing |
+| P0-02d | Reel rows are not listable with the public key | Production policy `token_access` lets anon read every `reels` row | FAIL | P1 | `database/migrations/20261114_security_hardening.sql` written, not applied | apply (blocked), then anon `select` returns nothing |
 | P0-02e | Production payment smoke with a controlled refund | 0 purchases in production; no live keys | BLOCKED | P0 | owner supplies provider credentials and approves a live test | one real purchase and refund |
 | P0-03a | No test key or secret in the production mobile profile | Stripe test key and SDK removed in PR #382; `Secrets, dependencies and configuration` check green | PASS | P0 | — | CI |
 | P0-03b | Signed AAB/IPA, store metadata, submit config | `eas.json` submit: `appleId`/`ascAppId` = `FILL_IN`; no Play service-account key; no build made | BLOCKED | P0 | owner's Apple and Google accounts | `eas build` + `eas submit` |
@@ -57,7 +57,7 @@ Nothing in PR #382 is live.
 | P1-01 | Correlation id from upload to delivery, alerts, budget caps | `pipeline_runs` links a run to GitHub; no id crosses purchase and delivery; no alerting found | FAIL | P1 | not implemented | — |
 | P1-02 | Real-device matrix (large upload, network loss, process death, checkout, RTL) | Emulator suites only; four UPL-01 Maestro jobs fail with `device offline` on `main` as well | UNKNOWN | P1 | device lab or owner's phone | manual |
 | P1-03 | Supply chain | CodeQL, MobSF, OSV, secret scan and security contracts green on PR #382 | PASS | P1 | — | CI |
-| P1-04a | Trigger function not callable by anon; pinned `search_path`; leaked-password protection | Supabase advisors on production report all three | FAIL | P1 | first two in `20261114_security_hardening.sql`; the third is a dashboard switch | advisors after apply |
+| P1-04a | Trigger function not callable by anon; pinned `search_path`; leaked-password protection | database advisors on production report all three | FAIL | P1 | first two in `20261114_security_hardening.sql`; the third is a dashboard switch | advisors after apply |
 | P1-04b | Account deletion propagates | Route and test in PR #382 | PASS in isolation | P1 | deploy | adversarial test |
 | P2-01 | Funnel analytics | `analytics_events` records views only | FAIL | P2 | not implemented | — |
 
@@ -88,11 +88,11 @@ No dependency, paid service or infrastructure was added. `expo-build-properties`
 | P0-02b | PR #382 head | local, in-process fakes | `NODE_ENV=test npx tsx --test scripts/entitlement-adversarial.test.ts` | — | 11 of 11 pass | PASS (isolated) | 2026-11-14 | not deployed | #382 |
 | P0-02c | — | production DB | `pg_policies` on `storage.objects` | — | bucket `reels`: service role only | PASS | 2026-11-14 | — | — |
 | P0-02d | — | production DB | `pg_policy` on `public.reels` | — | `token_access`: `token is not null`, all roles | FAIL | 2026-11-14 | migration not applied | #382 |
-| P0-04 | — | production DB | `supabase_migrations.schema_migrations` | — | latest `20261006190446` | BLOCKED | 2026-11-14 | owner approval | #382 |
+| P0-04 | — | production DB | `database_migrations.schema_migrations` | — | latest `20261006190446` | BLOCKED | 2026-11-14 | owner approval | #382 |
 | P0-05a | `7d6b544` | production pipeline | `publishable_reel_manifest.json` in artifact 14110304094 | — | 13 of 13 reels 2160x3840, `has_audio=false`, max 76.3 s | PASS | 2026-11-14 | — | #382 adds fps to the manifest |
 | P0-06 | — | production DB | `select count(*)` on `ground_truth.*` | — | 0 evaluation runs, 0 predictions | FAIL | 2026-11-14 | — | — |
 | P0-07a | PR #382 head | CI | `Prepare Android qualification APK` on PR #382 | — | recorded in the PR checks | see PR | 2026-11-14 | — | #382 |
-| P1-04a | — | production | Supabase security advisors | — | definer function executable by anon; 3 mutable `search_path`; leaked-password protection off | FAIL | 2026-11-14 | migration not applied | #382 |
+| P1-04a | — | production | database security advisors | — | definer function executable by anon; 3 mutable `search_path`; leaked-password protection off | FAIL | 2026-11-14 | migration not applied | #382 |
 
 Observed processing cost and time: run 43583126199, about 43 minutes, model cost about $0.23 with the analysis
 cache warm, 12 of 13 reels published; run 43303438106, 82 minutes, about $1.65 cold.
@@ -103,7 +103,7 @@ cache warm, 12 of 13 reels published; run 43303438106, 82 minutes, about $1.65 c
    `purchases.user_id` and reads `reels.full_storage_path`. Both files are additive and idempotent; production has
    0 reels and 0 purchases, so no row changes. Rollback for the hardening file is written at its bottom; the
    feature file is rolled back by dropping the three new tables and the added columns. Merging deploys the web-api
-   to production through Vercel; the previous deployment `7d6b544` remains the rollback target.
+   to production through the web host; the previous deployment `7d6b544` remains the rollback target.
 2. **Two rows in production `draft_publishability`** (run `3eb136fd`: the silhouette reel and the tandem reel)
    say publishable although their QA gate blocked them. They are not changed here (production data). Either
    re-run the pipeline after this PR merges, or reject the two drafts in Review.
@@ -112,7 +112,7 @@ cache warm, 12 of 13 reels published; run 43303438106, 82 minutes, about $1.65 c
    accounts and is a public release.
 4. **Live payments**: provider credentials (Stripe live keys, or the Grow API documentation and keys for the
    placeholder provider) and a decision on in-app purchase for the stores.
-5. **Supabase dashboard**: turn on leaked-password protection.
+5. **database dashboard**: turn on leaked-password protection.
 
 ## E. Residual risk if released as is
 

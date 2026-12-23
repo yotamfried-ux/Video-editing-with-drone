@@ -17,7 +17,7 @@ export async function generateMetadata({ params }: { params: Promise<{ doc: stri
   return { title: `SportReel — ${DOCS[doc]?.title ?? 'Legal'}` };
 }
 
-// Public URLs the App Store and Google Play listings link to. Same text as the in-app screens.
+// Public addresses of the policies. Same text as the in-app screens.
 export default async function LegalPage({ params }: { params: Promise<{ doc: string }> }) {
   const { doc } = await params;
   const entry = DOCS[doc];

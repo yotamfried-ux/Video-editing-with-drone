@@ -9,6 +9,16 @@ import { OperatorNav } from '@/features/operator/components/OperatorNav';
 import { usePricing } from '@/features/operator/hooks/usePricing';
 import { Colors, Spacing } from '@/shared/constants/theme';
 
+/** Lowest amount the payment page accepts, in agorot. */
+const MIN_AGOROT = 200;
+
+function toAgorot(shekels: string): number | null {
+  const clean = shekels.trim().replace(',', '.');
+  if (!/^\d{1,5}(\.\d{1,2})?$/.test(clean)) return null;
+  const agorot = Math.round(Number(clean) * 100);
+  return agorot >= MIN_AGOROT ? agorot : null;
+}
+
 function PriceRow({
   sport,
   priceIls,
@@ -20,8 +30,9 @@ function PriceRow({
   saving: boolean;
   onSave: (shekels: number) => void;
 }) {
-  // store as shekels (display), persist as agorot
-  const [value, setValue] = useState(String(Math.round(priceIls / 100)));
+  // Shown in shekels, stored in agorot.
+  const [value, setValue] = useState(String(priceIls / 100));
+  const agorot = toAgorot(value);
 
   return (
     <Card bordered style={styles.row}>
@@ -38,20 +49,21 @@ function PriceRow({
         <TextInput
           value={value}
           onChangeText={setValue}
-          keyboardType="number-pad"
-          style={styles.priceInput}
+          keyboardType="decimal-pad"
+          testID={`pricing-input-${sport}`}
+          accessibilityLabel={`Price for ${sport} in shekels`}
+          style={[styles.priceInput, agorot === null && styles.invalid]}
           placeholderTextColor={Colors.textSecondary}
         />
       </View>
       <Button
-        label={saving ? '…' : 'Save'}
-        onPress={() => {
-          const n = parseInt(value, 10);
-          if (!Number.isNaN(n)) onSave(n * 100);
-        }}
+        label="Save"
+        testID={`pricing-save-${sport}`}
+        disabled={agorot === null || agorot === priceIls}
+        onPress={() => { if (agorot !== null) onSave(agorot); }}
         loading={saving}
         variant="secondary"
-        style={{ height: 44, paddingHorizontal: Spacing.md }}
+        style={{ minHeight: 44, paddingHorizontal: Spacing.md }}
       />
     </Card>
   );
@@ -62,13 +74,13 @@ export default function PricingScreen() {
   const [newSport, setNewSport] = useState('');
   const [newPrice, setNewPrice] = useState('');
   return (
-    <SafeArea>
+    <SafeArea width="operator">
       <View style={styles.container}>
         <OperatorNav />
         <ScrollView contentContainerStyle={{ gap: Spacing.md, paddingBottom: Spacing.xl }}>
           <Text variant="display">Pricing</Text>
           <Text variant="caption" color={Colors.textSecondary}>
-            Set a one-time price per sport. Prices are in shekels (₪).
+            One-time price per sport, in shekels (₪). The lowest price is ₪2.
           </Text>
 
           {error && (
@@ -104,15 +116,18 @@ export default function PricingScreen() {
               onChangeText={setNewPrice}
               placeholder="Price in ₪"
               placeholderTextColor={Colors.textSecondary}
-              keyboardType="number-pad"
+              keyboardType="decimal-pad"
+              accessibilityLabel="Price in shekels"
               style={styles.addInput}
             />
             <Button
               label="Add Sport"
+              testID="pricing-add"
+              disabled={!newSport.trim() || toAgorot(newPrice) === null}
               onPress={() => {
-                const n = parseInt(newPrice, 10);
-                if (newSport.trim() && !Number.isNaN(n)) {
-                  addSport(newSport.trim().toLowerCase(), n * 100);
+                const agorot = toAgorot(newPrice);
+                if (newSport.trim() && agorot !== null) {
+                  addSport(newSport.trim().toLowerCase(), agorot);
                   setNewSport('');
                   setNewPrice('');
                 }
@@ -128,15 +143,20 @@ export default function PricingScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, padding: Spacing.lg },
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
-  priceInputWrap: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  priceInputWrap: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
   priceInput: {
     color: Colors.textPrimary,
     fontSize: 18,
     fontWeight: '700',
-    minWidth: 56,
+    width: 88,
     textAlign: 'right',
-    paddingVertical: Spacing.xs,
+    padding: Spacing.sm,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    borderRadius: 8,
+    backgroundColor: Colors.background,
   },
+  invalid: { borderColor: Colors.danger },
   addInput: {
     backgroundColor: Colors.background,
     color: Colors.textPrimary,

@@ -71,7 +71,7 @@ TRACK_AT_START_SEC = 0.5
 
 
 def extend_to_recording_start(event: dict[str, Any]) -> dict[str, Any]:
-    if event.get("_teaser") or event.get("start_snapped_to_recording_start") is not None:
+    if event.get("_teaser") or event.get("start_snapped_to_recording_start") is not None or _seen_waiting_before(event):
         return event                                   # applied once; teasers are not complete actions
     refinement = event.get("window_refinement")
     if not isinstance(refinement, dict) or "athlete_not_in_frame_at_start" in (refinement.get("reasons") or []):
@@ -103,7 +103,8 @@ def ends_with_recording(event: dict[str, Any], video_path: str | None = None) ->
     duration = _recording_duration(_source_path(event, video_path))
     if duration is None:
         return None
-    cut = extend_to_recording_end(extend_through_fall(extend_to_outcome(event, duration), duration), duration)
+    cut = extend_to_recording_end(extend_through_fall(
+        extend_to_outcome(extend_to_observed_end(event, duration), duration), duration), duration)
     try:
         return float(cut.get("end")) >= duration - 0.15
     except (TypeError, ValueError):
@@ -181,7 +182,7 @@ def extend_to_setup(event: dict[str, Any]) -> dict[str, Any]:
     outside the catalogued ride. The cut never opens before the athlete's track is seen (window refinement
     measures it), and without that evidence it does not move.
     """
-    if event.get("_teaser") or event.get("start_before_setup_lead_in") is not None:
+    if event.get("_teaser") or event.get("start_before_setup_lead_in") is not None or _seen_waiting_before(event):
         return event  # normalization runs before the cut and again for the timeline: apply the lead-in once
     try:
         start = float(event.get("start"))
@@ -210,6 +211,41 @@ def extend_to_setup(event: dict[str, Any]) -> dict[str, Any]:
     return {**event, "start": round(new_start, 3), "start_before_setup_lead_in": round(start, 3)}
 
 
+def extend_to_observed_start(event: dict[str, Any]) -> dict[str, Any]:
+    """Open the cut where the athlete was SEEN to be already in the action (pipeline.observed_onset)."""
+    refinement = event.get("window_refinement")
+    if event.get("_teaser") or not isinstance(refinement, dict) or event.get("start_before_observed") is not None:
+        return event
+    try:
+        start, seen = float(event.get("start")), float(refinement.get("observed_running_from_sec"))
+    except (TypeError, ValueError):
+        return event
+    if not seen < start - 0.05:
+        return event
+    return {**event, "start": round(max(0.0, seen), 3), "start_before_observed": round(start, 3)}
+
+
+def extend_to_observed_end(event: dict[str, Any], duration: float | None) -> dict[str, Any]:
+    """Keep the action that was SEEN to go on after the tracker lost the athlete (pipeline.observed_onset)."""
+    refinement = event.get("window_refinement")
+    if event.get("_teaser") or not isinstance(refinement, dict):
+        return event
+    try:
+        end, seen = float(event.get("end")), float(refinement.get("observed_running_until_sec"))
+    except (TypeError, ValueError):
+        return event
+    seen = min(seen, duration) if duration is not None else seen
+    if not seen > end + 0.05:
+        return event
+    return {**event, "end": round(seen, 3), "end_before_observed": round(end, 3)}
+
+
+def _seen_waiting_before(event: dict[str, Any]) -> bool:
+    """The athlete was seen waiting right before the observed start: no measured or reported lead-in goes there."""
+    refinement = event.get("window_refinement")
+    return isinstance(refinement, dict) and refinement.get("observed_before") == "waiting"
+
+
 def normalize_complete_action_event(event: dict[str, Any], video_path: str | None = None) -> dict[str, Any]:
     """Persist the exact full action window used by the renderer and final QA.
 
@@ -223,8 +259,10 @@ def normalize_complete_action_event(event: dict[str, Any], video_path: str | Non
     # Every sport, not only the surf contract below: the outcome is the analyzer's own claim, and the tail bound
     # comes from QA's generic DEAD_TIME rule.
     duration = _recording_duration(_source_path(effective, video_path))
+    effective = extend_to_observed_start(effective)
     effective = extend_to_setup(effective)
     effective = extend_to_recording_start(effective)
+    effective = extend_to_observed_end(effective, duration)
     effective = extend_to_outcome(effective, duration)
     effective = extend_through_fall(effective, duration)
     effective = extend_to_recording_end(effective, duration)

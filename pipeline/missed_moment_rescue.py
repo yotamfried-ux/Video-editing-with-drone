@@ -341,7 +341,9 @@ def _ask_model(clip: str, prompt: str) -> str:
     vf = upload_video(clip)
     try:
         model = genai.GenerativeModel(model_name=model_name)
-        return model.generate_content([vf, prompt], request_options={"timeout": 120}).text.strip()
+        from pipeline.stages.analyzer import ask_for_json
+        return ask_for_json(
+            lambda: model.generate_content([vf, prompt], request_options={"timeout": 120}).text.strip())
     finally:
         try:
             delete_video(vf)
@@ -353,6 +355,13 @@ def _parse(text: str) -> dict[str, Any]:
     text = re.sub(r"^```[a-z]*\n?", "", str(text or "").strip()).rstrip("`").strip()
     parsed = json.loads(text)
     return parsed if isinstance(parsed, dict) else {}
+
+
+def _readable(text: str) -> bool:
+    try:
+        return bool(_parse(text))
+    except ValueError:
+        return False
 
 
 def _is_covered_athlete(description: str, covered: list[dict[str, Any]]) -> bool:
@@ -433,7 +442,7 @@ def rescue_missed_moments(video_path: str, people: list[dict[str, Any]], candida
                     os.remove(clip)
                 except OSError:
                     pass
-            if cache_key:
+            if cache_key and _readable(text):
                 try:
                     from integrations import llm_cache
                     llm_cache.put(cache_key, text, kind="missed-moment", source=name)

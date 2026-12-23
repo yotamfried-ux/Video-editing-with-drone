@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression coverage for safe Supabase psql connection handling."""
+"""Regression coverage for safe database psql connection handling."""
 from __future__ import annotations
 
 import os
@@ -12,22 +12,22 @@ import apply_upload_release_migrations as migration
 def main() -> int:
     db_url = (
         "postgresql://postgres.test%2Eref:p%40ss%3Aword"
-        "@db.example.supabase.co:6543/postgres"
+        "@db.example.invalid:6543/postgres"
         "?sslmode=require&application_name=sportreel-release&connect_timeout=9"
     )
 
-    original = os.environ.get("SUPABASE_DB_URL")
-    os.environ["SUPABASE_DB_URL"] = db_url
+    original = os.environ.get("DATABASE_URL")
+    os.environ["DATABASE_URL"] = db_url
     try:
         env = migration.libpq_environment(db_url)
     finally:
         if original is None:
-            os.environ.pop("SUPABASE_DB_URL", None)
+            os.environ.pop("DATABASE_URL", None)
         else:
-            os.environ["SUPABASE_DB_URL"] = original
+            os.environ["DATABASE_URL"] = original
 
-    assert "SUPABASE_DB_URL" not in env
-    assert env["PGHOST"] == "db.example.supabase.co"
+    assert "DATABASE_URL" not in env
+    assert env["PGHOST"] == "db.example.invalid"
     assert env["PGPORT"] == "6543"
     assert env["PGUSER"] == "postgres.test.ref"
     assert env["PGPASSWORD"] == "p@ss:word"
@@ -51,15 +51,15 @@ def main() -> int:
     assert isinstance(command, list)
     assert isinstance(child_env, dict)
     assert db_url not in " ".join(str(part) for part in command)
-    assert "SUPABASE_DB_URL" not in child_env
-    assert child_env["PGHOST"] == "db.example.supabase.co"
+    assert "DATABASE_URL" not in child_env
+    assert child_env["PGHOST"] == "db.example.invalid"
     assert child_env["PGPASSWORD"] == "p@ss:word"
     assert result == "1"
 
     try:
         migration.libpq_environment("not-a-postgres-url")
     except RuntimeError as error:
-        assert "SUPABASE_DB_URL" in str(error)
+        assert "DATABASE_URL" in str(error)
         assert "not-a-postgres-url" not in str(error)
     else:
         raise AssertionError("invalid database URL unexpectedly succeeded")

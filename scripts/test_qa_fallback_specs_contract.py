@@ -39,6 +39,45 @@ def main() -> int:
         types = {d.get("type") for d in tier1.get("defects", [])}
         if "TECHNICAL_FRAME_RATE_NOT_30FPS" in types:
             raise SystemExit("a real 30 fps 4K reel was rejected as not 30 fps (run 42857524999)")
+        # Run q16-full-03: a correct 91.9 s reel of several waves failed QA for its length, against the owner's rule of
+        # one reel per athlete whatever its length. A single action over 90 s stays refused.
+        real_specs = analyzer.get_reel_specs
+        analyzer.get_reel_specs = lambda path: {**real_specs(path), "duration": 91.9}
+        try:
+            long_specs, long_ok, long_issues = analyzer._check_technical_compliance(reel)
+            os.environ["SPORTREEL_ONE_REEL_PER_ATHLETE"] = "0"
+            _s, capped_ok, _i = analyzer._check_technical_compliance(reel)
+        finally:
+            analyzer.get_reel_specs = real_specs
+            os.environ.pop("SPORTREEL_ONE_REEL_PER_ATHLETE", None)
+        if not long_ok or capped_ok:
+            raise SystemExit(f"the length limit must follow the one-reel rule: {long_issues}")
+        waves = [{"source_video": f"{i}.mp4", "start": 0.0, "end": 46.0} for i in range(2)]
+        for events, refused in ((waves, False), (waves[:1], True)):
+            found_types = {d.get("type") for d in run_tier1_local_qa_checks(
+                reel, events, specs={"pass": True, **long_specs}, single_reel_per_athlete=True).get("defects", [])}
+            if ("TECHNICAL_DURATION_OVER_90_SECONDS" in found_types) is not refused:
+                raise SystemExit(f"{len(events)} action(s), 91.9 s: {found_types}")
+        # A render overwritten midway keeps valid header specs; only decoding it shows the damage.
+        from integrations.ffmpeg import video_decodes
+        import pipeline.publishable_reel_policy as policy
+        damaged = os.path.join(tmp, "MULTI_damaged.mp4")
+        data = bytearray(Path(reel).read_bytes())
+        middle = data.index(b"mdat") + (len(data) - data.index(b"mdat")) // 2
+        data[middle:middle + 40000] = bytes(40000)
+        Path(damaged).write_bytes(data)
+        if get_reel_specs(damaged) != get_reel_specs(reel):
+            raise SystemExit("the damaged fixture must keep the specs of the good file")
+        if not video_decodes(reel) or video_decodes(damaged):
+            raise SystemExit("video_decodes must accept the good render and refuse the damaged one")
+        os.environ["PUBLISHABLE_REEL_MANIFEST_FILE"] = os.path.join(tmp, "manifest.json")
+        found = {}
+        for path in (reel, damaged):
+            row = policy.record_athlete_outcome(sport="surfing", athlete_label=path, final_reels=[path],
+                                                events_by_reel={path: []}, flagged_paths=set())
+            found[path] = "video_does_not_decode" in row["parts"][0]["technical_issues"]
+        if found != {reel: False, damaged: True}:
+            raise SystemExit(f"a damaged render must be withheld and a good one must not: {found}")
         slow = os.path.join(tmp, "MULTI_25fps.mp4")
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
                         f"testsrc2=size={q.OUTPUT_WIDTH}x{q.OUTPUT_HEIGHT}:rate=25:duration=1",

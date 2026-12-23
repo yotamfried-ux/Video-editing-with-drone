@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Platform, View, TextInput, StyleSheet, ScrollView } from 'react-native';
+import { View, TextInput, StyleSheet, ScrollView } from 'react-native';
 import { showAlert } from '@/shared/lib/alert';
 import { API_BASE_URL } from '@/shared/lib/publicEnv';
 import { SafeArea } from '@/shared/components/SafeArea';
@@ -31,12 +31,10 @@ export default function OperatorSettingsScreen() {
   // Biometric already enforced by the (operator) layout via useOperatorUnlock.
   useEffect(() => {
     getOperatorSecret().then((s) => setSecretSet(!!s));
-    if (Platform.OS === 'web') {
-      isBrowserBiometricAvailable().then((avail) => {
-        setBioAvailable(avail);
-        setBioEnabled(isBrowserBiometricEnabled());
-      });
-    }
+    isBrowserBiometricAvailable().then((avail) => {
+      setBioAvailable(avail);
+      setBioEnabled(isBrowserBiometricEnabled());
+    });
   }, []);
 
   const save = async () => {
@@ -83,7 +81,7 @@ export default function OperatorSettingsScreen() {
   };
 
   return (
-    <SafeArea>
+    <SafeArea width="operator">
       <View style={styles.container}>
         <OperatorNav />
         <ScrollView contentContainerStyle={{ gap: Spacing.md, paddingBottom: Spacing.xl }}>
@@ -93,7 +91,7 @@ export default function OperatorSettingsScreen() {
             <Text variant="title">Operator Secret</Text>
             <Text variant="caption" color={Colors.textSecondary}>
               The secret authorizes privileged actions (pricing, pipeline, reels).
-              It is stored only in this device's encrypted keychain — never in the app binary.
+              It is stored encrypted on this device only — never in the app itself.
             </Text>
 
             {secretSet === true ? (
@@ -127,12 +125,12 @@ export default function OperatorSettingsScreen() {
                   textContentType="password"
                   style={styles.input}
                 />
-                <Button testID="operator-secret-save" label="Save secret" onPress={save} loading={saving} />
+                <Button testID="operator-secret-save" label="Save secret" onPress={save} loading={saving} disabled={!input.trim()} />
               </>
             ) : null}
           </Card>
 
-          {Platform.OS === 'web' && bioAvailable ? (
+          {bioAvailable ? (
             <Card bordered style={{ gap: Spacing.md }}>
               <Text variant="title">Device Biometrics (Phone / Windows Hello)</Text>
               <Text variant="caption" color={Colors.textSecondary}>
@@ -166,7 +164,7 @@ export default function OperatorSettingsScreen() {
           <Card bordered style={{ gap: Spacing.sm }}>
             <Text variant="title">Where to find the secret</Text>
             <Text variant="caption" color={Colors.textSecondary}>
-              {'Vercel Dashboard → video-editing-with-drone → Settings → Environment Variables → OPERATOR_SECRET'}
+              Google Cloud console → Secret Manager → OPERATOR_SECRET
             </Text>
           </Card>
         </ScrollView>

@@ -15,18 +15,18 @@ _client: Client | None = None
 def _database_key() -> str:
     """Strict inference uses the least-privilege inference key when configured (pipeline.inference_memory_policy)."""
     from pipeline import inference_memory_policy
-    return inference_memory_policy.database_key(config.SUPABASE_SERVICE_KEY, getattr(config, "SUPABASE_INFERENCE_KEY", ""))
+    return inference_memory_policy.database_key(config.DB_REST_KEY, getattr(config, "DB_INFERENCE_KEY", ""))
 
-def _supabase() -> Client:
+def _db() -> Client:
     global _client
     if _client is None:
-        _client = create_client(config.SUPABASE_URL, _database_key())
+        _client = create_client(config.DB_REST_URL, _database_key())
     from integrations import qualification
-    return qualification.guard_supabase(_client)   # qualification runs: reads only, writes go to the ledger
+    return qualification.guard_database(_client)   # qualification runs: reads only, writes go to the ledger
 
 
 def get_source_upload(storage_key: str, *, client: Client | None = None) -> dict[str, Any] | None:
-    db = client or _supabase()
+    db = client or _db()
     response = (
         db.table("source_uploads")
         .select(
@@ -48,7 +48,7 @@ def rekey_source_upload(old_key: str, new_key: str, *, client: Client | None = N
     """
     if old_key == new_key:
         return False
-    db = client or _supabase()
+    db = client or _db()
     now = datetime.now(timezone.utc).isoformat()
     response = (
         db.table("source_uploads")
@@ -65,7 +65,7 @@ def resolve_exact_source_duplicate(
     *,
     client: Client | None = None,
 ) -> dict[str, Any]:
-    db = client or _supabase()
+    db = client or _db()
     from integrations import qualification
     if qualification.active():
         return _resolve_recorded_duplicate(db, upload_id, content_sha256)
@@ -89,7 +89,7 @@ def mark_source_removed(
     *,
     client: Client | None = None,
 ) -> None:
-    db = client or _supabase()
+    db = client or _db()
     removed_at = datetime.now(timezone.utc).isoformat()
     db.table("source_uploads").update(
         {"removed_at": removed_at, "removal_error": None, "updated_at": removed_at}
@@ -108,7 +108,7 @@ def mark_source_removal_error(
     *,
     client: Client | None = None,
 ) -> None:
-    db = client or _supabase()
+    db = client or _db()
     now = datetime.now(timezone.utc).isoformat()
     message = error[:1000]
     db.table("source_uploads").update(

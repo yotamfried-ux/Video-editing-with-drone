@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback } from 'react';
-import { hapticLight } from '@/shared/lib/haptics';
 import { apiFetch } from '@/shared/lib/api';
 import { getOperatorSecret } from '../lib/operatorSecret';
 
@@ -47,7 +46,6 @@ export function usePricing() {
       setRows((prev) =>
         prev.map((r) => (r.sport === sport ? { ...r, price_ils: priceIls } : r))
       );
-      await hapticLight();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Save failed');
     } finally {
@@ -60,8 +58,8 @@ export function usePricing() {
     setError(null);
     try {
       await writePrice(sport, priceIls);
-      setRows((prev) => [...prev, { sport, price_ils: priceIls }]);
-      await hapticLight();
+      // Adding a sport that exists is an update on the server; show one row, not two.
+      setRows((prev) => [...prev.filter((r) => r.sport !== sport), { sport, price_ils: priceIls }]);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Add failed');
     } finally {

@@ -22,4 +22,4 @@ That left a future risk where the list of smoke checks, optional `--run-pipeline
 
 Operator Smoke now has a fuller deploy-free contract test for the actual smoke flow, not only helper functions.
 
-This keeps the manual smoke workflow safer while Vercel deployment validation remains reserved for app changes.
+This keeps the manual smoke workflow safer while web host deployment validation remains reserved for app changes.

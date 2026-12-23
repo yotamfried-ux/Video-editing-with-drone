@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { userIdFromRequest } from '@/lib/user-auth';
-import { pgQuery } from '@/lib/supabase-admin';
+import { pgQuery } from '@/lib/database';
 import { enforceRateLimit } from '@/lib/ratelimit';
 
 interface SupportTicketRow {

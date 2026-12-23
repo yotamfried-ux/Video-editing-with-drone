@@ -234,7 +234,7 @@ test('the cloud module cannot issue a write: no write verb or write API appears 
   assert.ok(!/x-amz-copy-source|[?&]uploadId=|\?uploads|DeleteObject|PutObject|CompleteMultipartUpload/i.test(src));
 });
 
-test('metadata can be a JSON export or a Supabase CSV export (quotes, commas, CRLF, BOM) and ignores aborted/removed records', () => {
+test('metadata can be a JSON export or a CSV export (quotes, commas, CRLF, BOM) and ignores aborted/removed records', () => {
   const csv = '\uFEFFid,status,storage_key,source_filename,source_size_bytes,verified_size_bytes,content_sha256,created_at,batch_id\r\n'
     + 'u1,verified,raw/a.mp4,"my, ""quoted"" name.mp4",100,100,' + 'a'.repeat(64) + ',2026-10-06T10:00:00Z,b1\r\n'
     + 'u2,aborted,raw/b.mp4,b.mp4,5,,,2026-10-06T10:00:00Z,b1\r\n'

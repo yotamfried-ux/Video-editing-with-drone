@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
 import { requireOperator } from '@/lib/operator-auth';
 import { enforceRateLimit } from '@/lib/ratelimit';
 
 // GET /api/pricing — public list of sport prices (read-only, safe to expose)
 export async function GET() {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from('pricing')
     .select('sport, price_ils')
     .order('sport');
@@ -28,11 +28,11 @@ export async function POST(req: NextRequest) {
   if (typeof sport !== 'string' || !sport.trim()) {
     return NextResponse.json({ error: 'sport required' }, { status: 400 });
   }
-  if (!Number.isInteger(price_ils) || price_ils < 0) {
-    return NextResponse.json({ error: 'price_ils must be a non-negative integer (agorot)' }, { status: 400 });
+  if (!Number.isInteger(price_ils) || price_ils < 200) {
+    return NextResponse.json({ error: 'The price must be at least ₪2' }, { status: 400 });
   }
 
-  const { error } = await supabaseAdmin
+  const { error } = await dbClient
     .from('pricing')
     .upsert({ sport: sport.trim().toLowerCase(), price_ils, updated_at: new Date().toISOString() });
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Read-only forensic: locate every active verified source of a batch in R2.
 
-Never writes to R2 or Supabase.  Prints, per source, where the object lives
+Never writes to R2 or the database.  Prints, per source, where the object lives
 (raw/<batch>/, processed/<batch>/, legacy flat processed/ or raw/), its size
 against the verified size, and (with --sha256) its SHA-256 against the durable
 content identity.
@@ -25,8 +25,8 @@ def main() -> int:
     parser.add_argument("batch_id")
     parser.add_argument("--sha256", action="store_true")
     args = parser.parse_args()
-    base = os.environ["SUPABASE_URL"].rstrip("/")
-    key = os.environ.get("SUPABASE_SERVICE_KEY") or os.environ["SUPABASE_SERVICE_ROLE_KEY"]
+    base = os.environ["DB_REST_URL"].rstrip("/")
+    key = os.environ["DB_REST_KEY"]
     q = urllib.parse.urlencode({
         "batch_id": f"eq.{args.batch_id}", "removed_at": "is.null", "superseded_at": "is.null",
         "select": "id,storage_key,source_filename,source_size_bytes,verified_size_bytes,content_sha256,status",

@@ -1,0 +1,57 @@
+name: Connect to the SportReel database
+description: >-
+  Signs in to Google Cloud with Workload Identity (no stored key), opens a Cloud SQL proxy and exports DATABASE_URL,
+  DB_REST_URL and DB_REST_KEY for the following steps. The job needs `permissions: id-token: write` and a checkout.
+inputs:
+  workload_identity_provider:
+    description: secrets.GCP_WIF_PROVIDER
+    required: true
+  service_account:
+    description: secrets.GCP_DEPLOYER_SA
+    required: true
+  project:
+    description: Project that holds the database secret
+    default: sportreel-test-lab
+  instance:
+    description: Cloud SQL connection name
+    default: d2r-management:us-central1:d2r-shared-pg
+  database_secret:
+    description: Secret Manager secret with the PostgreSQL connection string
+    default: sportreel-database-url
+runs:
+  using: composite
+  steps:
+    - uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
+      with:
+        workload_identity_provider: ${{ inputs.workload_identity_provider }}
+        service_account: ${{ inputs.service_account }}
+    - uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2
+      with:
+        install_components: cloud-sql-proxy
+    - shell: bash
+      env:
+        INSTANCE: ${{ inputs.instance }}
+        PROJECT: ${{ inputs.project }}
+        SECRET: ${{ inputs.database_secret }}
+      run: |
+        set -euo pipefail
+        PROXY="$(command -v cloud-sql-proxy || echo "$(gcloud info --format='value(installation.sdk_root)')/bin/cloud-sql-proxy")"
+        nohup "$PROXY" --port 6432 "$INSTANCE" > "$RUNNER_TEMP/cloud-sql-proxy.log" 2>&1 &
+        python3 -m pip install --disable-pip-version-check --quiet --user 'psycopg[binary]>=3.2.0' 2>/dev/null ||
+          python3 -m pip install --disable-pip-version-check --quiet --break-system-packages 'psycopg[binary]>=3.2.0'
+        SOURCE_DATABASE_URL="$(gcloud secrets versions access latest --secret="$SECRET" --project="$PROJECT")"
+        export SOURCE_DATABASE_URL
+        nohup python3 scripts/serve_database_endpoint.py --proxy-port 6432 --port 6433 --github-env "$GITHUB_ENV" \
+          > "$RUNNER_TEMP/database-endpoint.log" 2>&1 &
+        for _ in $(seq 1 30); do
+          if grep -q '^READY$' "$RUNNER_TEMP/database-endpoint.log"; then
+            grep '^::add-mask::' "$RUNNER_TEMP/database-endpoint.log" || true
+            echo 'Database connection is ready.'
+            exit 0
+          fi
+          sleep 1
+        done
+        echo '::error::The database did not become reachable.'
+        grep -v '^::add-mask::' "$RUNNER_TEMP/database-endpoint.log" || true
+        cat "$RUNNER_TEMP/cloud-sql-proxy.log"
+        exit 1

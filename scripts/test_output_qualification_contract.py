@@ -30,7 +30,6 @@ import os as _os
 _os.environ["SPORTREEL_VISUAL_CONSENSUS_AUTOPUBLISH"] = "1"
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.modules.setdefault("supabase", types.SimpleNamespace(create_client=lambda *a, **k: None, Client=object))
 
 from _qualification_fixture import qualified  # noqa: E402
 
@@ -168,6 +167,7 @@ def q5_proof() -> None:
     with tempfile.TemporaryDirectory() as folder:
         os.environ["PUBLISHABLE_REEL_MANIFEST_FILE"] = str(Path(folder) / "m.json")
         from pipeline import publishable_reel_policy as policy
+        policy._render_decodes = lambda path: True  # the fixtures are not video files; their specs are given, not probed
         policy.reset_manifest()
         specs = {"duration": 8.0, "width": 2160, "height": 3840, "aspect": 0.5625, "has_audio": False, "fps": 30.0}
         for label, events in (("ok", [ev()]), ("uncertain", [ev(athlete_activity_state=None, event_uid="ev2_u")])):

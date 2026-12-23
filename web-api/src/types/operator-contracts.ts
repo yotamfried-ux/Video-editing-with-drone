@@ -58,7 +58,7 @@ export type PipelineDispatchResponse = {
   ok: true;
   pipeline_run_id: string;
   batch_id: string | null;
-  github_actions_url: string;
+  github_actions_url: string | null;
 };
 
 // POST /api/operator/pipeline/reset
@@ -67,7 +67,7 @@ export type PipelineResetResponse = {
   pipeline_run_id: string;
   batch_id: string | null;
   full_clean: boolean;
-  github_actions_url: string;
+  github_actions_url: string | null;
 };
 
 // POST /api/operator/upload
@@ -149,6 +149,8 @@ export type DraftRow = {
   approval_blocked: boolean;
   approval_blocked_reasons: string[];
   approval_policy_version: string;
+  /** Final QA passed; only a person can say that all clips show one athlete. Approvable with that answer. */
+  operator_questions: ('same_athlete' | 'footage')[];
   authoritative_publishability: DraftPublishabilityAuthority | null;
   reedit_task: ReprocessRow | null;
 };
@@ -163,7 +165,7 @@ export type ApproveDraftResponse = {
   storage_move_completed: true;
   delivery_started: true;
   delivery_run_id: string;
-  github_actions_url: string;
+  github_actions_url: string | null;
   storage_backend: string;
 };
 
@@ -179,7 +181,7 @@ export type ReprocessSubmitResponse = {
   ok: true;
   request_id: string;
   pipeline_run_id: string;
-  github_actions_url: string;
+  github_actions_url: string | null;
 };
 
 // GET /api/operator/delivery-status
@@ -338,8 +340,9 @@ export type StorageCleanInventory = {
   r2_non_video_objects: number;
   r2_unscoped_video_objects: number;
   r2_incomplete_multipart: number;
-  supabase_reels_videos: number;
-  supabase_reels_non_video: number;
+  stored_reels_videos: number;
+  paid_videos_kept: number;
+  stored_reels_non_video: number;
   protected_bucket_counts: Record<string, number>;
   total_removable: number;
 };

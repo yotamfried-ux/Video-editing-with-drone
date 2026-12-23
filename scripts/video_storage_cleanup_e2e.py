@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Independent E2E harness for the Operator "Clean Video Storage" feature.
 
-Everything here talks to storage/DB directly (boto3 + Supabase REST), *not* through the
+Everything here talks to storage/DB directly (boto3 + PostgreSQL), *not* through the
 TypeScript cleanup service, so it can independently prove what the service did.
 
 Subcommands
   seed        create clearly tagged test video objects, non-video "keep" objects, an incomplete
-              multipart upload, Supabase reels/athlete_photos objects and active DB references
+              multipart upload, database reels/athlete_photos objects and active DB references
   state       print/store an independent inventory + active-DB snapshot
   assert-populated  the seeded objects/rows exist and are active
   assert-clean      video scope is empty, keep-set intact, active refs neutralized, baselines equal
@@ -26,6 +26,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -60,9 +61,9 @@ def r2():
     return client, env("R2_BUCKET") or "sportreel"
 
 
-def sb():
-    from supabase import create_client
-    return create_client(env("SUPABASE_URL"), env("SUPABASE_SERVICE_KEY", "SUPABASE_SERVICE_ROLE_KEY"))
+def database():
+    from integrations.pg_client import create_pg_client as create_client
+    return create_client(env("DB_REST_URL"), env("DB_REST_KEY"))
 
 
 def is_video(name: str) -> bool:
@@ -73,28 +74,9 @@ def in_scope(key: str) -> bool:
     return is_video(key) and key.startswith(tuple(PREFIXES)) and ".." not in key
 
 
-def sb_list(client, bucket: str, path: str = "") -> list[str]:
-    out: list[str] = []
-    offset = 0
-    while True:
-        try:
-            page = client.storage.from_(bucket).list(path, {"limit": 100, "offset": offset})
-        except Exception as e:  # bucket missing => empty
-            if "not found" in str(e).lower():
-                return out
-            raise
-        if not page:
-            break
-        for e in page:
-            full = f"{path}/{e['name']}" if path else e["name"]
-            if e.get("id") is None:
-                out.extend(sb_list(client, bucket, full))
-            else:
-                out.append(full)
-        if len(page) < 100:
-            break
-        offset += 100
-    return out
+def folder_keys(client, bucket: str, folder: str) -> list[str]:
+    pages = client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=f"{folder}/")
+    return [o["Key"] for page in pages for o in page.get("Contents", []) if not o["Key"].endswith("/")]
 
 
 def count(client, table: str) -> int:
@@ -105,29 +87,41 @@ def count_in(client, table: str, col: str, values: tuple[str, ...]) -> int:
     return client.table(table).select("*", count="exact", head=True).in_(col, list(values)).execute().count or 0
 
 
+def paid_files(db) -> set[str]:
+    """Files of clips that customers bought, or may still pay for: cleaning must keep them. Read independently of the app."""
+    day_ago = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+    ids = {r["id"] for r in db.table("reels").select("id").eq("status", "sold").execute().data or []}
+    for query in (db.table("purchases").select("reel_id").eq("status", "paid"),
+                  db.table("purchases").select("reel_id").eq("status", "checkout_created").gte("created_at", day_ago),
+                  db.table("payments").select("reel_id").eq("status", "completed")):
+        ids |= {r["reel_id"] for r in query.execute().data or [] if r["reel_id"]}
+    rows = db.table("reels").select("storage_path,full_storage_path").in_("id", sorted(ids)).execute().data if ids else []
+    paths = {p for row in rows or [] for p in (row["storage_path"], row["full_storage_path"]) if p}
+    return paths | {f"reels/{p}" for p in paths}
+
+
 def snapshot(tag: str | None = None) -> dict[str, Any]:
     client, bucket = r2()
-    db = sb()
+    db = database()
     keys: list[str] = []
     for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket):
         keys += [o["Key"] for o in page.get("Contents", []) if not o["Key"].endswith("/")]
     multipart = []
     for page in client.get_paginator("list_multipart_uploads").paginate(Bucket=bucket):
         multipart += [(u["Key"], u["UploadId"]) for u in page.get("Uploads", [])]
-    reels = sb_list(db, "reels")
-    photos = sb_list(db, "athlete_photos")
-    try:
-        users = len(db.auth.admin.list_users(per_page=1000))
-    except Exception:
-        users = None
+    reels = folder_keys(client, bucket, "reels")
+    paid = paid_files(db)
+    photos = folder_keys(client, bucket, "athlete_photos")
     snap = {
         "r2_video_in_scope": sorted(k for k in keys if in_scope(k) and not k.startswith(PROTECTED_PREFIX)),
         "r2_video_by_prefix": {p: sum(1 for k in keys if in_scope(k) and k.startswith(p)) for p in PREFIXES},
-        "r2_unscoped_video": sorted(k for k in keys if is_video(k) and not in_scope(k) and not k.startswith(PROTECTED_PREFIX)),
+        "r2_unscoped_video": sorted(k for k in keys if is_video(k) and not in_scope(k)
+                                    and not k.startswith((PROTECTED_PREFIX, "reels/"))),
         "r2_non_video": sorted(k for k in keys if not is_video(k)),
         "r2_metadata_video": sorted(k for k in keys if k.startswith(PROTECTED_PREFIX) and is_video(k)),
         "r2_multipart": sorted(f"{k}#{u}" for k, u in multipart if not k.startswith(PROTECTED_PREFIX)),
-        "reels_video": sorted(p for p in reels if is_video(p)),
+        "reels_video": sorted(p for p in reels if is_video(p) and p not in paid),
+        "paid_video": sorted(p for p in reels if is_video(p) and p in paid),
         "reels_non_video": sorted(p for p in reels if not is_video(p)),
         "athlete_photos": sorted(photos),
         "db_active": {
@@ -136,7 +130,7 @@ def snapshot(tag: str | None = None) -> dict[str, Any]:
             "reprocess_requests": count_in(db, "reprocess_requests", "status", ACTIVE_REEDIT),
             "reels_rows": count_in(db, "reels", "status", ("published", "viewed")),
         },
-        "baseline": {t: count(db, t) for t in BASELINE_TABLES} | {"auth_users": users},
+        "baseline": {t: count(db, t) for t in BASELINE_TABLES} | {"app_users": count(db, "app_users")},
     }
     if tag:
         snap["tag_r2_video"] = [k for k in snap["r2_video_in_scope"] if f"e2e_clean_{tag}" in k]
@@ -146,7 +140,7 @@ def snapshot(tag: str | None = None) -> dict[str, Any]:
 def cmd_seed(args) -> int:
     tag = args.tag or uuid.uuid4().hex[:10]
     client, bucket = r2()
-    db = sb()
+    db = database()
     m: dict[str, Any] = {"tag": tag, "r2_video": [], "r2_keep": [], "multipart": None}
     payload = b"e2e-cleanup-test-video-" + tag.encode()
     for i, prefix in enumerate(PREFIXES):
@@ -166,11 +160,11 @@ def cmd_seed(args) -> int:
     client.upload_part(Bucket=bucket, Key=mp_key, UploadId=up["UploadId"], PartNumber=1, Body=b"x" * (5 * 1024 * 1024))
     m["multipart"] = {"key": mp_key, "upload_id": up["UploadId"]}
 
-    db.storage.from_("reels").upload(f"e2e_clean_{tag}/old.mp4", payload, {"content-type": "video/mp4"})
-    db.storage.from_("athlete_photos").upload(f"e2e_clean_{tag}/photo.jpg", b"photo", {"content-type": "image/jpeg"})
-    m["reels_video"] = [f"e2e_clean_{tag}/old.mp4"]
-    m["reels_keep"] = []  # the reels bucket only accepts video MIME types
-    m["athlete_photo"] = f"e2e_clean_{tag}/photo.jpg"
+    m["reels_video"] = [f"reels/e2e_clean_{tag}/old.mp4"]
+    m["reels_keep"] = []
+    m["athlete_photo"] = f"athlete_photos/e2e_clean_{tag}/photo.jpg"
+    client.put_object(Bucket=bucket, Key=m["reels_video"][0], Body=payload, ContentType="video/mp4")
+    client.put_object(Bucket=bucket, Key=m["athlete_photo"], Body=b"photo", ContentType="image/jpeg")
 
     batch_id = f"e2e_clean_old_{tag}"
     db.rpc("register_upload_batch", {"p_batch_id": batch_id, "p_additional_file_count": 1, "p_source_kind": "api"}).execute()
@@ -208,7 +202,7 @@ def cmd_state(args) -> int:
 def cmd_assert_populated(args) -> int:
     m = json.loads(Path(args.manifest).read_text())
     snap = snapshot(m["tag"])
-    db = sb()
+    db = database()
     errors: list[str] = []
     for k in m["r2_video"]:
         check(k in snap["r2_video_in_scope"], f"seeded R2 video present: {k}", errors)
@@ -230,11 +224,12 @@ def cmd_assert_clean(args) -> int:
     m = json.loads(Path(args.manifest).read_text())
     before = json.loads(Path(args.baseline).read_text())
     snap = snapshot(m["tag"])
-    db = sb()
+    db = database()
     errors: list[str] = []
     check(snap["r2_video_in_scope"] == [], f"0 R2 in-scope video objects (found {len(snap['r2_video_in_scope'])})", errors)
     check(snap["r2_multipart"] == [], "0 incomplete multipart uploads", errors)
-    check(snap["reels_video"] == [], "0 Supabase reels videos", errors)
+    check(snap["reels_video"] == [], "0 unsold clip videos", errors)
+    check(set(before.get("paid_video", [])) <= set(snap["paid_video"]), "files of paid clips intact", errors)
     for k in m["r2_video"]:
         check(k not in snap["r2_video_in_scope"], f"seeded video removed: {k}", errors)
     for k in m["r2_keep"] + [f"raw/e2e_clean_{m['tag']}/notes.txt"]:
@@ -281,7 +276,7 @@ def http(method: str, path: str, secret: str | None, body: Any = None, raw: byte
 def cmd_isolation(args) -> int:
     m = json.loads(Path(args.manifest).read_text())
     secret = env("OPERATOR_SECRET")
-    db = sb()
+    db = database()
     client, bucket = r2()
     errors: list[str] = []
     tag = m["tag"]
@@ -356,6 +351,22 @@ def cmd_api_security(args) -> int:
     return 1 if errors else 0
 
 
+def cmd_clean(args) -> int:
+    """Run the operator's cleaning action through the live API, as the Pipeline screen does."""
+    secret = env("OPERATOR_SECRET")
+    body: dict[str, Any] = {"confirmation": "DELETE_OLD_VIDEOS"}
+    for _ in range(200):
+        status, run, _ctype = http("POST", "/api/operator/storage/clean", secret, body)
+        if status != 200 or not isinstance(run, dict):
+            print(f"clean failed: HTTP {status}", file=sys.stderr)
+            return 1
+        if run.get("status") != "running":
+            break
+        body = {"run_id": run["run_id"]}
+    print(json.dumps({k: run.get(k) for k in ("status", "totals", "failures", "after", "active_state_after", "message")}, indent=2))
+    return 0 if run.get("status") == "succeeded" else 1
+
+
 def cmd_teardown(args) -> int:
     """Remove ONLY this harness's own tagged test objects (keys containing 'e2e_clean_').
 
@@ -363,17 +374,12 @@ def cmd_teardown(args) -> int:
     Real objects never contain the tag, so nothing else can match.
     """
     client, bucket = r2()
-    db = sb()
-    removed = {"r2": 0, "athlete_photos": 0}
+    removed = {"r2": 0}
     for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket):
         for o in page.get("Contents", []):
             if "/e2e_clean_" in o["Key"] or o["Key"].startswith("e2e_clean_"):
                 client.delete_object(Bucket=bucket, Key=o["Key"])
                 removed["r2"] += 1
-    photos = [p for p in sb_list(db, "athlete_photos") if p.startswith("e2e_clean_")]
-    if photos:
-        db.storage.from_("athlete_photos").remove(photos)
-        removed["athlete_photos"] = len(photos)
     print(json.dumps({"teardown_removed": removed}))
     return 0
 
@@ -386,6 +392,7 @@ def main() -> int:
     s = sub.add_parser("assert-populated"); s.add_argument("--manifest", required=True); s.add_argument("--baseline", required=True); s.set_defaults(fn=cmd_assert_populated)
     s = sub.add_parser("assert-clean"); s.add_argument("--manifest", required=True); s.add_argument("--baseline", required=True); s.add_argument("--out", required=True); s.set_defaults(fn=cmd_assert_clean)
     s = sub.add_parser("isolation"); s.add_argument("--manifest", required=True); s.add_argument("--out", required=True); s.set_defaults(fn=cmd_isolation)
+    s = sub.add_parser("clean"); s.set_defaults(fn=cmd_clean)
     s = sub.add_parser("teardown"); s.set_defaults(fn=cmd_teardown)
     s = sub.add_parser("api-security"); s.set_defaults(fn=cmd_api_security)
     args = p.parse_args()

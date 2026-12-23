@@ -153,3 +153,7 @@ export async function runQueue<T>(
   );
   return results;
 }
+
+export function hasIncompleteUploads(items: Array<{ status: string }>): boolean {
+  return items.some((item) => item.status !== 'verified');
+}

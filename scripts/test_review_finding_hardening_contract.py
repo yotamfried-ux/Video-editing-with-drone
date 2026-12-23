@@ -205,7 +205,7 @@ def assert_storage_authority_identity() -> None:
     helper = (ROOT / "web-api/src/lib/draft-publishability.ts").read_text(encoding="utf-8")
     listing = (ROOT / "web-api/src/app/api/operator/drafts/route.ts").read_text(encoding="utf-8")
     approval = (ROOT / "web-api/src/lib/operator-draft-approve.ts").read_text(encoding="utf-8")
-    migration = (ROOT / "supabase/migrations/20260717_draft_publishability_authority.sql").read_text(encoding="utf-8")
+    migration = (ROOT / "database/migrations/20260717_draft_publishability_authority.sql").read_text(encoding="utf-8")
 
     required = {
         "R2 immutable upload identity": (r2, [

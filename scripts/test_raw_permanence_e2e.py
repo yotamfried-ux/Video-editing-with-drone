@@ -4,7 +4,7 @@
 Runs the project's real boto3 storage code (integrations.r2_storage), the real admission/marker hooks
 (pipeline.r2_batch_scope), the real dedup gate and the real reset script (scripts/reset_and_rerun.py).
 Nothing here touches production: the bucket lives in a local moto server and source-provenance rows come
-from an in-memory stand-in for Supabase.
+from an in-memory stand-in for the database.
 
 Guarantees proven (every original source video keeps its exact bytes, in raw/, forever):
   * A pipeline run reads raw/, writes drafts to review/, records a tiny marker under metadata/ and
@@ -48,7 +48,7 @@ def _setup_environment() -> dict:
     return {"tmp": tmp}
 
 
-# In-memory stand-in for the Supabase source_uploads table.
+# In-memory stand-in for the database source_uploads table.
 UPLOADS: dict[str, dict] = {}
 
 
@@ -131,12 +131,7 @@ def seed_uploads(bucket: Bucket, count: int = 24, batch: str | None = BATCH, tag
 def run_pipeline() -> list[str]:
     """What one pipeline run does to storage: admit, download, write a draft, mark processed."""
     import integrations.r2_storage as r2
-    if "supabase" not in sys.modules:           # no production DB here; the uploader module only needs the name
-        stub = types.ModuleType("supabase")
-        stub.create_client = lambda *a, **k: None
-        stub.Client = object
-        sys.modules["supabase"] = stub
-    import integrations.supabase_uploader as uploader
+    import integrations.reel_store as uploader
     revoked: list[str] = []
     uploader.revoke_draft_publishability = lambda key, *a, **k: revoked.append(key)   # in-memory stand-in
     admitted = r2.get_new_videos()

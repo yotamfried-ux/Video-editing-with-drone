@@ -10,7 +10,7 @@ const ZERO: ActiveStateCounts = {
   live_pipeline_runs: 0, live_running_batches: 0, paid_reels: 0,
 };
 
-function fake(opts: { failDeleteOn?: string; failReels?: boolean; leakKey?: string } = {}) {
+function fake(opts: { failDeleteOn?: string; failReels?: boolean; leakKey?: string; paid?: () => string[] } = {}) {
   const r2 = new Map<string, number>([
     ['raw/b1/a.mp4', 10], ['raw/b1/b.MOV', 20], ['processed/x.mp4', 5], ['review/d.mp4', 7],
     ['approved/e.mp4', 1], ['pending_payment/f.mp4', 1], ['pending_uploads/g.mp4', 1], ['previews/h.mp4', 1],
@@ -31,8 +31,9 @@ function fake(opts: { failDeleteOn?: string; failReels?: boolean; leakKey?: stri
       if (key !== opts.leakKey) r2.delete(key);
     },
     abortR2Multipart: async () => { multipart.length = 0; },
-    listSupabaseFiles: async (bucket) => [...(bucket === 'reels' ? reels : photos)].map((path) => ({ path, size: 1 })),
-    removeSupabaseFiles: async (_b, paths) => {
+    listPaidVideoKeys: async () => opts.paid?.() ?? [],
+    listStoredFiles: async (bucket) => [...(bucket === 'reels' ? reels : photos)].map((path) => ({ path, size: 1 })),
+    removeStoredFiles: async (_b, paths) => {
       if (opts.failReels) throw new Error('reels down');
       paths.forEach((p) => reels.delete(p));
     },
@@ -83,6 +84,29 @@ test('the delete step refuses an original source key even if it is handed one', 
   assert.deepEqual(f.deleted, []);
 });
 
+test('files of paid clips survive a clean, also when the payment starts while it runs', async () => {
+  let asked = 0;
+  // The first answer knows one paid clip. The second clip is bought after the inventory was taken.
+  const f = fake({ paid: () => (asked++ === 0 ? ['a/1.mp4'] : ['a/1.mp4', 'a/2.mp4']) });
+  const r = await runCleanupStep({
+    storage: f.storage, db: f.db, runId: 'r', before: { ...summarize(await takeInventory(fake().storage)), paid_videos_kept: 1 },
+  });
+  assert.deepEqual([...f.reels].sort(), ['a/1.mp4', 'a/2.mp4', 'thumb.jpg']);
+  assert.equal(r.totals.reels_removed, 0);
+  // The removal count no longer matches the plan, so the operator's screen asks for one more step.
+  const again = r.done ? r : await runCleanupStep({ storage: f.storage, db: f.db, runId: 'r', before: summarize(await takeInventory(f.storage)) });
+  assert.equal(again.phase, 'succeeded');
+  assert.equal(again.verification!.remaining.paid_videos_kept, 2);
+});
+
+test('nothing is deleted when it is unknown which clips were paid for', async () => {
+  const f = fake({ paid: () => { throw new Error('database down'); } });
+  const before = summarize(await takeInventory(fake().storage));
+  await assert.rejects(runCleanupStep({ storage: f.storage, db: f.db, runId: 'r', before }), /database down/);
+  assert.deepEqual(f.deleted, []);
+  assert.equal(f.reels.size, 3);
+});
+
 test('clean -> clean is idempotent with zero deleted', async () => {
   const f = fake();
   const before = summarize(await takeInventory(f.storage));
@@ -102,7 +126,7 @@ test('storage failure throws and is never reported as clean; retry succeeds', as
   assert.equal((await runCleanupStep({ storage: ok.storage, db: ok.db, runId: 'r', before: b2 })).phase, 'succeeded');
 });
 
-test('supabase reels failure is a failure', async () => {
+test('database reels failure is a failure', async () => {
   const f = fake({ failReels: true });
   const before = summarize(await takeInventory(f.storage));
   await assert.rejects(runCleanupStep({ storage: f.storage, db: f.db, runId: 'r', before }), /reels down/);

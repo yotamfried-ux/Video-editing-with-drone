@@ -18,7 +18,8 @@ SURFING = SportProfile(
     # in_progress_min_relative_motion: a surfer paddling or riding moves >= 1 body height/s relative to the other
     # people in the water; one waiting does not (camera pans cancel out). EXP-14-001.
     onset=OnsetPolicy(requires_motion=True, min_motion_body_heights_per_sec=0.2, max_lead_sec=6.0, step_sec=1.0,
-                      in_progress_min_relative_motion=1.0),
+                      in_progress_min_relative_motion=1.0,
+                      buildup_description="paddling hard to catch this wave, or getting up on the board"),
     # Owner policy (cycle 14): prone, kneeling and standing riding are all valid surfing, active whitewater riding
     # included; a take-off that never gets past the pop-up and ends in the water is not a ride. FIX-PQ-14-002.
     action_validity=ActionValidityPolicy(

@@ -76,5 +76,5 @@ Sports and sport-scoped event types are registry data (`הגדרות ענפים`
 ## Not production integration
 
 The R2 and PostgreSQL backends are implemented and tested against an S3 stub and a local PostgreSQL 16, **not** against live
-Cloudflare or Supabase — creating those resources awaits operator approval (`phase-b/APPROVAL-REQUESTS.md`). Nothing here has
+Cloudflare or a hosted database — creating those resources awaits operator approval (`phase-b/APPROVAL-REQUESTS.md`). Nothing here has
 touched production storage, credentials, or the pipeline.

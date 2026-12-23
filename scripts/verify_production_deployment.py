@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Fail-closed verification of the live Vercel production deployment and env names."""
+"""Fail-closed verification of the live Cloud Run service: revision, commit, URL and configuration names.
+
+Reads the service through an authenticated gcloud. Only the names of environment variables are read into the
+evidence, never their values.
+"""
 from __future__ import annotations
 
 import json
 import os
 import subprocess
 import sys
-import urllib.parse
-import urllib.request
 from pathlib import Path
 from typing import Any
-
-API = "https://api.vercel.com"
 
 
 def required(name: str) -> str:
@@ -21,17 +21,9 @@ def required(name: str) -> str:
     return value
 
 
-def api_get(path: str, token: str, team_id: str) -> Any:
-    separator = "&" if "?" in path else "?"
-    url = f"{API}{path}"
-    if team_id:
-        url = f"{url}{separator}teamId={urllib.parse.quote(team_id)}"
-    request = urllib.request.Request(
-        url,
-        headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
-    )
-    with urllib.request.urlopen(request, timeout=30) as response:
-        return json.load(response)
+def gcloud(*args: str) -> Any:
+    completed = subprocess.run(["gcloud", *args, "--format=json"], check=True, capture_output=True, text=True)
+    return json.loads(completed.stdout)
 
 
 def git_contains(minimum: str, deployed: str) -> bool:
@@ -43,36 +35,21 @@ def git_contains(minimum: str, deployed: str) -> bool:
     ).returncode == 0
 
 
-def normalize_aliases(payload: Any) -> set[str]:
-    rows = payload.get("aliases", payload) if isinstance(payload, dict) else payload
-    aliases: set[str] = set()
-    if isinstance(rows, list):
-        for row in rows:
-            if isinstance(row, str):
-                aliases.add(row.lower())
-            elif isinstance(row, dict):
-                value = row.get("alias") or row.get("name")
-                if value:
-                    aliases.add(str(value).lower())
-    return aliases
+def serving_revision(service: dict[str, Any]) -> str:
+    live = [row for row in service.get("status", {}).get("traffic", []) if int(row.get("percent") or 0) > 0]
+    if len(live) != 1 or int(live[0]["percent"]) != 100 or not live[0].get("revisionName"):
+        raise RuntimeError("Expected exactly one Cloud Run revision serving 100% of traffic")
+    return str(live[0]["revisionName"])
 
 
-def normalize_envs(payload: Any) -> list[dict[str, Any]]:
-    if isinstance(payload, dict):
-        for key in ("envs", "environmentVariables", "data"):
-            value = payload.get(key)
-            if isinstance(value, list):
-                return [row for row in value if isinstance(row, dict)]
-    return []
-
-
-def has_production_target(row: dict[str, Any]) -> bool:
-    target = row.get("target")
-    if target == "production":
-        return True
-    if isinstance(target, list) and "production" in target:
-        return True
-    return bool(row.get("applyToAllCustomEnvironments")) and target is None
+def service_hosts(service: dict[str, Any], mapped: list[dict[str, Any]]) -> set[str]:
+    urls = [service.get("status", {}).get("url", "")]
+    urls += json.loads(service.get("metadata", {}).get("annotations", {}).get("run.googleapis.com/urls", "[]"))
+    name = service.get("metadata", {}).get("name")
+    hosts = {str(url).removeprefix("https://").rstrip("/").lower() for url in urls if url}
+    return hosts | {
+        str(row["metadata"]["name"]).lower() for row in mapped if row.get("spec", {}).get("routeName") == name
+    }
 
 
 def write_evidence(path: Path, evidence: dict[str, Any]) -> None:
@@ -81,109 +58,74 @@ def write_evidence(path: Path, evidence: dict[str, Any]) -> None:
 
 
 def main() -> int:
-    evidence_path = Path(os.getenv("VERCEL_EVIDENCE_PATH", "/tmp/vercel-production-evidence.json"))
+    evidence_path = Path(os.getenv("DEPLOYMENT_EVIDENCE_PATH", "/tmp/production-deployment-evidence.json"))
     evidence: dict[str, Any] = {
-        "protocol": "vercel_production_release_gate_v1",
+        "protocol": "cloud_run_production_release_gate_v1",
         "checked_environment_variable_values": False,
         "secret_values_recorded": False,
         "result": "pending",
     }
     try:
-        token = required("VERCEL_TOKEN")
-        project_id = required("VERCEL_PROJECT_ID")
-        team_id = os.getenv("VERCEL_TEAM_ID", "").strip()
-        production_domain = required("VERCEL_PRODUCTION_DOMAIN").lower().removeprefix("https://").rstrip("/")
+        name = required("CLOUD_RUN_SERVICE")
+        scope = [f"--project={required('GCP_PROJECT')}", f"--region={required('GCP_REGION')}"]
+        domain = required("PRODUCTION_DOMAIN").lower().removeprefix("https://").rstrip("/")
         minimum_commit = required("EXPECTED_MINIMUM_COMMIT")
-        required_envs = {
-            item.strip() for item in required("VERCEL_REQUIRED_ENV_NAMES").split(",") if item.strip()
-        }
+        required_envs = {item.strip() for item in required("REQUIRED_ENV_NAMES").split(",") if item.strip()}
 
-        deployments = api_get(
-            f"/v6/deployments?projectId={urllib.parse.quote(project_id)}&target=production&state=READY&limit=20",
-            token,
-            team_id,
+        service = gcloud("run", "services", "describe", name, *scope)
+        revision_name = serving_revision(service)
+        revision = gcloud("run", "revisions", "describe", revision_name, *scope)
+        ready = any(
+            row.get("type") == "Ready" and row.get("status") == "True"
+            for row in revision.get("status", {}).get("conditions", [])
         )
-        rows = deployments.get("deployments", []) if isinstance(deployments, dict) else []
-        if not rows:
-            raise RuntimeError("No READY Vercel production deployment found")
-        rows = sorted(
-            [row for row in rows if isinstance(row, dict)],
-            key=lambda row: int(row.get("created") or row.get("createdAt") or 0),
-            reverse=True,
-        )
-        deployment = rows[0]
-        deployment_id = str(deployment.get("uid") or deployment.get("id") or "").strip()
-        if not deployment_id:
-            raise RuntimeError("Production deployment has no ID")
-        state = str(deployment.get("readyState") or deployment.get("state") or "").upper()
-        target = str(deployment.get("target") or "").lower()
-        if state != "READY" or target != "production":
-            raise RuntimeError(f"Latest deployment is not READY production: state={state}, target={target}")
+        if not ready:
+            raise RuntimeError(f"Serving revision {revision_name} is not Ready")
 
-        detail = api_get(f"/v13/deployments/{urllib.parse.quote(deployment_id)}", token, team_id)
-        if not isinstance(detail, dict):
-            raise RuntimeError("Vercel deployment detail response is invalid")
-        meta = detail.get("meta") if isinstance(detail.get("meta"), dict) else {}
-        git_source = detail.get("gitSource") if isinstance(detail.get("gitSource"), dict) else {}
-        deployed_commit = str(
-            meta.get("githubCommitSha")
-            or meta.get("gitCommitSha")
-            or git_source.get("sha")
-            or ""
-        ).strip()
+        deployed_commit = str(revision.get("metadata", {}).get("labels", {}).get("commit-sha") or "")
         if len(deployed_commit) != 40:
-            raise RuntimeError("Vercel deployment does not expose a 40-character Git commit SHA")
+            raise RuntimeError("Serving revision has no 40-character commit-sha label")
         if not git_contains(minimum_commit, deployed_commit):
-            raise RuntimeError(
-                f"Deployed commit {deployed_commit} does not contain required commit {minimum_commit}"
-            )
+            raise RuntimeError(f"Deployed commit {deployed_commit} does not contain required commit {minimum_commit}")
 
-        alias_payload = api_get(f"/v2/deployments/{urllib.parse.quote(deployment_id)}/aliases", token, team_id)
-        aliases = normalize_aliases(alias_payload)
-        if production_domain not in aliases:
-            raise RuntimeError(
-                f"Production domain {production_domain} is not assigned to deployment {deployment_id}"
-            )
+        hosts = service_hosts(service, [])
+        if domain not in hosts:
+            # Only custom domains need the mapping list, so the default URL works without that permission.
+            hosts = service_hosts(service, gcloud("beta", "run", "domain-mappings", "list", *scope))
+        if domain not in hosts:
+            raise RuntimeError(f"Production domain {domain} is not assigned to service {name}")
 
-        env_payload = api_get(f"/v10/projects/{urllib.parse.quote(project_id)}/env?decrypt=false", token, team_id)
-        env_rows = normalize_envs(env_payload)
-        production_env_names = {
-            str(row.get("key") or "") for row in env_rows if has_production_target(row)
+        present = {
+            str(row.get("name")) for row in revision.get("spec", {}).get("containers", [{}])[0].get("env", [])
         }
-        missing_envs = sorted(required_envs - production_env_names)
-        if missing_envs:
-            raise RuntimeError(f"Missing Vercel Production environment variable names: {missing_envs}")
+        # Either name carries the database connection string.
+        if "CLOUD_SQL_DATABASE_URL" in present:
+            present.add("DATABASE_URL")
+        missing = sorted(required_envs - present)
+        if missing:
+            raise RuntimeError(f"Missing Cloud Run environment variable names: {missing}")
 
         evidence.update({
-            "deployment_id": deployment_id,
-            "deployment_state": state,
-            "deployment_target": target,
-            "deployment_url": str(detail.get("url") or deployment.get("url") or ""),
+            "service": name,
+            "revision": revision_name,
+            "image": revision["spec"]["containers"][0].get("image"),
             "deployed_commit": deployed_commit,
             "required_minimum_commit": minimum_commit,
             "minimum_commit_contained": True,
-            "production_domain": production_domain,
-            "production_domain_alias_matches": True,
+            "production_domain": domain,
+            "production_domain_matches": True,
             "required_environment_variable_names": sorted(required_envs),
-            "production_environment_variable_names_present": sorted(required_envs),
             "result": "success",
         })
         write_evidence(evidence_path, evidence)
-        print(f"Vercel production deployment {deployment_id} contains {minimum_commit} and owns {production_domain}")
+        print(f"Cloud Run revision {revision_name} contains {minimum_commit} and serves {domain}")
         return 0
     except Exception as error:
-        evidence.update({
-            "result": "failure",
-            "error_type": type(error).__name__,
-            "error": str(error),
-        })
+        evidence.update({"result": "failure", "error_type": type(error).__name__, "error": str(error)})
         write_evidence(evidence_path, evidence)
-        raise
+        print(f"::error::{type(error).__name__}: {error}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
-    try:
-        raise SystemExit(main())
-    except Exception as error:
-        print(f"ERROR: {type(error).__name__}: {error}", file=sys.stderr)
-        raise SystemExit(1)
+    raise SystemExit(main())

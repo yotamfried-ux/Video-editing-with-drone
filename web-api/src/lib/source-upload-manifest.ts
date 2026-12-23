@@ -1,4 +1,4 @@
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { dbClient } from '@/lib/database';
 
 export class SourceUploadManifestError extends Error {
   constructor(message: string, readonly status: number) {
@@ -75,7 +75,7 @@ function sourceUploadSession(row: SourceUploadRow): SourceUploadSession {
 export async function findSourceUploadByClientUploadId(
   clientUploadId: string,
 ): Promise<SourceUploadSession | null> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from('source_uploads')
     .select(SOURCE_SESSION_COLUMNS)
     .eq('client_upload_id', clientUploadId)
@@ -93,7 +93,7 @@ export async function createSinglePutSourceManifest(
     throw new SourceUploadManifestError('Single-PUT source size must be a positive integer', 400);
   }
   const now = new Date().toISOString();
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from('source_uploads')
     .insert({
       client_upload_id: input.clientUploadId,
@@ -130,7 +130,7 @@ export async function registerSourceUploadBatchMembership(
   sourceKind: 'operator' | 'android_external' | 'gallery' | 'api',
   groupingKind: 'unassigned' | 'one_athlete' | 'session_multiple_athletes' | 'other',
 ): Promise<void> {
-  const { error } = await supabaseAdmin.rpc('register_source_upload_batch_membership', {
+  const { error } = await dbClient.rpc('register_source_upload_batch_membership', {
     p_upload_id: uploadId,
     p_source_kind: sourceKind,
     p_grouping_kind: groupingKind,
@@ -158,7 +158,7 @@ export async function createSourceUploadManifests(
     status: 'uploading',
     updated_at: now,
   }));
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from('source_uploads')
     .insert(rows)
     .select('id,storage_key');
@@ -177,7 +177,7 @@ export async function markSourceUploadVerified(storageKey: string, verifiedSizeB
   verifiedAt: string;
   status: 'verified';
 }> {
-  const { data, error } = await supabaseAdmin.rpc('verify_source_upload', {
+  const { data, error } = await dbClient.rpc('verify_source_upload', {
     p_storage_key: storageKey,
     p_verified_size_bytes: verifiedSizeBytes,
   });

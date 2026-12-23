@@ -40,7 +40,7 @@ Evidence: `test_repair_lifecycle_contract`, `test_reprocess_binding_contract`, `
   replaces the bytes under the same storage id while the previous run's PASS row stayed valid until the new run wrote
   its own. In that window, or if the new row's write failed, the approval API could approve bytes final QA had not
   graded. `integrations/r2_storage.upload_draft` now first revokes the key's authority
-  (`supabase_uploader.revoke_draft_publishability`: not publishable, no QA evidence, a reason the Review screen shows);
+  (`reel_store.revoke_draft_publishability`: not publishable, no QA evidence, a reason the Review screen shows);
   if the revocation cannot be recorded, the object is not replaced. Contract:
   `scripts/test_review_replacement_invalidation_contract.py` (red before the change, green after).
   No web-api, mobile or schema change.

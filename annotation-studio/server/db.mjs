@@ -225,7 +225,7 @@ const NO_DELETE = ['source_sports', 'sources', 'athletes', 'source_locations', '
  * scripts/gt-migrate.mjs with an admin connection, never by the running app — otherwise local SQLite under `home`.
  */
 /**
- * TLS for a hosted PostgreSQL (Supabase pooler). With STUDIO_DB_CA (the provider's CA certificate, PEM) the server
+ * TLS for a hosted PostgreSQL (database pooler). With STUDIO_DB_CA (the provider's CA certificate, PEM) the server
  * certificate and host name are verified (verify-full); with STUDIO_DB_SSL=require the link is encrypted without
  * verification (until the CA is supplied); otherwise no TLS settings (local PostgreSQL / tests).
  */

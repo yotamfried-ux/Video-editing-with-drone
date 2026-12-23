@@ -1,4 +1,5 @@
-import { supabaseAdmin } from '@/lib/supabase-admin';
+import { sendFollowedAthleteEmail } from './email';
+import { dbClient } from '@/lib/database';
 
 /**
  * Persistent athletes (non-biometric). The pipeline links reels of one athlete inside one session. Across
@@ -67,41 +68,39 @@ export function suggestMerges(athletes: AthleteSummary[]): MergeSuggestion[] {
 }
 
 /**
- * Tell every follower of `athleteId` about `reelId`, once. The insert into athlete_follow_notifications is the
- * claim: a pair that was already notified conflicts and is skipped. Push failures are swallowed.
+ * E-mail every follower of `athleteId` about `reelId`, once. The insert into athlete_follow_notifications is the
+ * claim: a pair that was already told conflicts and is skipped. A message that could not be sent gives its claim
+ * back, so the next attempt tries again. Returns how many people were told.
  */
-export async function notifyFollowers(athleteId: string, reelId: string): Promise<number> {
-  const { data: follows } = await supabaseAdmin
+export async function notifyFollowers(
+  athleteId: string,
+  reelId: string,
+  send: typeof sendFollowedAthleteEmail = sendFollowedAthleteEmail,
+): Promise<number> {
+  const { data: follows } = await dbClient
     .from('athlete_follows')
-    .select('id,user_id')
+    .select('id,user_id,source_reel_id')
     .eq('athlete_id', athleteId);
   if (!follows?.length) return 0;
-  const { data: reel } = await supabaseAdmin.from('reels').select('token').eq('id', reelId).maybeSingle();
+  const { data: reel } = await dbClient.from('reels').select('token').eq('id', reelId).maybeSingle();
+  if (!reel?.token) return 0;
   let notified = 0;
   for (const follow of follows) {
-    const { error } = await supabaseAdmin
+    const { data: user } = await dbClient.from('app_users').select('email').eq('id', follow.user_id).maybeSingle();
+    if (!user?.email) continue;
+    const { error } = await dbClient
       .from('athlete_follow_notifications')
       .insert({ follow_id: follow.id, reel_id: reelId });
     if (error) continue;
-    notified += 1;
-    const { data: pushTokens } = await supabaseAdmin
-      .from('push_tokens')
-      .select('token')
-      .eq('user_id', follow.user_id);
-    const messages = (pushTokens ?? [])
-      .filter((row) => row.token)
-      .map((row) => ({
-        to: row.token,
-        title: 'New clip of an athlete you follow',
-        body: 'A new SportReel clip is ready to preview.',
-        data: { screen: 'reel', token: reel?.token ?? null },
-      }));
-    if (messages.length) {
-      await fetch('https://exp.host/--/api/v2/push/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(messages),
-      }).catch(() => {});
+    const { data: source } = follow.source_reel_id
+      ? await dbClient.from('reels').select('token').eq('id', follow.source_reel_id).maybeSingle()
+      : { data: null };
+    try {
+      await send(String(user.email), String(reel.token), source?.token ? String(source.token) : null);
+      notified += 1;
+    } catch (sendError) {
+      console.error('Follower e-mail failed:', sendError instanceof Error ? sendError.message : 'unknown error');
+      await dbClient.from('athlete_follow_notifications').delete().eq('follow_id', follow.id).eq('reel_id', reelId);
     }
   }
   return notified;

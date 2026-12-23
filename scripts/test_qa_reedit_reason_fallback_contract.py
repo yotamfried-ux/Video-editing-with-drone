@@ -4,7 +4,7 @@ GAP-012 real-run validation (run 28938769332).
 
 pipeline/multi_person_clip_gate.py attaches `defects` to a qa_gate dict but
 never sets `approval_blocked_reasons` or `review_required_reasons` on it.
-integrations/supabase_uploader.py must still persist non-empty
+integrations/reel_store.py must still persist non-empty
 approval_blocked_reasons for a qa_blocked task by deriving reasons from the
 defects themselves.
 """
@@ -17,27 +17,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-# Stub the `supabase` pip package and the `config` package's real settings
-# module so this test can run without either installed (this contract test
-# intentionally stays dependency-light, matching the other
-# scripts/test_*_contract.py checks run in operator-smoke-check.yml, which
-# does not install requirements.txt). Stubbing `supabase` also sidesteps
-# ROOT/supabase/ (the migrations directory) shadowing the real package when
-# ROOT is on sys.path.
-if "supabase" not in sys.modules:
-    _fake_supabase_module = types.ModuleType("supabase")
-    _fake_supabase_module.create_client = lambda *_a, **_k: None
-    _fake_supabase_module.Client = object
-    sys.modules["supabase"] = _fake_supabase_module
-
+# Stub the `config` package's settings so this test runs without requirements.txt
+# (operator-smoke-check.yml does not install it).
 if "config" not in sys.modules:
     _fake_config_module = types.ModuleType("config")
-    _fake_config_module.SUPABASE_URL = "http://example.invalid"
-    _fake_config_module.SUPABASE_SERVICE_KEY = "test-key"
+    _fake_config_module.DB_REST_URL = "http://example.invalid"
+    _fake_config_module.DB_REST_KEY = "test-key"
     _fake_config_module.APP_DOMAIN = "example.invalid"
     sys.modules["config"] = _fake_config_module
 
-from integrations import supabase_uploader  # noqa: E402
+from integrations import reel_store  # noqa: E402
 
 
 class _Result:
@@ -125,9 +114,9 @@ def _multi_person_gate_qa_gate() -> dict:
 
 def main() -> int:
     fake = _FakeClient()
-    supabase_uploader._client = fake
+    reel_store._client = fake
 
-    supabase_uploader.upsert_qa_reedit_task(
+    reel_store.upsert_qa_reedit_task(
         "DRAFT_test_20260708.mp4", _multi_person_gate_qa_gate()
     )
 

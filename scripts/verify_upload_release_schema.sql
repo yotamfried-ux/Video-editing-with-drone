@@ -177,7 +177,7 @@ with checks(item, ok) as (
         '20260723_source_upload_local_cleanup_evidence.sql',
         '20260723_upload_batch_verified_gate.sql',
         '20260723_upload_start_idempotency.sql',
-        '20260918_supabase_rate_limit.sql',
+        '20260918_api_rate_limit.sql',
         '20260918_remove_residual_biometric_functions.sql'
       )
     )),

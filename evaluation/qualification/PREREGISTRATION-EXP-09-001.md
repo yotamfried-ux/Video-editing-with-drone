@@ -3,7 +3,7 @@
 - **Purpose:** first end-to-end product proof of the current code on the 24 GT sources: identity (FIX-PQ-08-003
   singleton-pair merge, 0097+0115), selection/boundaries, render, reel QA — with rendered MP4s inspected against GT.
 - **Isolation (proven by the free dry run 44078257676, q9-dry-02):** namespace qualification/<run_id>/, 52/52 R2
-  writes inside it, 204 Supabase writes blocked (none sent), production fingerprint identical before/after.
+  writes inside it, 204 database writes blocked (none sent), production fingerprint identical before/after.
 - **Code:** branch head at dispatch (executed SHA = workflow head_sha). **Model:** production defaults
   (GEMINI_MODEL var / gemini-2.5-pro analysis via cache, gemini-2.5-flash consensus + QA). **Cache:** restored, never saved.
 - **Budget:** hard cap SPORTREEL_LLM_BUDGET_USD = 1.20 (pre-call check incl. $0.05 reserve); cycle-9 remainder $1.62.

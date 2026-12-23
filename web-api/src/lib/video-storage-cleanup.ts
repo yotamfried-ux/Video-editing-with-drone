@@ -7,8 +7,8 @@
  * Scope is fixed here on the server; callers can never choose a bucket or key.
  *  - R2: video-extension objects under the pipeline prefixes only.
  *  - R2: incomplete multipart uploads (aborted via the S3 API).
- *  - Supabase Storage `reels` bucket: video-extension objects (Storage API,
- *    never SQL on storage.objects).
+ *  - R2 `reels/`: the published clips that nobody bought. A clip that was paid for, or that somebody
+ *    is paying for right now, keeps its files.
  *  - DB: active references are neutralized by one atomic RPC; history is kept.
  * Never touched: users/auth/profiles, athlete photos, non-video R2 objects,
  * metadata/, original source videos under raw/ and processed/ (permanent, reported not deleted),
@@ -29,12 +29,12 @@ export const R2_VIDEO_PREFIXES = [
 ] as const;
 export const R2_SOURCE_PREFIXES = ['raw/', 'processed/'] as const;
 export const R2_PROTECTED_PREFIXES = ['metadata/'] as const;
-export const SUPABASE_VIDEO_BUCKET = 'reels';
-export const SUPABASE_PROTECTED_BUCKETS = ['athlete_photos'] as const;
+export const REELS_BUCKET = 'reels';
+export const PROTECTED_BUCKETS = ['athlete_photos'] as const;
 export const VIDEO_EXTENSIONS = ['.mp4', '.mov', '.avi', '.mkv', '.m4v', '.mts', '.mxf'] as const;
 
 const DELETE_CONCURRENCY = 8;
-const SUPABASE_REMOVE_BATCH = 50;
+const REMOVE_BATCH = 50;
 
 export type SbFile = { path: string; size: number | null };
 
@@ -43,8 +43,10 @@ export interface CleanupStorage {
   listR2Multipart(): Promise<R2MultipartUpload[]>;
   deleteR2Object(key: string): Promise<void>;
   abortR2Multipart(key: string, uploadId: string): Promise<void>;
-  listSupabaseFiles(bucket: string): Promise<SbFile[]>;
-  removeSupabaseFiles(bucket: string, paths: string[]): Promise<void>;
+  listStoredFiles(bucket: string): Promise<SbFile[]>;
+  /** Keys of clips that customers bought or are buying. Must throw when it cannot tell. */
+  listPaidVideoKeys(): Promise<string[]>;
+  removeStoredFiles(bucket: string, paths: string[]): Promise<void>;
 }
 
 export interface CleanupDatabase {
@@ -70,6 +72,8 @@ export type Inventory = {
   r2_unscoped_video_keys: string[];
   r2_multipart: R2MultipartUpload[];
   reels_video_paths: string[];
+  /** Files of clips that customers bought or are buying. Never deleted. */
+  paid_video_keys: string[];
   reels_non_video_total: number;
   protected_bucket_counts: Record<string, number>;
 };
@@ -81,8 +85,9 @@ export type InventorySummary = {
   r2_non_video_objects: number;
   r2_unscoped_video_objects: number;
   r2_incomplete_multipart: number;
-  supabase_reels_videos: number;
-  supabase_reels_non_video: number;
+  stored_reels_videos: number;
+  paid_videos_kept: number;
+  stored_reels_non_video: number;
   protected_bucket_counts: Record<string, number>;
   total_removable: number;
 };
@@ -96,11 +101,12 @@ export const isInScopeR2VideoKey = (key: string) =>
   !isProtectedR2Key(key) && !isSourceR2Key(key) && R2_VIDEO_PREFIXES.some((p) => key.startsWith(p)) && isVideoName(key) && !key.includes('..');
 
 export async function takeInventory(storage: CleanupStorage): Promise<Inventory> {
+  const paid = new Set(await storage.listPaidVideoKeys());
   const [objects, multipart, reels, ...protectedFiles] = await Promise.all([
     storage.listR2All(),
     storage.listR2Multipart(),
-    storage.listSupabaseFiles(SUPABASE_VIDEO_BUCKET),
-    ...SUPABASE_PROTECTED_BUCKETS.map((b) => storage.listSupabaseFiles(b)),
+    storage.listStoredFiles(REELS_BUCKET),
+    ...PROTECTED_BUCKETS.map((b) => storage.listStoredFiles(b)),
   ]);
   const inv: Inventory = {
     r2_video_keys: [],
@@ -109,13 +115,15 @@ export async function takeInventory(storage: CleanupStorage): Promise<Inventory>
     r2_non_video_total: 0,
     r2_unscoped_video_keys: [],
     r2_multipart: multipart.filter((u) => !isProtectedR2Key(u.key)),
-    reels_video_paths: reels.filter((f) => isVideoName(f.path)).map((f) => f.path),
+    reels_video_paths: reels.filter((f) => isVideoName(f.path) && !paid.has(f.path)).map((f) => f.path),
+    paid_video_keys: [...new Set([...objects.map((o) => o.key), ...reels.map((f) => f.path)])].filter((key) => paid.has(key)),
     reels_non_video_total: reels.filter((f) => !isVideoName(f.path)).length,
     protected_bucket_counts: Object.fromEntries(
-      SUPABASE_PROTECTED_BUCKETS.map((b, i) => [b, protectedFiles[i].length]),
+      PROTECTED_BUCKETS.map((b, i) => [b, protectedFiles[i].length]),
     ),
   };
   for (const o of objects) {
+    if (paid.has(o.key)) continue;
     if (isInScopeR2VideoKey(o.key)) {
       inv.r2_video_keys.push(o.key);
       inv.r2_video_bytes += o.size ?? 0;
@@ -138,8 +146,9 @@ export function summarize(inv: Inventory): InventorySummary {
     r2_non_video_objects: inv.r2_non_video_total,
     r2_unscoped_video_objects: inv.r2_unscoped_video_keys.length,
     r2_incomplete_multipart: inv.r2_multipart.length,
-    supabase_reels_videos: inv.reels_video_paths.length,
-    supabase_reels_non_video: inv.reels_non_video_total,
+    stored_reels_videos: inv.reels_video_paths.length,
+    paid_videos_kept: inv.paid_video_keys.length,
+    stored_reels_non_video: inv.reels_non_video_total,
     protected_bucket_counts: inv.protected_bucket_counts,
     total_removable: inv.r2_video_keys.length + inv.r2_multipart.length + inv.reels_video_paths.length,
   };
@@ -189,13 +198,16 @@ export async function deleteStep(
   }, stop);
 
   const batches: string[][] = [];
-  for (let i = 0; i < inv.reels_video_paths.length; i += SUPABASE_REMOVE_BATCH) {
-    batches.push(inv.reels_video_paths.slice(i, i + SUPABASE_REMOVE_BATCH));
+  for (let i = 0; i < inv.reels_video_paths.length; i += REMOVE_BATCH) {
+    batches.push(inv.reels_video_paths.slice(i, i + REMOVE_BATCH));
   }
   await mapLimit(batches, 1, async (paths) => {
-    if (!paths.every(isVideoName)) throw new Error('Refusing to remove a non-video Supabase object');
-    await storage.removeSupabaseFiles(SUPABASE_VIDEO_BUCKET, paths);
-    totals.reels_removed += paths.length;
+    if (!paths.every(isVideoName)) throw new Error('Refusing to remove a non-video stored object');
+    // Asked again for every batch: somebody may have started to pay since the inventory was taken.
+    const paid = new Set(await storage.listPaidVideoKeys());
+    const removable = paths.filter((path) => !paid.has(path));
+    await storage.removeStoredFiles(REELS_BUCKET, removable);
+    totals.reels_removed += removable.length;
   }, stop);
 
   return totals;
@@ -223,7 +235,7 @@ export async function verifyClean(
   const failures: string[] = [];
   if (remaining.r2_video_objects > 0) failures.push(`${remaining.r2_video_objects} R2 video object(s) remain`);
   if (remaining.r2_incomplete_multipart > 0) failures.push(`${remaining.r2_incomplete_multipart} incomplete multipart upload(s) remain`);
-  if (remaining.supabase_reels_videos > 0) failures.push(`${remaining.supabase_reels_videos} Supabase reels video(s) remain`);
+  if (remaining.stored_reels_videos > 0) failures.push(`${remaining.stored_reels_videos} database reels video(s) remain`);
   for (const key of ACTIVE_ZERO_KEYS) {
     if (active[key] > 0) failures.push(`${active[key]} active DB reference(s) remain in ${key}`);
   }
@@ -232,7 +244,8 @@ export async function verifyClean(
     if ((remaining.protected_bucket_counts[bucket] ?? 0) < count) failures.push(`protected bucket ${bucket} lost objects`);
   }
   if (remaining.r2_non_video_objects < before.r2_non_video_objects) failures.push('non-video R2 objects were lost');
-  if (remaining.supabase_reels_non_video < before.supabase_reels_non_video) failures.push('non-video reels objects were lost');
+  if (remaining.paid_videos_kept < (before.paid_videos_kept ?? 0)) failures.push('files of paid clips were lost');
+  if (remaining.stored_reels_non_video < before.stored_reels_non_video) failures.push('non-video reels objects were lost');
   return { ok: failures.length === 0, failures, remaining, active_state: active };
 }
 

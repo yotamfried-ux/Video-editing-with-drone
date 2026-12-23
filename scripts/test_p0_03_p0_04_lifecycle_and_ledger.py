@@ -32,6 +32,8 @@ from scripts import build_candidate_decision_ledger as ledger_builder
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _qualification_fixture import qualify_map  # noqa: E402
 
+policy._render_decodes = lambda path: True  # the fixtures are not video files; their specs are given, not probed
+
 
 class TestP03P04LifecycleAndLedger(unittest.TestCase):
     def setUp(self):

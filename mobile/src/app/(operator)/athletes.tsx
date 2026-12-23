@@ -71,7 +71,7 @@ export default function OperatorAthletesScreen() {
                 '/api/operator/athletes/merge',
                 { method: 'POST', body: JSON.stringify({ from: from.id, into: into.id }) },
               );
-              showAlert('Merged', `${result.reels_moved} clip(s) moved, ${result.notified} follower notification(s) sent.`);
+              showAlert('Merged', `${result.reels_moved} clip(s) moved, ${result.notified} follower(s) e-mailed.`);
               await load();
             } catch (e) {
               showAlert('Merge failed', e instanceof Error ? e.message : 'Please try again.');
@@ -85,7 +85,7 @@ export default function OperatorAthletesScreen() {
   };
 
   return (
-    <SafeArea>
+    <SafeArea width="operator">
       <ScrollView contentContainerStyle={styles.content}>
         <OperatorNav />
         <Text variant="display">Athletes</Text>

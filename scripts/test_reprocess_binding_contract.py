@@ -31,7 +31,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-sys.modules.setdefault("supabase", types.SimpleNamespace(create_client=lambda *a, **k: None, Client=object))
 
 SHA_A = "sha256:" + "a" * 64
 SHA_A2 = "sha256:" + "c" * 64  # same file name, different content
@@ -257,12 +256,12 @@ class FakeTable:
 
 
 def task_refresh_tests() -> None:
-    from integrations import supabase_uploader as up
+    from integrations import reel_store as up
     from pipeline.reprocess_binding import classify_binding, MODE_MISSING
 
     b = binding_for([act(10, 18)])
     fake = FakeTable({"t1": {"draft_name": "DRAFT_A.mp4", "status": "qa_blocked", **b}})
-    up._supabase = fake.client
+    up._db = fake.client
     gate = {"qa_review_required": True, "defects": [{"type": "PREMATURE_CUT"}]}
     up.upsert_qa_reedit_task("DRAFT_A.mp4", gate, binding={})
     t = fake.rows["t1"]
@@ -277,7 +276,7 @@ def task_refresh_tests() -> None:
     check(fake.rows["t1"] == before, "B5: a promoted task was overwritten by a QA refresh")
     # concurrent insert: the unique index rejects the second writer, which refreshes instead
     fake2 = FakeTable({})
-    up._supabase = fake2.client
+    up._db = fake2.client
     saved = up._active_reedit_task
     calls = {"n": 0}
 
@@ -298,10 +297,10 @@ def task_refresh_tests() -> None:
 
 
 def close_tests() -> None:
-    from integrations import supabase_uploader as up
+    from integrations import reel_store as up
     fake = FakeTable({"r1": {"status": "queued", "last_pipeline_run_id": "run-A"},
                       "r2": {"status": "queued", "last_pipeline_run_id": "other"}})
-    up._supabase = fake.client
+    up._db = fake.client
     ok = {"verified": True, "binding_mode": "athlete_and_output_bound", "reason": "", "repair_output_sha256": OUT_NEW}
     written = up.close_reprocess_requests({"r1": ok, "r2": ok}, "run-A")
     check(written == {"r1": "done", "r2": "close_not_applied"}, f"B6: closure report {written}")
@@ -310,7 +309,7 @@ def close_tests() -> None:
 
 
 def recovery_tests() -> None:
-    from integrations import supabase_uploader as up
+    from integrations import reel_store as up
     now = datetime(2026, 11, 16, 12, 0, tzinfo=timezone.utc)
     old = (now - timedelta(hours=7)).isoformat()
     recent = (now - timedelta(minutes=5)).isoformat()
@@ -326,7 +325,7 @@ def recovery_tests() -> None:
               "run-silent": {"status": "running", "updated_at": old},
               "run-live": {"status": "running", "updated_at": recent}},
         fail_ids={"boom"})
-    up._supabase = fake.client
+    up._db = fake.client
     report = up.recover_stale_reprocess("run-me", now=now)
     expected = {"finished": "pending", "exhausted": "failed_max_attempts", "silent": "pending",
                 "live": "owner_still_running", "orphan": "pending", "boom": "close_failed"}
@@ -344,7 +343,7 @@ def recovery_tests() -> None:
 
 
 def orchestrator_tests() -> None:
-    from integrations import supabase_uploader as up
+    from integrations import reel_store as up
     from pipeline import orchestrator
 
     b = binding_for([act(10, 18, track="7")])

@@ -1,7 +1,7 @@
 # שלב 1 — דוח חקירה (קריאה בלבד): מצב סרטוני המקור והפייפליין
 
-תאריך: 2026-10-31 · ענף: `ccr-5ce1d535-e7mo2b` (PR #312) · שום פעולה לא שינתה R2, Supabase או Production.
-מקורות הראיות: קריאת קוד המאגר; שאילתות **מצטברות בלבד** (ספירות/סכומים, בלי תוכן משתמשים) מול Supabase של SportReel דרך חיבור קריאה.
+תאריך: 2026-10-31 · ענף: `ccr-5ce1d535-e7mo2b` (PR #312) · שום פעולה לא שינתה R2, מסד הנתונים או Production.
+מקורות הראיות: קריאת קוד המאגר; שאילתות **מצטברות בלבד** (ספירות/סכומים, בלי תוכן משתמשים) מול מסד הנתונים של SportReel דרך חיבור קריאה.
 סטטוסים: **PASS / FAIL / BLOCKED / NOT_TESTED**.
 
 ## 1. מה קורה לסרטון מהרגע שמעלים אותו (לפני התיקון)
@@ -13,13 +13,13 @@
 | **סיום עיבוד** | **`mark_as_processed` = העתקה מאומתת ל-`processed/` ואז מחיקת המקור מ-`raw/`** (commit `6614f6c`: "moves sources on") | `r2_batch_scope.py` (לפני התיקון), `integrations/r2_storage.py: move_object_verified` |
 | טיוטות | `review/` → אחרי אישור מפעיל `approved/` (העברה) → `pending_payment/`, `previews/` | `operator-draft-approve.ts:101` |
 | Reset/Rerun | מחזיר מ-`processed/` ל-`raw/` (העתקה מאומתת ואז מחיקת העותק ב-`processed/`), מוחק `review/` (ו-`approved/` ב-full clean) | `scripts/reset_and_rerun.py` |
-| **Cleanup** (`DELETE_OLD_VIDEOS`) | מוחק **כל** סרטון תחת `raw/ processed/ review/ approved/ pending_payment/ pending_uploads/ previews/` + סרטוני Supabase `reels` + מנטרל שורות DB | `web-api/src/lib/video-storage-cleanup.ts` |
+| **Cleanup** (`DELETE_OLD_VIDEOS`) | מוחק **כל** סרטון תחת `raw/ processed/ review/ approved/ pending_payment/ pending_uploads/ previews/` + סרטוני מסד הנתונים `reels` + מנטרל שורות DB | `web-api/src/lib/video-storage-cleanup.ts` |
 | **Dedup** | באצ'-סקופ: מחיקת המקור "הישן" מ-`raw/`; ללא באצ' — נשמר | `pipeline/source_upload_dedup.py` (לפני התיקון) |
 | סקריפטי QA | מחיקות נקודתיות של אובייקטי בדיקה | ראה סעיף 4 |
 
 **מסקנה:** המצב הקודם **הוציא את המקור מ-`raw/`** בכל הרצה מוצלחת (ראיה מקומית: `test_stage_folder_flow_e2e` על שרת S3 אמיתי, לפני התיקון: "every source ends flat in processed/, raw/ is empty"). בנוסף Cleanup ו-Dedup יכלו למחוק מקור בפועל.
 
-## 2. מה קיים כיום — רשומות קבועות ב-Supabase (`source_uploads`)
+## 2. מה קיים כיום — רשומות קבועות במסד הנתונים (`source_uploads`)
 
 | קבוצה | כמות | נפח | הערות |
 |---|---|---|---|
