@@ -7,7 +7,7 @@
 | preflight | Configuration present, commit is the head of `main`, not already live | Nothing was changed |
 | verify | App and API type checks and tests, database tests on a fresh PostgreSQL, operator access test | Nothing was changed |
 | build | Web image (`web-api/Dockerfile`, includes the app's web build) and pipeline image (`Dockerfile.pipeline`) | Nothing was changed |
-| migrations | `scripts/apply_upload_release_migrations.py --since 20261218`, recorded in `public.sportreel_release_migrations` | The failed file is rolled back |
+| migrations | `scripts/apply_upload_release_migrations.py --since 20261218`, recorded in `public.sportreel_release_migrations` | The failed file is rolled back. A pending file that needs the owner stops the release: see [Database migrations](#database-migrations) |
 | pipeline job | New image, one task, no automatic retry, then a `smoke` execution (no footage, no paid API) | The previous image is restored |
 | web service | New revision without traffic, `scripts/live_check.py` against it, then all traffic | Users stay on, or return to, the previous revision |
 | live tests | `scripts/live_check.py` and `scripts/live_browser_check.cjs` against the public address | The run is marked failed |
@@ -44,6 +44,21 @@ No key is stored in GitHub: the workflow signs in with Workload Identity Federat
 Optional variables, with their defaults in the workflow: `GCP_PROJECT`, `GCP_REGION`, `CLOUD_RUN_SERVICE`, `PIPELINE_JOB`, `PIPELINE_TIMEOUT`, `PUBLIC_URL`, `ARTIFACT_REGISTRY`. After the domain cutover set `PUBLIC_URL` to the public domain.
 
 Other workflows that reach the database use the same sign-in through `.github/actions/gcp-database`. The provider accepts `main` only, so those workflows run from `main` only.
+
+## Database migrations
+
+The application's database user does not own the tables, so a release cannot change them: it only checks in `public.sportreel_release_migrations` that every migration was applied. The owner of the tables applies new ones, before the release.
+
+1. Write them as one SQL file, a single transaction that is safe to run again:
+
+   ```bash
+   python3 scripts/apply_upload_release_migrations.py --since 20261218 --write-owner-sql database/owner/first_release.sql
+   ```
+
+2. Run that file in `sportreel_db` as the owner, for example with `gcloud sql import sql d2r-shared-pg gs://<bucket>/first_release.sql --project=d2r-management --database=sportreel_db --user=<owner>`.
+3. Start the release again.
+
+`scripts/test_release_migrations_owner.py` checks the file against a real PostgreSQL.
 
 ## Check a deployed address
 
