@@ -23,3 +23,17 @@ fail. The reel that mixed riders was withheld, and so were the other two.
 
 It showed one fault: a clip of another sport in the same upload was rendered, checked and stored as the most common sport
 of the upload. Each reel now carries the sport of its own recordings.
+
+A second run on the same clip (2026-12-23) returned no reel: the analyzer reported jumps of 2-4 s, and every action
+under 5 s is dropped (`MIN_EVENT_SEC`, also in the prompt). That rule fits a wave and does not fit a jump. It needs
+labelled footage of short-action sports before it is changed. Until then other sports are **not** production ready.
+That run confirmed that surf clips in the same upload are not affected.
+
+## End check and start check on two rides that failed before
+
+Same run, clips 0203 and 0207 of internet-surf-1 (seen before, so this shows the fix and is not independent proof):
+
+| Clip | Before | After |
+|---|---|---|
+| 0203 | started 2.3 s late, ended 1.9 s early, withheld | exact at both ends, published, correct |
+| 0207 | started 1.5 s late | exact at both ends, published, correct |
