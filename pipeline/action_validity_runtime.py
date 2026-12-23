@@ -176,9 +176,11 @@ def _window(event: dict[str, Any]) -> tuple[float, float] | None:
     return None
 
 
-def _observable_window(start: float, end: float, detections: list[Any], track: Any, min_span: float) -> tuple[float, float]:
+def _observable_window(start: float, end: float, detections: list[Any], track: Any, min_span: float,
+                       seen_from: float | None = None) -> tuple[float, float]:
     """Clamp intentional setup/outcome edge padding (<=1.1s lead, <=1.6s tail) to the target's tracked span,
-    while preserving genuine mid-window tracking losses (>1.6s) so they still fail coverage."""
+    while preserving genuine mid-window tracking losses (>1.6s) so they still fail coverage. A longer lead is left out
+    only when the athlete was recognised in it (`seen_from`, pipeline.observed_onset): the tracked rest is judged here."""
     from pipeline.action_onset import stitched_actor_detections
     actor = stitched_actor_detections(detections, track)
     times = sorted(
@@ -189,7 +191,8 @@ def _observable_window(start: float, end: float, detections: list[Any], track: A
     if not times:
         return start, end
     obs_start, obs_end = start, end
-    if 0.0 < (times[0] - start) <= MAX_LEAD_PAD_SEC:
+    seen_in_lead = seen_from is not None and seen_from <= start + 0.1
+    if 0.0 < (times[0] - start) and (seen_in_lead or times[0] - start <= MAX_LEAD_PAD_SEC):
         obs_start = max(start, round(times[0], 3))
     if 0.0 < (end - times[-1]) <= MAX_TAIL_PAD_SEC:
         obs_end = min(end, round(times[-1], 3))
@@ -209,7 +212,9 @@ def observe_event(event: dict[str, Any], video_path: str, detections: list[Any],
     if window is None or track in (None, "") or not video_path or not os.path.exists(video_path):
         return {"prompt_version": av.PROMPT_VERSION, "verdict": av.UNCERTAIN, "basis": "no_window_track_or_media"}
     raw_start, raw_end = window
-    start, end = _observable_window(raw_start, raw_end, detections, track, float(policy.min_established_sec))
+    refinement = event.get("window_refinement") if isinstance(event.get("window_refinement"), dict) else {}
+    start, end = _observable_window(raw_start, raw_end, detections, track, float(policy.min_established_sec),
+                                    refinement.get("observed_running_from_sec"))
     plan = sample_plan(start, end)
     tol = max(0.3, plan["step_sec"] / 2)
     checks, grids = [], []

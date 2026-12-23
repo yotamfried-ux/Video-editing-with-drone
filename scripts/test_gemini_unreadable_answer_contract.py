@@ -24,6 +24,14 @@ class ServerError(Exception):
     pass
 
 
+class TransportError(Exception):
+    pass
+
+
+class RemoteProtocolError(TransportError):
+    """Same names as httpx: "Server disconnected without sending a response." ended a real call without a retry."""
+
+
 def check(cond: bool, message: str) -> None:
     if not cond:
         raise SystemExit(message)
@@ -46,6 +54,7 @@ def main() -> int:
     for answers, expected, used in (
         ([GOOD], GOOD, 1),
         ([ServerError("503 UNAVAILABLE"), GOOD], GOOD, 2),
+        ([RemoteProtocolError("Server disconnected without sending a response."), GOOD], GOOD, 2),
         ([GOOD[:20], GOOD], GOOD, 2),
         (["", GOOD], GOOD, 2),
         ([GOOD[:20], GOOD[:10]], GOOD[:10], 2),

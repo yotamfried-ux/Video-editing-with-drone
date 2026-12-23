@@ -540,6 +540,9 @@ def _is_transient_gemini_error(exc: Exception) -> bool:
     """
     if type(exc).__name__ in {"ServerError", "InternalServerError", "ServiceUnavailable", "DeadlineExceeded", "TooManyRequests"}:
         return True
+    # The connection was dropped or timed out before an answer came (httpx names all of these TransportError).
+    if isinstance(exc, (ConnectionError, TimeoutError)) or any(c.__name__ == "TransportError" for c in type(exc).__mro__):
+        return True
     text = str(exc).lower()
     return bool(_TRANSIENT_STATUS.search(text)) or any(word in text for word in _TRANSIENT_WORDS)
 

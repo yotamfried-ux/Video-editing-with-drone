@@ -171,7 +171,8 @@ def action_interval(event: dict[str, Any]) -> dict[str, Any]:
         # `first` only looks one second before the analyzer's start (window_refinement.continuous_presence_from).
         continuous = _num(refinement.get("track_continuous_from_sec"))
         onset = _num(refinement.get("onset_motion_from_sec"))   # stitched, moving actor (FIX-PQ-11-001)
-        floor = min(v for v in (first, lead_floor, continuous, onset) if v is not None)
+        seen = _num(refinement.get("observed_running_from_sec"))   # recognised in the frames themselves
+        floor = min(v for v in (first, lead_floor, continuous, onset, seen) if v is not None)
         if rendered[0] is not None and rendered[0] < floor - PAD_START_SEC:
             issues.append("lead_before_verified_actor")
         if gap > MAX_TRACK_GAP_SEC and gap_at is not None and rendered[0] is not None and rendered[1] is not None \
