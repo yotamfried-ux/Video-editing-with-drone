@@ -1,9 +1,9 @@
 {
-  "qualification_run_id": "q16-full-02",
+  "qualification_run_id": "q16-full-03",
   "batch_id": "batch_2026-10-03T12-19-52_ttgvat95",
-  "llm_budget_usd_paid": 1.5,
+  "llm_budget_usd_paid": 1.8,
   "llm_downstream_reserve_usd": 0.6,
-  "note": "Full 24-source cold run after the internet-set fixes (EXP-16-002), hard-capped at $1.50 within the owner-authorized $10.00.",
+  "note": "Full 24-source cold run with the start check (EXP-16-003), hard-capped at $1.80 within the owner-authorized $10.00.",
   "gate_a_run_id": "q15-gate-a-01",
   "gate_a_suite": "pa13",
   "source_key_pattern": "raw/2026-10-0[34]T[0-9-]+_DJI_[0-9]+_[0-9]+_D\\.MP4",

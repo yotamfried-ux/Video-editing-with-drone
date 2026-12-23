@@ -1,0 +1,85 @@
+{
+ "dataset_id": "internet-surf-3",
+ "labelled_by": "assistant, before any pipeline run on these clips; not the owner's catalogue",
+ "locked_at": "2026-12-23T01:32:10Z",
+ "use": "evaluation only; never read by the pipeline",
+ "labels_sha256": "14f26e5e544daf67e137a1eb9e165d17d98cedf66e245e94274074a2d06d7e80",
+ "why": "Other place, other camera, other kind of wave: standing river waves, filmed by hand from the bank. The first two sets were ocean waves filmed by drone.",
+ "pass": [
+  "the run ends without an error, every clip and every event has an outcome",
+  "no wrong reel is published (mixed people, or a window without a ride)",
+  "at least 3 of the 4 rides are found"
+ ],
+ "clips": [
+  {
+   "clip": "0239",
+   "source_file": "Die Ewige Welle und Surfers in Augsburg.ogv",
+   "license": "CC0",
+   "from": "Wikimedia Commons",
+   "cut_sec": [
+    0,
+    47.58
+   ],
+   "rides_sec": [
+    [
+     10.6,
+     23.6,
+     "56489814"
+    ]
+   ],
+   "ambiguous_sec": [
+    [
+     14,
+     18.5
+    ]
+   ]
+  },
+  {
+   "clip": "0240",
+   "source_file": "Eisbach surfen v1.ogv",
+   "license": "CC BY-SA 3.0",
+   "from": "Wikimedia Commons",
+   "cut_sec": [
+    0,
+    30.8
+   ],
+   "rides_sec": [
+    [
+     0,
+     30.8,
+     "dbd12f02"
+    ],
+    [
+     25,
+     27.4,
+     "134d05a9"
+    ]
+   ],
+   "ambiguous_sec": []
+  },
+  {
+   "clip": "0241",
+   "source_file": "Surfer auf der Eisbachwelle in München, 2023.ogg",
+   "license": "CC BY-SA 4.0",
+   "from": "Wikimedia Commons",
+   "cut_sec": [
+    0,
+    15.48
+   ],
+   "rides_sec": [
+    [
+     0,
+     15.4,
+     "4fab4975"
+    ]
+   ],
+   "ambiguous_sec": []
+  }
+ ],
+ "other_sport_check": {
+  "clip": "0242",
+  "source_file": "Wakeboarding in Vienna.webm",
+  "license": "CC BY-SA 3.0",
+  "note": "An edited montage of several wakeboarders with dissolves, partly behind trees. No profile exists for this sport. Checked for behaviour only: it must end without an error and must not publish a reel that mixes people. Not scored for rides."
+ }
+}
