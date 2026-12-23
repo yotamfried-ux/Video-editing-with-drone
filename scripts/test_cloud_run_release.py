@@ -30,6 +30,7 @@ elif a[:3] == ["run", "jobs", "update"]:
 elif a[:3] == ["run", "jobs", "execute"]: sys.exit(1 if s["job_fails"] else 0)
 elif a[:2] == ["run", "deploy"]:
     assert "--no-traffic" in a
+    if len(opt["--tag"]) + len(a[2]) > 46: sys.exit("traffic tag and service name together are too long")  # Cloud Run's limit
     s["tag"] = {"tag": opt["--tag"], "revisionName": "web-new", "url": "https://cand.run.app"}
     s["sha"]["web-new"] = opt["--labels"].split("=")[1]; s["env"] = opt["--update-env-vars"]; save()
 elif a[:3] == ["run", "services", "describe"]:
@@ -67,6 +68,11 @@ code, s, out = run("web")
 assert code == 0 and s["live"] == "web-new" and s["tag"] is None, out
 assert "RELEASE_SHA=" + SHA in s["env"] and "projects/p/locations/r/jobs/job" in s["env"]
 assert s["log"].index("check https://cand.run.app") < s["log"].index("run services update-traffic"), s["log"]
+
+# Run 51270806394: the real names were longer than Cloud Run allows.
+code, s, out = run("web", env_changes={"CLOUD_RUN_SERVICE": "video-editing-with-drone-staging", "GITHUB_RUN_ID": "51270806394",
+                                       "GITHUB_RUN_ATTEMPT": "12"})
+assert code == 0 and s["live"] == "web-new", out
 
 code, s, out = run("web", candidate_fails=True)
 assert code == 1 and s["live"] == "web-old" and s["tag"] is None, "a failing candidate must never get traffic"
