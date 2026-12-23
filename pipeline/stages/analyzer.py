@@ -350,9 +350,12 @@ def _check_technical_compliance(reel_path: str) -> tuple[dict, bool, list[str]]:
     issues: list[str] = []
     if specs["aspect"] and abs(specs["aspect"] - 9 / 16) > 0.02:
         issues.append(f"aspect {specs['width']}x{specs['height']} not 9:16")
-    if specs["duration"] is not None and not (
-        config.QA_DUR_OK_MIN <= specs["duration"] <= config.QA_DUR_OK_MAX
-    ):
+    # One reel holds every wave of an athlete, whatever its length (owner rule, editor.one_reel_per_athlete): the length
+    # limit is judged where the number of actions is known (tiered_qa_gate, publishable_reel_policy). Judged here too,
+    # it failed a correct 91.9 s reel of several waves.
+    from pipeline.performance_reel_policy import _one_reel_per_athlete
+    longest = float("inf") if _one_reel_per_athlete() else config.QA_DUR_OK_MAX
+    if specs["duration"] is not None and not config.QA_DUR_OK_MIN <= specs["duration"] <= longest:
         issues.append(
             f"duration {specs['duration']}s outside "
             f"{config.QA_DUR_OK_MIN}-{config.QA_DUR_OK_MAX}s"
