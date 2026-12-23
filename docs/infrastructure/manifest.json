@@ -88,7 +88,7 @@
   "unresolved_questions": [
     "A whole run from an upload on the site to a finished reel, including the web service's permission to start the pipeline job, is not tested on the live system.",
     "sportreel-studio-staging is not updated by deploy.yml; which version it runs is unknown from this repository.",
-    "Security Qualification fails on main (dependency advisories, Dockerfile.pipeline without USER, five CodeQL findings not yet reviewed)."
+    "Security Qualification failed on main up to 8ce1d04. Causes fixed on 2026-12-23; the first run on main after the merge is the proof."
   ],
   "provider_policy": "Only active_providers are in use. Do not initialize any other provider based on historical documentation.",
   "deployment": {

@@ -86,7 +86,7 @@ def main() -> int:
         check("keys create" not in done and "delete" not in done and "run deploy" not in done, "no key, no deletion, no release")
         check("roles/owner" not in done and "roles/editor" not in done, "no broad role")
         check("projects/42/locations/global/workloadIdentityPools/github/providers/video-editing" in r.stdout
-              and "fb-project.firebaseapp.com" in r.stdout and "no RESEND_API_KEY" in r.stdout, "the values for GitHub are shown")
+              and ["EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN", "fb-project.firebaseapp.com"] in [line.split() for line in r.stdout.splitlines()] and "no RESEND_API_KEY" in r.stdout, "the values for GitHub are shown")
         r, changes = run("--apply")
         check(r.returncode == 0 and changes == [], f"a second --apply changes nothing {changes[:3]}")
         reset(condition="true", things=["github"])

@@ -19,7 +19,11 @@ RUN pip install --upgrade pip \
     && pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu \
     && pip install -r requirements.txt "psycopg[binary]>=3.2.0"
 
-COPY . .
+# The job runs without root. It writes to /tmp, to its home (model settings and caches) and to files in /app.
+RUN useradd --create-home --uid 10001 sportreel && chown sportreel:sportreel /app
+USER sportreel
+
+COPY --chown=sportreel:sportreel . .
 
 # Pre-bake pinned YOLO weights so Cloud Run Job starts warm with zero model download
 RUN python scripts/preflight_yolo_weights.py

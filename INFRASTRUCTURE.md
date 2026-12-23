@@ -80,4 +80,4 @@ Only the providers in the table above are in use. Do not initialize any other ho
 
 - The first release passed on 2026-12-23 (commit `8ce1d04`; 23 of 23 live checks and 6 of 6 browser checks). A whole run from an upload on the site to a finished reel was not tested there, nor was the web service's permission to start the pipeline job.
 - `sportreel-studio-staging` is not updated by a release (see section 3): which version it runs is unknown from this repository.
-- `Security Qualification` fails on `main`: dependency advisories in `mobile/` and `web-api/`, a container without its own user (`Dockerfile.pipeline`), and five CodeQL findings not yet reviewed.
+- `Security Qualification` failed on `main` up to `8ce1d04`. The causes are fixed (2026-12-23): vulnerable packages, the pipeline container running as root, and five CodeQL findings. It runs only on `main`, weekly or by hand, so the first run after the merge is the proof.

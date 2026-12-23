@@ -3,6 +3,7 @@
 
 Reads the connection string from SOURCE_DATABASE_URL, points it at the proxy, checks that the database answers and
 only then writes DATABASE_URL, DB_REST_URL and DB_REST_KEY to the GitHub environment file. Keeps running afterwards.
+Its output never contains a secret: the calling step hides the values with scripts/mask_database_secrets.sh.
 """
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from urllib.parse import parse_qsl, urlencode, unquote, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -57,9 +58,6 @@ def main() -> int:
     key = secrets.token_hex(16)
     with open(args.github_env, "a", encoding="utf-8") as out:
         out.write(f"DATABASE_URL={url}\nDB_REST_URL=http://127.0.0.1:{server.server_address[1]}\nDB_REST_KEY={key}\n")
-    password = urlsplit(url).password or ""
-    for secret in {url, password, unquote(password), key} - {""}:
-        print(f"::add-mask::{secret}")
     print("READY", flush=True)
     threading.Event().wait()
     return 0
