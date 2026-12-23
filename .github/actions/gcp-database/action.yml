@@ -41,17 +41,18 @@ runs:
           python3 -m pip install --disable-pip-version-check --quiet --break-system-packages 'psycopg[binary]>=3.2.0'
         SOURCE_DATABASE_URL="$(gcloud secrets versions access latest --secret="$SECRET" --project="$PROJECT")"
         export SOURCE_DATABASE_URL
+        bash scripts/mask_database_secrets.sh
         nohup python3 scripts/serve_database_endpoint.py --proxy-port 6432 --port 6433 --github-env "$GITHUB_ENV" \
           > "$RUNNER_TEMP/database-endpoint.log" 2>&1 &
         for _ in $(seq 1 30); do
           if grep -q '^READY$' "$RUNNER_TEMP/database-endpoint.log"; then
-            grep '^::add-mask::' "$RUNNER_TEMP/database-endpoint.log" || true
+            bash scripts/mask_database_secrets.sh --from-env-file "$GITHUB_ENV"
             echo 'Database connection is ready.'
             exit 0
           fi
           sleep 1
         done
         echo '::error::The database did not become reachable.'
-        grep -v '^::add-mask::' "$RUNNER_TEMP/database-endpoint.log" || true
+        cat "$RUNNER_TEMP/database-endpoint.log"
         cat "$RUNNER_TEMP/cloud-sql-proxy.log"
         exit 1

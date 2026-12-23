@@ -12,9 +12,11 @@ from typing import Any
 
 try:
     import psycopg
+    from psycopg import sql
     from psycopg.rows import dict_row
 except ImportError:  # pragma: no cover - installed via requirements.txt
     psycopg = None  # type: ignore[assignment]
+    sql = None  # type: ignore[assignment]
     dict_row = None  # type: ignore[assignment]
 
 
@@ -23,20 +25,25 @@ def _require_psycopg():
         raise RuntimeError("psycopg is required for Cloud SQL access (pip install 'psycopg[binary]>=3.2.0').")
     return psycopg, dict_row
 
-_IDENT_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
+_IDENT_RE = re.compile(r"[a-zA-Z_][a-zA-Z0-9_]*")
 
 
-def _quote_ident(name: str) -> str:
-    if not _IDENT_RE.match(name):
-        raise ValueError(f"Invalid SQL identifier: {name}")
-    return f'"{name}"'
+# Statements are composed with psycopg.sql: names become sql.Identifier, values become placeholders, and sql.SQL only
+# ever receives text written in this file. A name that is not a plain identifier is refused before that.
+def _quote_ident(*names: str) -> sql.Identifier:
+    for name in names:
+        if not _IDENT_RE.fullmatch(name):
+            raise ValueError(f"Invalid SQL identifier: {name}")
+    return sql.Identifier(*names)
 
 
-def _quote_col(col: str) -> str:
-    col = col.strip()
-    if col == "*":
-        return "*"
-    return ".".join("*" if p == "*" else _quote_ident(p) for p in col.split("."))
+def _quote_col(col: str) -> sql.Composable:
+    parts = col.strip().split(".")
+    return sql.SQL(".").join(sql.SQL("*") if p == "*" else _quote_ident(p) for p in parts)
+
+
+def _comma(parts: Any) -> sql.Composed:
+    return sql.SQL(", ").join(parts)
 
 
 def get_database_url() -> str:
@@ -81,7 +88,7 @@ def _table_info(conn: Any, schema: str, table: str) -> tuple[frozenset[str], tup
                      FROM pg_attribute a
                      LEFT JOIN pg_index i ON i.indrelid = a.attrelid AND i.indisprimary
                     WHERE a.attrelid = to_regclass(%s) AND a.attnum > 0 AND NOT a.attisdropped""",
-                (f"{_quote_ident(schema)}.{_quote_ident(table)}",))
+                (_quote_ident(schema, table).as_string(conn),))
             rows = cur.fetchall()
         if not rows:
             raise RuntimeError(f"relation {schema}.{table} does not exist")
@@ -145,15 +152,15 @@ class _NotMigratedAuth:
         return _fail
 
 
-def _parse_select(columns: str | None) -> str:
+def _parse_select(columns: str | None) -> sql.Composable:
     if not columns or columns.strip() in ("", "*"):
-        return "*"
+        return sql.SQL("*")
     if "(" in columns:
         raise ValueError(f"Embedded resources are not supported by the Cloud SQL client: {columns}")
     parts = [p.strip() for p in columns.split(",") if p.strip()]
     if not parts:
-        return "*"
-    return ", ".join(_quote_col(p) for p in parts)
+        return sql.SQL("*")
+    return _comma(_quote_col(p) for p in parts)
 
 
 class _NotFilter:
@@ -173,6 +180,7 @@ class _NotFilter:
 
 
 _COMPARISONS = {"eq": "=", "neq": "<>", "gt": ">", "gte": ">=", "lt": "<", "lte": "<=", "like": "LIKE", "ilike": "ILIKE"}
+_IS_VALUES = {"null": "NULL", "true": "TRUE", "false": "FALSE"}
 _FILTER_OPS = {*_COMPARISONS, "is", "in"}
 
 
@@ -182,24 +190,25 @@ class _PgQueryBuilder:
         self._schema = schema
         self._table = table
         self._action = "select"
-        self._select_cols = "*"
+        self._select_cols: sql.Composable | None = None
         self._payload: Any = None
         self._on_conflict: str | None = None
         self._ignore_duplicates = False
         self._want_count = False
         self._head_only = False
         self._filters: list[tuple[str, str, Any]] = []
-        self._orders: list[str] = []
+        self._orders: list[sql.Composable] = []
         self._limit_val: int | None = None
         self._offset_val: int | None = None
         self._mode = "many"
 
     @property
-    def _qualified(self) -> str:
-        if "." in self._table:
-            s, t = self._table.split(".", 1)
-            return f"{_quote_ident(s)}.{_quote_ident(t)}"
-        return f"{_quote_ident(self._schema)}.{_quote_ident(self._table)}"
+    def _qualified(self) -> sql.Identifier:
+        return _quote_ident(*self._schema_and_table())
+
+    @property
+    def _returned(self) -> sql.Composable:
+        return self._select_cols or sql.SQL("*")
 
     def select(self, columns: str = "*", count: str | None = None, head: bool = False) -> "_PgQueryBuilder":
         self._select_cols = _parse_select(columns)
@@ -280,13 +289,13 @@ class _PgQueryBuilder:
         return _NotFilter(self)
 
     def order(self, col: str, desc: bool = False, nullsfirst: bool | None = None) -> "_PgQueryBuilder":
-        direction = "DESC" if desc else "ASC"
-        nulls = ""
+        direction = sql.SQL(" DESC") if desc else sql.SQL(" ASC")
+        nulls = sql.SQL("")
         if nullsfirst is True:
-            nulls = " NULLS FIRST"
+            nulls = sql.SQL(" NULLS FIRST")
         elif nullsfirst is False:
-            nulls = " NULLS LAST"
-        self._orders.append(f"{_quote_col(col)} {direction}{nulls}")
+            nulls = sql.SQL(" NULLS LAST")
+        self._orders.append(_quote_col(col) + direction + nulls)
         return self
 
     def limit(self, count: int) -> "_PgQueryBuilder":
@@ -306,30 +315,31 @@ class _PgQueryBuilder:
         self._mode = "maybe_single"
         return self
 
-    def _clause(self, op: str, col: str, val: Any, params: list[Any]) -> str:
+    def _clause(self, op: str, col: str, val: Any, params: list[Any]) -> sql.Composable:
         qcol = _quote_col(col)
         if op in _COMPARISONS:
             params.append(val)
-            return f"{qcol} {_COMPARISONS[op]} %s"
+            return sql.SQL("{} {} {}").format(qcol, sql.SQL(_COMPARISONS[op]), sql.Placeholder())
         if op == "is":
-            text = "null" if val is None else str(val).lower()
-            if text not in ("null", "true", "false"):
+            keyword = _IS_VALUES.get("null" if val is None else str(val).lower())
+            if keyword is None:
                 raise ValueError(f"Unsupported IS value for {col}: {val!r}")
-            return f"{qcol} IS {text.upper()}"
+            return sql.SQL("{} IS {}").format(qcol, sql.SQL(keyword))
         if op == "in":
             if not val:
-                return "FALSE"
+                return sql.SQL("FALSE")
             params.extend(val)
-            return f"{qcol} IN ({', '.join(['%s'] * len(val))})"
+            return sql.SQL("{} IN ({})").format(qcol, _comma(sql.Placeholder() for _ in val))
         if op == "not":
-            return f"NOT ({self._clause(val[0], col, val[1], params)})"
+            return sql.SQL("NOT ({})").format(self._clause(val[0], col, val[1], params))
         # A filter that is silently dropped widens an UPDATE or DELETE to other rows.
         raise ValueError(f"Unsupported filter: {op}")
 
-    def _build_where(self, params: list[Any]) -> str:
+    def _build_where(self, params: list[Any]) -> sql.Composable:
         if not self._filters:
-            return ""
-        return " WHERE " + " AND ".join(self._clause(op, col, val, params) for op, col, val in self._filters)
+            return sql.SQL("")
+        return sql.SQL(" WHERE ") + sql.SQL(" AND ").join(
+            self._clause(op, col, val, params) for op, col, val in self._filters)
 
     def _schema_and_table(self) -> tuple[str, str]:
         if "." in self._table:
@@ -346,19 +356,19 @@ class _PgQueryBuilder:
                 if self._action == "select":
                     where_sql = self._build_where(params)
                     if self._want_count:
-                        cur.execute(f"SELECT COUNT(*) AS c FROM {self._qualified}{where_sql}", params)
+                        cur.execute(sql.SQL("SELECT COUNT(*) AS c FROM {}{}").format(self._qualified, where_sql), params)
                         row = cur.fetchone()
                         count = int(row["c"]) if row else 0
                         if self._head_only:
                             return PgResponse(data=None, count=count)
-                    sql = f"SELECT {self._select_cols} FROM {self._qualified}{where_sql}"
+                    query = sql.SQL("SELECT {} FROM {}{}").format(self._returned, self._qualified, where_sql)
                     if self._orders:
-                        sql += " ORDER BY " + ", ".join(self._orders)
+                        query += sql.SQL(" ORDER BY ") + _comma(self._orders)
                     if self._limit_val is not None:
-                        sql += f" LIMIT {self._limit_val}"
+                        query += sql.SQL(" LIMIT {}").format(sql.Literal(self._limit_val))
                     if self._offset_val is not None:
-                        sql += f" OFFSET {self._offset_val}"
-                    cur.execute(sql, params)
+                        query += sql.SQL(" OFFSET {}").format(sql.Literal(self._offset_val))
+                    cur.execute(query, params)
                     rows = cur.fetchall()
                 elif self._action in ("insert", "upsert"):
                     items = self._payload if isinstance(self._payload, list) else [self._payload]
@@ -366,33 +376,33 @@ class _PgQueryBuilder:
                         return PgResponse(data=[])
                     json_cols, primary_key = _table_info(conn, *self._schema_and_table())
                     cols = list(dict.fromkeys(k for item in items for k in item.keys()))
-                    col_list = ", ".join(_quote_ident(c) for c in cols)
-                    tuples: list[str] = []
+                    tuples: list[sql.Composable] = []
                     for item in items:
-                        vals_sql: list[str] = []
+                        vals_sql: list[sql.Composable] = []
                         for c in cols:
                             if c not in item:
-                                vals_sql.append("DEFAULT")
+                                vals_sql.append(sql.SQL("DEFAULT"))
                             else:
                                 params.append(_adapt(item[c], c in json_cols))
-                                vals_sql.append("%s")
-                        tuples.append("(" + ", ".join(vals_sql) + ")")
-                    sql = f"INSERT INTO {self._qualified} ({col_list}) VALUES {', '.join(tuples)}"
+                                vals_sql.append(sql.Placeholder())
+                        tuples.append(sql.SQL("({})").format(_comma(vals_sql)))
+                    query = sql.SQL("INSERT INTO {} ({}) VALUES {}").format(
+                        self._qualified, _comma(_quote_ident(c) for c in cols), _comma(tuples))
                     if self._action == "upsert":
-                        conflict_cols = ", ".join(
+                        conflict_cols = _comma(
                             _quote_ident(c.strip())
                             for c in (self._on_conflict or ",".join(primary_key)).split(",")
                             if c.strip()
                         )
                         if self._ignore_duplicates:
-                            sql += f" ON CONFLICT ({conflict_cols}) DO NOTHING"
+                            query += sql.SQL(" ON CONFLICT ({}) DO NOTHING").format(conflict_cols)
                         else:
-                            set_clause = ", ".join(
-                                f"{_quote_ident(c)} = EXCLUDED.{_quote_ident(c)}" for c in cols
+                            set_clause = _comma(
+                                sql.SQL("{0} = EXCLUDED.{0}").format(_quote_ident(c)) for c in cols
                             )
-                            sql += f" ON CONFLICT ({conflict_cols}) DO UPDATE SET {set_clause}"
-                    sql += f" RETURNING {self._select_cols}"
-                    cur.execute(sql, params)
+                            query += sql.SQL(" ON CONFLICT ({}) DO UPDATE SET {}").format(conflict_cols, set_clause)
+                    query += sql.SQL(" RETURNING {}").format(self._returned)
+                    cur.execute(query, params)
                     rows = cur.fetchall()
                 elif self._action == "update":
                     entries = list((self._payload or {}).items())
@@ -401,20 +411,21 @@ class _PgQueryBuilder:
                     if not self._filters:
                         raise ValueError(f"Refusing to update every row of {self._table}")
                     json_cols, _ = _table_info(conn, *self._schema_and_table())
-                    set_parts: list[str] = []
+                    set_parts: list[sql.Composable] = []
                     for k, v in entries:
                         params.append(_adapt(v, k in json_cols))
-                        set_parts.append(f"{_quote_ident(k)} = %s")
+                        set_parts.append(sql.SQL("{} = {}").format(_quote_ident(k), sql.Placeholder()))
                     where_sql = self._build_where(params)
-                    sql = f"UPDATE {self._qualified} SET {', '.join(set_parts)}{where_sql} RETURNING {self._select_cols}"
-                    cur.execute(sql, params)
+                    query = sql.SQL("UPDATE {} SET {}{} RETURNING {}").format(
+                        self._qualified, _comma(set_parts), where_sql, self._returned)
+                    cur.execute(query, params)
                     rows = cur.fetchall()
                 elif self._action == "delete":
                     if not self._filters:
                         raise ValueError(f"Refusing to delete every row of {self._table}")
                     where_sql = self._build_where(params)
-                    sql = f"DELETE FROM {self._qualified}{where_sql} RETURNING {self._select_cols}"
-                    cur.execute(sql, params)
+                    query = sql.SQL("DELETE FROM {}{} RETURNING {}").format(self._qualified, where_sql, self._returned)
+                    cur.execute(query, params)
                     rows = cur.fetchall()
                 else:
                     raise ValueError(f"Unsupported action: {self._action}")
@@ -440,15 +451,15 @@ class _PgRpcBuilder:
 
     def execute(self) -> PgResponse:
         values: list[Any] = []
-        named: list[str] = []
+        named: list[sql.Composable] = []
         for k, v in self._params.items():
             values.append(_adapt(v, False))
-            named.append(f"{_quote_ident(k)} => %s")
-        sql = f"SELECT * FROM {_quote_ident(self._schema)}.{_quote_ident(self._fn)}({', '.join(named)})"
+            named.append(sql.SQL("{} => {}").format(_quote_ident(k), sql.Placeholder()))
+        query = sql.SQL("SELECT * FROM {}({})").format(_quote_ident(self._schema, self._fn), _comma(named))
         pg, row_fac = _require_psycopg()
         with pg.connect(self._dsn, row_factory=row_fac, autocommit=True) as conn:
             with conn.cursor() as cur:
-                cur.execute(sql, values)
+                cur.execute(query, values)
                 rows = _wire_rows(cur.fetchall())
         if len(rows) == 1 and len(rows[0]) == 1 and self._fn in rows[0]:
             return PgResponse(data=rows[0][self._fn])

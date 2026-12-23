@@ -1,6 +1,6 @@
 # Video-editing-with-drone (SportReel / SportReel Studio) Infrastructure Contract (Canonical)
 
-**Last Verified:** 2026-12-22 (web service address; the rest 2026-12-11)
+**Last Verified:** 2026-12-23 (addresses, release, bucket CORS; the rest 2026-12-11)
 **Classification:** `MIGRATED`
 **Purpose:** SportReel & SportReel Studio video processing, editing, and delivery (studio.d2ryf.com / sportreel.d2ryf.com).
 **GCP Project(s):** `sportreel-test-lab`, `d2r-management`
@@ -29,6 +29,7 @@ Only the providers in the table above are in use. Do not initialize any other ho
 
 ## 3. Verification & Deployment Procedures
 
+- Public address: `https://sportreel.d2ryf.com`, served by `video-editing-with-drone-staging` (verified 2026-12-23: same `releaseSha` as the staging URL). `https://studio.d2ryf.com` leads to Google and answers 403 without an entry code.
 - Staging URLs: `https://video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app` (HTTP 200) and `https://sportreel-studio-staging-fmgnh3sbfa-uc.a.run.app` (HTTP 403 auth gate).
 - CI: GitHub Actions. `cloudbuild.yaml` runs the Python tests.
 - Client: a web app only. `mobile/` holds its source (Expo web); there is no Android or iOS build. Browser test of the whole app: `e2e/run.sh`, workflow `Web App E2E`.
@@ -42,8 +43,8 @@ Only the providers in the table above are in use. Do not initialize any other ho
 - `PIPELINE_MODE`: `run` (needs `TRACKED_RUN_ID`; optional `RESET`, `FULL_CLEAN`), `deliver` (needs `DELIVERY_RUN_ID`, `DELIVERY_APPROVED_FILE_ID`, `DELIVERY_APPROVED_FILE_NAME`), `qualify`, `smoke`.
 - Configure the job with one task and `--max-retries=0`: a retried attempt is refused, because the run is already finalized. The task timeout must cover a whole batch.
 - Published reels: R2 `reels/<date>/`. Run diagnostics: R2 `metadata/diagnostics/<run_id>/`.
-- Browser uploads go straight to R2, so the web app's origin must be in the bucket's CORS rules. The Cloud Run staging origin `https://video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app` was added to bucket `sportreel` on 2026-12-22 (GET, PUT, HEAD; exposes ETag). A new domain needs its own rule before cutover.
-- These settings come from the code; the live job configuration has not been verified against them.
+- Browser uploads go straight to R2, so the web app's origin must be in the bucket's CORS rules. Bucket `sportreel` allows exactly three origins (2026-12-23): `https://sportreel.d2ryf.com` and `https://video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app` (GET, PUT, HEAD; exposes ETag), and `https://studio.d2ryf.com` (GET, HEAD). A new domain needs its own rule before cutover.
+- Every release sets one task, `--max-retries=0`, the timeout and the image on the live job, then runs it once in `smoke` mode.
 
 ---
 
@@ -77,7 +78,6 @@ Only the providers in the table above are in use. Do not initialize any other ho
 
 ## 6. Unresolved Questions / Limitations
 
-- Provision/verify production Cloudflare R2 bucket before domain cutover (studio.d2ryf.com / sportreel.d2ryf.com).
-- Verify that the live pipeline job uses `--max-retries=0`, a sufficient task timeout and an image built from the current code, and that the web service has `CLOUD_RUN_PIPELINE_JOB` and permission to run it.
-- The release workflow is written and tested against fakes, but has never run: it needs the one-time setup in `docs/infrastructure/DEPLOY.md`.
-- The revision that was live on 2026-12-22 has no Firebase web configuration (nobody can sign in on the web), serves prices in shekels instead of agorot, and returns 404 for the icon font. A release fixes all three.
+- The first release passed on 2026-12-23 (commit `8ce1d04`; 23 of 23 live checks and 6 of 6 browser checks). A whole run from an upload on the site to a finished reel was not tested there, nor was the web service's permission to start the pipeline job.
+- `sportreel-studio-staging` is not updated by a release (see section 3): which version it runs is unknown from this repository.
+- `Security Qualification` failed on `main` up to `8ce1d04`. The causes are fixed (2026-12-23): vulnerable packages, the pipeline container running as root, and five CodeQL findings. It runs only on `main`, weekly or by hand, so the first run after the merge is the proof.

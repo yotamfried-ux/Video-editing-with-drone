@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "project_name": "Video-editing-with-drone (SportReel / SportReel Studio)",
   "repository": "yotamfried-ux/Video-editing-with-drone",
-  "last_verified": "2026-12-22",
+  "last_verified": "2026-12-23",
   "classification": "MIGRATED",
   "gcp_project_ids": [
     "sportreel-test-lab",
@@ -32,18 +32,17 @@
       "name": "Cloudflare R2 + Google Drive",
       "resource": "R2_* ($0 egress), APPROVED_FOLDER_ID, REVIEW_FOLDER_ID",
       "status": "ACTIVE",
-      "cors_origins_added": [
-        {
-          "bucket": "sportreel",
-          "origin": "https://video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app",
-          "methods": [
-            "GET",
-            "PUT",
-            "HEAD"
-          ],
-          "date": "2026-12-22"
-        }
-      ]
+      "cors_origins": {
+        "bucket": "sportreel",
+        "verified": "2026-12-23",
+        "read_write": [
+          "https://sportreel.d2ryf.com",
+          "https://video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app"
+        ],
+        "read_only": [
+          "https://studio.d2ryf.com"
+        ]
+      }
     },
     {
       "layer": "Sign-in",
@@ -87,9 +86,9 @@
     "gcloud secrets list --project=sportreel-test-lab"
   ],
   "unresolved_questions": [
-    "Provision/verify production Cloudflare R2 bucket before domain cutover (studio.d2ryf.com / sportreel.d2ryf.com).",
-    "Verify that the live pipeline job uses `--max-retries=0`, a sufficient task timeout and an image built from the current code, and that the web service has `CLOUD_RUN_PIPELINE_JOB` and permission to run it.",
-    "The release workflow needs its one-time setup (docs/infrastructure/DEPLOY.md) and has never run."
+    "A whole run from an upload on the site to a finished reel, including the web service's permission to start the pipeline job, is not tested on the live system.",
+    "sportreel-studio-staging is not updated by deploy.yml; which version it runs is unknown from this repository.",
+    "Security Qualification failed on main up to 8ce1d04. Causes fixed on 2026-12-23; the first run on main after the merge is the proof."
   ],
   "provider_policy": "Only active_providers are in use. Do not initialize any other provider based on historical documentation.",
   "deployment": {
@@ -99,6 +98,6 @@
     "web_image": "web-api/Dockerfile",
     "pipeline_image": "Dockerfile.pipeline",
     "live_check": "scripts/live_check.py",
-    "status": "NOT_YET_RUN"
+    "status": "ACTIVE"
   }
 }
