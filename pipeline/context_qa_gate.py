@@ -275,11 +275,18 @@ def _restore_render_scope(replaced: str | None, sport: str, athlete_label: str, 
             store[token] = store.pop(replaced)
 
 
+def events_activity(events: list[dict], batch_activity: str) -> str:
+    """The sport of these events' own recordings; the batch's most common one when they do not say."""
+    from collections import Counter
+    known = Counter(str(e["source_activity"]) for e in events if isinstance(e, dict) and e.get("source_activity"))
+    return known.most_common(1)[0][0] if known else batch_activity
+
+
 def _patch_orchestrator(orchestrator: Any) -> None:
     if getattr(orchestrator, _INSTALLED_FLAG, False):
         return
 
-    def compile_clusters_with_context_qa(clusters: list[dict], activity: str, fn_to_id: dict[str, str] | None = None) -> int:
+    def compile_clusters_with_context_qa(clusters: list[dict], batch_activity: str, fn_to_id: dict[str, str] | None = None) -> int:
         try:
             from pipeline.real_identity_gate import enforce_identity_gate
             clusters = enforce_identity_gate(clusters)
@@ -300,6 +307,7 @@ def _patch_orchestrator(orchestrator: Any) -> None:
                             source_quality: dict, all_events: list[dict]) -> tuple[list, list]:
             """QA gate + draft naming for one rendered cluster. Runs on the QA worker while the next cluster renders."""
             from integrations import qualification as _qualification
+            activity = events_activity(all_events, batch_activity)
             _qualification.fault("before_qa")          # Gate A: honoured only in a qualification run
             inv_id = str(cluster.get("invocation_id") or "")
             # No `except TypeError` legacy retries here: every editor wrapper forwards **kwargs, and a retry
@@ -417,6 +425,7 @@ def _patch_orchestrator(orchestrator: Any) -> None:
                             ev["_src"] = app_path
                         all_events.append(ev)
                 import uuid as _uuid
+                activity = events_activity(all_events, batch_activity)
                 inv_id = str(cluster.get("invocation_id") or f"inv_{ci}_{_uuid.uuid4().hex[:8]}")
                 cluster["invocation_id"] = inv_id
                 events_out: list[tuple[str, list[dict]]] = []
@@ -483,7 +492,7 @@ def _patch_orchestrator(orchestrator: Any) -> None:
         total = len(pending)
         for idx, ((_, name), ok, (_, _, events, src_q)) in enumerate(zip(pending, results, pending_meta), start=1):
             if ok:
-                orchestrator._save_reel_metadata(name, activity, events, src_q)
+                orchestrator._save_reel_metadata(name, events_activity(events, batch_activity), events, src_q)
                 try:
                     from integrations.reel_store import write_pipeline_status
                     write_pipeline_status("uploading", 0.50 + 0.40 * (idx / total), uploaded=idx, total=total, reel_name=name)

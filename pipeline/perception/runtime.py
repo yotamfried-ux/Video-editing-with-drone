@@ -843,7 +843,8 @@ def enrich_session_with_sidecar(session: dict[str, Any], video_path: str) -> dic
             if tid is not None:
                 assigned_events.append((event, str(tid)))
             refined = refine(enriched, detections)
-            described = {**refined, "athlete_description": person.get("description")}
+            described = {**refined, "athlete_description": person.get("description"),
+                         "sport": refined.get("sport") or session.get("activity")}
             seen = observed_onset.add_to_event(described, video_path, detections).get("window_refinement")
             events.append({**refined, "window_refinement": seen} if seen else refined)
         people.append({**person, "events": events, "perception_evidence_source": "tracker_sidecar"})

@@ -103,7 +103,8 @@ def ends_with_recording(event: dict[str, Any], video_path: str | None = None) ->
     duration = _recording_duration(_source_path(event, video_path))
     if duration is None:
         return None
-    cut = extend_to_recording_end(extend_through_fall(extend_to_outcome(event, duration), duration), duration)
+    cut = extend_to_recording_end(extend_through_fall(
+        extend_to_outcome(extend_to_observed_end(event, duration), duration), duration), duration)
     try:
         return float(cut.get("end")) >= duration - 0.15
     except (TypeError, ValueError):
@@ -224,6 +225,21 @@ def extend_to_observed_start(event: dict[str, Any]) -> dict[str, Any]:
     return {**event, "start": round(max(0.0, seen), 3), "start_before_observed": round(start, 3)}
 
 
+def extend_to_observed_end(event: dict[str, Any], duration: float | None) -> dict[str, Any]:
+    """Keep the action that was SEEN to go on after the tracker lost the athlete (pipeline.observed_onset)."""
+    refinement = event.get("window_refinement")
+    if event.get("_teaser") or not isinstance(refinement, dict):
+        return event
+    try:
+        end, seen = float(event.get("end")), float(refinement.get("observed_running_until_sec"))
+    except (TypeError, ValueError):
+        return event
+    seen = min(seen, duration) if duration is not None else seen
+    if not seen > end + 0.05:
+        return event
+    return {**event, "end": round(seen, 3), "end_before_observed": round(end, 3)}
+
+
 def _seen_waiting_before(event: dict[str, Any]) -> bool:
     """The athlete was seen waiting right before the observed start: no measured or reported lead-in goes there."""
     refinement = event.get("window_refinement")
@@ -246,6 +262,7 @@ def normalize_complete_action_event(event: dict[str, Any], video_path: str | Non
     effective = extend_to_observed_start(effective)
     effective = extend_to_setup(effective)
     effective = extend_to_recording_start(effective)
+    effective = extend_to_observed_end(effective, duration)
     effective = extend_to_outcome(effective, duration)
     effective = extend_through_fall(effective, duration)
     effective = extend_to_recording_end(effective, duration)

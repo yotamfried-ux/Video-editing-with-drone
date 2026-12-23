@@ -91,6 +91,27 @@ def _run(overlap: bool, n: int = 4, qa_seconds: float = 0.3):
 
 
 
+def _assert_every_reel_carries_the_sport_of_its_own_recordings() -> None:
+    """A wakeboarding clip uploaded with three surf clips was rendered, checked and stored as surfing (0242)."""
+    import pipeline.context_qa_gate as cqg
+    clusters = _clusters(3)
+    clusters[1]["appearances"][0]["events"][0]["source_activity"] = "wakeboarding"
+    for overlap in ("0", "1"):
+        _stub_analyzer()
+        orch = _fake_orchestrator([], 0.0)
+        seen: list = []
+        render, gate = orch.compile_multi_source_reel, orch._qa_gate
+        orch.compile_multi_source_reel = lambda apps, sport="", **k: (seen.append(("render", sport)), render(apps, sport, **k))[1]
+        orch._qa_gate = lambda reels, out, sport, *a, **k: (seen.append(("qa", sport)), gate(reels, out, sport, *a, **k))[1]
+        orch._save_reel_metadata = lambda name, sport, *a, **k: seen.append(("stored", sport))
+        os.environ["QA_OVERLAP"] = overlap
+        cqg._patch_orchestrator(orch)
+        orch._compile_clusters(clusters, "surfing", {})
+        for step in ("render", "qa", "stored"):
+            got = [sport for kind, sport in seen if kind == step]
+            assert got == ["surfing", "wakeboarding", "surfing"], (overlap, step, got)
+
+
 def _assert_cross_thread_pending_scope_handoff() -> None:
     """Regression for Run #165: create_pending_scope on MainThread + activate_next_scope on reel-qa worker thread."""
     import tempfile
@@ -182,6 +203,7 @@ def main() -> int:
     if overlap_t > serial_t * 0.8:
         raise SystemExit(f"overlap should save time: {overlap_t:.2f}s vs serial {serial_t:.2f}s")
 
+    _assert_every_reel_carries_the_sport_of_its_own_recordings()
     _assert_cross_thread_pending_scope_handoff()
     print(f"QA overlap contract ok (serial {serial_t:.2f}s -> overlapped {overlap_t:.2f}s, drafts identical)")
     return 0

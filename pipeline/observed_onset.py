@@ -9,6 +9,10 @@ the model. For each it says what the athlete does and where they are. The start 
 unbroken run of frames in which the athlete performs the action or its direct build-up and their position is known,
 and only when they are recognised at the reported start too. The positions guide the crop (quality_preserving_framing)
 and are used only when they agree with the tracker on the frames it does know.
+
+The end is checked the same way in one case: the analyzer says the action went on and the window was cut because the
+tracker lost the athlete before that (0203: 1.9 s of the ride, 0217: 2.8 s). It only ever moves LATER, and never past
+the end the analyzer reported.
 """
 from __future__ import annotations
 
@@ -23,6 +27,7 @@ from typing import Any, Callable
 logger = logging.getLogger(__name__)
 
 STEP_SEC = 0.5
+TAIL_ANCHOR_SEC = 2.0     # the cut is up to a second past the last detection: show some frames before that too
 ANCHOR_SEC = 1.0          # this much of the reported action is shown as the reference
 MIN_LEAD_SEC = 0.75       # less than two frames before the start is not worth a question
 MAX_FRAMES = 20
@@ -53,6 +58,35 @@ def sample_times(start: float, max_lead: float, known_from: float | None = None)
         before.append(0.0)
     after = [round(start + i * step, 2) for i in range(math.ceil((last - start) / step - 1e-6) + 1)]
     return sorted(before) + after
+
+
+def tail_times(end: float, reported_end: float) -> list[float]:
+    """From a second before the cut to the end the analyzer reported."""
+    first = max(0.0, end - TAIL_ANCHOR_SEC)
+    step = max(STEP_SEC, (reported_end - first) / (MAX_FRAMES - 1))
+    return [round(first + i * step, 2) for i in range(int((reported_end - first) / step + 1e-6) + 1)]
+
+
+def build_tail_prompt(event: dict[str, Any], sport: str, times: list[float],
+                      tracked: list[tuple[float, float] | None]) -> str:
+    person = str(event.get("athlete_description") or "the main athlete")[:200]
+    what = str(event.get("description") or event.get("type") or "")[:200]
+    where = "; ".join(f"[{y * 1000:.0f}, {x * 1000:.0f}] at {t:.1f}s"
+                      for t, (x, y) in [(t, known) for t, known in zip(times, tracked) if known][-4:])
+    return (
+        f"Frames of one {sport} recording filmed by a drone, in time order, each labelled with its time in seconds. "
+        f"One athlete: {person}. They perform this action: {what}\n"
+        f"This is exactly who is meant, marked with yellow corners: {where}. Follow this one person FORWARD through the "
+        "later frames. Other people do not count, even when they do the same or look alike.\n"
+        "For EVERY frame give the point at the middle of that athlete as [y, x], 0-1000 of that frame (null when not "
+        "visible), and exactly one state:\n"
+        "  action: still performing the action, or falling, landing or stepping off right at its end\n"
+        "  waiting: the action is over (swimming, lying, sitting, standing or walking afterwards)\n"
+        "  not_visible: they cannot be recognised in this frame\n"
+        'Answer with ONE JSON object and nothing else: {"frames": [{"t": <seconds>, "state": "<state>", '
+        '"point": [y, x]}, ...]} '
+        f"with exactly these times: {', '.join(f'{t:.1f}' for t in times)}"
+    )
 
 
 def build_prompt(event: dict[str, Any], sport: str, buildup: str, start: float, times: list[float],
@@ -112,6 +146,31 @@ def _tracked_center(detections: list[Any], track_id: Any, t: float) -> tuple[Any
     return near, (x1 + x2) / 2 / fw, (y1 + y2) / 2 / fh
 
 
+def _same_person(answer: list[tuple[str, tuple[float, float] | None]],
+                 tracked: list[tuple[float, float] | None]) -> bool:
+    """The model's positions agree with the tracker's where both have one, and there is at least one such frame."""
+    errors = sorted(max(abs(point[0] - known[0]), abs(point[1] - known[1]))
+                    for (_, point), known in zip(answer, tracked) if point and known)
+    return bool(errors) and errors[len(errors) // 2] <= MAX_POINT_ERROR
+
+
+def conclude_tail(times: list[float], answer: list[tuple[str, tuple[float, float] | None]], end: float,
+                  tracked: list[tuple[float, float] | None]) -> dict[str, Any] | None:
+    """The last second of an unbroken run of action from the frames before the cut on, or None."""
+    if not _same_person(answer, tracked):
+        return None
+    until, points = None, []
+    for t, (state, point), known in zip(times, answer, tracked):
+        if state not in RUNNING or not (point or known):
+            break
+        until = t
+        if point and not known:
+            points.append([t, round(point[0], 4), round(point[1], 4)])
+    if until is None or until <= end:
+        return None
+    return {"observed_running_until_sec": until, "observed_tail_points": points}
+
+
 def conclude(times: list[float], answer: list[tuple[str, tuple[float, float] | None]], start: float,
              tracked: list[tuple[float, float] | None]) -> dict[str, Any] | None:
     """The evidence for the cut and the crop, or None when the athlete was not recognised at the reported start, or the
@@ -122,9 +181,7 @@ def conclude(times: list[float], answer: list[tuple[str, tuple[float, float] | N
     frames = [(t, state, point, known) for t, (state, point), known in zip(times, answer, tracked)]
     if any(state not in RUNNING for t, state, _, _ in frames if start <= t <= start + ANCHOR_SEC + 1e-6):
         return None
-    errors = sorted(max(abs(point[0] - known[0]), abs(point[1] - known[1]))
-                    for _, _, point, known in frames if point and known)
-    if not errors or errors[len(errors) // 2] > MAX_POINT_ERROR:
+    if not _same_person(answer, tracked):
         return None
     placed = [(t, state, point if state in RUNNING else None, known) for t, state, point, known in frames]
     earliest, before = start, None
@@ -207,6 +264,30 @@ def observe(event: dict[str, Any], video_path: str, detections: list[Any],
     return conclude(times, answer, start, tracked) if answer else None
 
 
+def observe_tail(event: dict[str, Any], video_path: str, detections: list[Any],
+                 ask: Callable[[list[tuple[float, bytes]], str], str] | None = None) -> dict[str, Any] | None:
+    """Whether the action went on after the tracker lost the athlete, as the analyzer said."""
+    from pipeline.sport_profiles import profile_for_event
+    refinement = event.get("window_refinement") or {}
+    end, reported = _num(event.get("end")), _num(event.get("llm_end"))
+    if "track_lost_before_end" not in (refinement.get("reasons") or []) or end is None or reported is None:
+        return None
+    times = tail_times(end, reported)
+    if reported - end < STEP_SEC or not os.path.exists(str(video_path)):
+        return None
+    known = [_tracked_center(detections, event.get("target_track_id"), t) for t in times]
+    tracked = [k[1:] if k else None for k in known]
+    images = frame_jpegs(video_path, [k[0] if k else None for k in known], times) if any(tracked) else None
+    if images is None:
+        return None
+    prompt = build_tail_prompt(event, profile_for_event(event).profile_id, times, tracked)
+    answer = parse((ask or default_ask)(list(zip(times, images)), prompt), times)
+    seen = conclude_tail(times, answer, end, tracked) if answer else None
+    if seen and seen["observed_running_until_sec"] == times[-1]:
+        seen["observed_running_until_sec"] = reported     # running in every frame up to the reported end
+    return seen
+
+
 def enabled() -> bool:
     return os.getenv("SPORTREEL_OBSERVED_ONSET", "1").strip().lower() not in {"0", "false", "no", "off"}
 
@@ -216,14 +297,24 @@ def add_to_event(event: dict[str, Any], video_path: str, detections: list[Any]) 
     refinement = event.get("window_refinement")
     if not enabled() or not isinstance(refinement, dict):
         return event
-    try:
-        seen = observe(event, video_path, detections)
-    except Exception as exc:      # an unanswered question leaves the analyzer's start as it is
-        logger.warning("start check skipped for %s at %s: %s", os.path.basename(str(video_path)), event.get("start"), exc)
+    name, found = os.path.basename(str(video_path)), {}
+    for check, look in (("start", observe), ("end", observe_tail)):
+        try:
+            seen = look(event, video_path, detections)
+        except Exception as exc:      # an unanswered question leaves the window as it is
+            logger.warning("%s check skipped for %s at %s: %s", check, name, event.get(check), exc)
+            continue
+        if seen is None:
+            continue
+        found.update(seen)
+        if check == "start":
+            print(f"   👀 start check {name}: start {event.get('start')}s, running from "
+                  f"{seen['observed_running_from_sec']}s, before that: {seen['observed_before']}, placed without the "
+                  f"tracker: {len(seen['observed_points'])}")
+        else:
+            print(f"   👀 end check {name}: end {event.get('end')}s, still running at "
+                  f"{seen['observed_running_until_sec']}s")
+    if not found:
         return event
-    if seen is None:
-        return event
-    print(f"   👀 start check {os.path.basename(str(video_path))}: start {event.get('start')}s, "
-          f"running from {seen['observed_running_from_sec']}s, before that: {seen['observed_before']}, "
-          f"placed without the tracker: {len(seen['observed_points'])}")
-    return {**event, "window_refinement": {**refinement, **seen}}
+    points = found.get("observed_points", []) + found.pop("observed_tail_points", [])
+    return {**event, "window_refinement": {**refinement, **found, "observed_points": points}}

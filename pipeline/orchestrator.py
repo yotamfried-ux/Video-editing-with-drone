@@ -614,6 +614,18 @@ def _dominant_activity(clip_analyses: list[dict]) -> str:
     return "sport"
 
 
+def _remember_activity(clip_analyses: list[dict]) -> list[dict]:
+    """Keep each recording's own sport on its events: one upload may hold several (context_qa_gate.events_activity reads it)."""
+    for ca in clip_analyses:
+        analysis = ca.get("analysis") or {}
+        act = analysis.get("activity")
+        if act and act not in ("unknown", "other", "sport"):
+            for person in analysis.get("persons") or []:
+                for event in person.get("events") or []:
+                    event["source_activity"] = act
+    return clip_analyses
+
+
 def _classify_input(videos: list[dict]) -> str:
     def _size(v: dict) -> int:
         try:
@@ -925,7 +937,7 @@ def _process_clips_session(videos: list[dict]) -> int:
     with ThreadPoolExecutor(max_workers=workers) as pool:
         dl_results = list(pool.map(_download_one, videos))
     downloaded = [r for r in dl_results if r is not None]
-    clip_analyses = _analyze_downloaded(downloaded)
+    clip_analyses = _remember_activity(_analyze_downloaded(downloaded))
     _qualification.fault("after_analysis")
     if not clip_analyses:
         print("⚠️ No clips downloaded or analyzed — nothing to process")
@@ -964,7 +976,7 @@ def _process_mixed_session(videos: list[dict]) -> int:
     with ThreadPoolExecutor(max_workers=workers) as pool:
         dl_results = list(pool.map(_download_one, videos))
     downloaded = [r for r in dl_results if r is not None]
-    clip_analyses = _analyze_downloaded(downloaded)
+    clip_analyses = _remember_activity(_analyze_downloaded(downloaded))
     _qualification.fault("after_analysis")
     if not clip_analyses:
         print("⚠️ No files downloaded — nothing to process")

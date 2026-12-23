@@ -155,6 +155,10 @@ def action_interval(event: dict[str, Any]) -> dict[str, Any]:
     if last is not None and refinement.get("end_kept_for_track"):
         last = max(v for v in (last, _num(refinement.get("end_kept_until_sec"))) if v is not None)
         notes.append("end_followed_across_track_id_change")
+    until = _num(refinement.get("observed_running_until_sec"))   # recognised in the frames themselves
+    if last is not None and until is not None and until > last:
+        last = until
+        notes.append("end_seen_after_track_loss")
     if first is None or last is None:
         issues.append("actor_span_unvalidated")
     else:

@@ -110,6 +110,30 @@ def test_a_long_untracked_lead_is_left_to_the_observation() -> None:
     assert _observable_window(0.0, 10.0, found, "1", 2.0, 3.0) == (0.0, 10.0), "not recognised from the start of the clip"
 
 
+def test_the_end_is_given_back_only_as_far_as_the_action_was_seen() -> None:
+    """0203: reported until 15.0 s, tracked until 12.35 s, so the window was cut at 13.35 s in the middle of the ride."""
+    times = onset.tail_times(13.35, 15.0)
+    assert times[0] <= 12.35 and times[-1] <= 15.0
+    known = [(0.5, 0.5) if t <= 12.4 else None for t in times]
+    def tail(states: list[str], place: float = 0.5):
+        return onset.conclude_tail(times, [(s, (place, 0.5) if s != "not_visible" else None) for s in states], 13.35, known)
+    going = tail(["action"] * len(times))
+    assert going["observed_running_until_sec"] == times[-1]
+    assert tail(["action"] * 6 + ["waiting"] * (len(times) - 6))["observed_running_until_sec"] == times[5] > 13.35
+    assert tail(["action"] * 3 + ["waiting"] * (len(times) - 3)) is None, "over before the cut: nothing moves"
+    assert tail(["action"] * 3 + ["not_visible"] + ["action"] * (len(times) - 4)) is None, "a hole ends the run"
+    assert tail(["action"] * len(times), place=0.8) is None, "somebody else"
+    event = {"type": "surf_ride", "sport": "surfing", "start": 3.0, "end": 13.35, "llm_end": 15.0, "target_track_id": "1",
+             "window_refinement": {"reasons": ["track_lost_before_end"], "first_track_sec": 3.0, "last_track_sec": 12.35,
+                                   "observed_running_until_sec": times[-1]}}
+    kept = policy.extend_to_observed_end(event, 20.0)
+    assert kept["end"] == times[-1] and policy.extend_to_observed_end(kept, 20.0) == kept
+    assert policy.extend_to_observed_end(event, 14.0)["end"] == 14.0, "never past the recording"
+    issues = qualification.action_interval({**kept, "final_cut_start": 3.0, "final_cut_end": kept["end"]})["issues"]
+    assert "tail_beyond_verified_actor" not in issues
+    assert onset.observe_tail({**event, "window_refinement": {"reasons": []}}, __file__, []) is None, "no conflict, no question"
+
+
 if __name__ == "__main__":
     for name, test in sorted(globals().items()):
         if name.startswith("test_"):
