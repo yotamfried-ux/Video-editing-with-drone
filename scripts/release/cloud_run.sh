@@ -54,7 +54,8 @@ verify_live() { # revision [commit]
 
 release_web() {
   local tag previous snapshot revision url current
-  tag="cand-${GITHUB_SHA:0:12}-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+  # Cloud Run allows 46 characters for the tag and the service name together; the run id in hex keeps it short and unique.
+  tag="$(printf 'c%x-%s' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT")"
   previous="$(service | serving)" || { echo '::error::Expected one revision serving 100% of traffic.'; exit 1; }
   assert_current
   gcloud run deploy "$CLOUD_RUN_SERVICE" "${scope[@]}" --image="$IMAGE" --no-traffic --tag="$tag" --quiet \
