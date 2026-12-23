@@ -127,6 +127,7 @@ jobs:
         run: |
           npx tsc --noEmit
           bash scripts/prepare-test-db.sh sportreel_test
+          python3 ../scripts/test_release_migrations_owner.py
           NODE_ENV=test npx -y tsx@4.20.6 --test scripts/payments-plugin.test.ts scripts/athletes.test.ts
           NODE_ENV=test npx -y tsx@4.20.6 --test scripts/entitlement-adversarial.test.ts
       - name: Operator data needs the operator password

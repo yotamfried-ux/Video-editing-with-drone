@@ -136,11 +136,7 @@ def sql_literal(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
-def ensure_ledger(db_url: str) -> None:
-    psql(
-        db_url,
-        "-c",
-        """
+LEDGER_SQL = """
         create table if not exists public.sportreel_release_migrations (
           filename text primary key,
           content_sha256 text not null check (content_sha256 ~ '^[0-9a-f]{64}$'),
@@ -149,8 +145,49 @@ def ensure_ledger(db_url: str) -> None:
         );
         alter table public.sportreel_release_migrations enable row level security;
         revoke all on table public.sportreel_release_migrations from public;
-        """,
-    )
+        """
+
+
+def ensure_ledger(db_url: str) -> None:
+    # The application's database user may read the ledger without owning it, and altering it would then fail.
+    if query(db_url, "select to_regclass('public.sportreel_release_migrations') is null;") == "t":
+        psql(db_url, "-c", LEDGER_SQL)
+
+
+def may_migrate(db_url: str) -> bool:
+    return query(
+        db_url,
+        "select pg_has_role(current_user, relowner, 'USAGE') from pg_class "
+        "where oid = 'public.sportreel_release_migrations'::regclass;",
+    ) == "t"
+
+
+def owner_sql(filenames: list[str], commit: str, reader: str = "sportreel_app") -> str:
+    """One transaction for the owner of the tables: the migrations, their ledger rows, and read access to the ledger."""
+    parts = ["begin;", LEDGER_SQL]
+    for filename in filenames:
+        path = ROOT / "database" / "migrations" / filename
+        text = path.read_text(encoding="utf-8")
+        if any(line.strip().lower() == "begin;" for line in text.splitlines()):
+            raise RuntimeError(f"{filename} opens its own transaction and must be applied separately")
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        known = ", ".join(sql_literal(value) for value in (digest, PREVIOUS_CHECKSUMS.get(filename)) if value)
+        parts += [
+            f"do $check$ begin if exists (select 1 from public.sportreel_release_migrations where filename = "
+            f"{sql_literal(filename)} and content_sha256 not in ({known})) then "
+            f"raise exception 'Migration checksum drift for {filename}'; end if; end $check$;",
+            text,
+            record_sql(filename, digest, commit),
+        ]
+    parts += [
+        f"do $grant$ begin if exists (select 1 from pg_roles where rolname = {sql_literal(reader)}) then "
+        f'grant select on public.sportreel_release_migrations to "{reader}"; '
+        "drop policy if exists release_migrations_read on public.sportreel_release_migrations; "
+        f'create policy release_migrations_read on public.sportreel_release_migrations for select to "{reader}" using (true); '
+        "end if; end $grant$;",
+        "commit;",
+    ]
+    return "\n".join(parts) + "\n"
 
 
 def applied_under_previous_checksum(db_url: str, filename: str) -> bool:
@@ -171,16 +208,18 @@ def migration_state(db_url: str, filename: str) -> str | None:
     return result or None
 
 
-def record_migration(db_url: str, filename: str, digest: str, commit: str) -> None:
-    psql(
-        db_url,
-        "-c",
+def record_sql(filename: str, digest: str, commit: str) -> str:
+    return (
         "insert into public.sportreel_release_migrations(filename, content_sha256, applied_by_commit) "
         f"values ({sql_literal(filename)}, {sql_literal(digest)}, {sql_literal(commit)}) "
         "on conflict (filename) do update set "
         "content_sha256 = excluded.content_sha256, "
-        "applied_at = now(), applied_by_commit = excluded.applied_by_commit;",
+        "applied_at = now(), applied_by_commit = excluded.applied_by_commit;"
     )
+
+
+def record_migration(db_url: str, filename: str, digest: str, commit: str) -> None:
+    psql(db_url, "-c", record_sql(filename, digest, commit))
 
 
 def write_evidence(path: Path, evidence: dict[str, Any]) -> None:
@@ -201,7 +240,18 @@ def main() -> int:
         "--evidence",
         default=os.getenv("MIGRATION_EVIDENCE_PATH", "/tmp/upload-migration-evidence.json"),
     )
+    parser.add_argument(
+        "--write-owner-sql",
+        metavar="FILE",
+        help="Connect to nothing: write the selected migrations as one SQL file for the owner of the tables to run",
+    )
     args = parser.parse_args()
+
+    if args.write_owner_sql:
+        selected = [filename for filename in MIGRATIONS if filename >= args.since and filename not in BIOMETRIC_MIGRATIONS]
+        Path(args.write_owner_sql).write_text(owner_sql(selected, os.getenv("GITHUB_SHA", "owner")), encoding="utf-8")
+        print(f"Wrote {len(selected)} migrations to {args.write_owner_sql}")
+        return 0
 
     evidence_path = Path(args.evidence)
     commit = os.getenv("GITHUB_SHA", "local").strip() or "local"
@@ -230,7 +280,10 @@ def main() -> int:
             recorded = migration_state(db_url, filename)
             item: dict[str, Any] = {"filename": filename, "content_sha256": digest}
 
-            if recorded != digest and applied_under_previous_checksum(db_url, filename):
+            # Same statements under an older checksum: applied. Only the owner of the ledger can also record the new one.
+            if recorded and recorded == PREVIOUS_CHECKSUMS.get(filename) and not may_migrate(db_url):
+                recorded = digest
+            if recorded != digest and may_migrate(db_url) and applied_under_previous_checksum(db_url, filename):
                 record_migration(db_url, filename, digest, commit)
                 recorded = digest
             if recorded:
@@ -242,6 +295,11 @@ def main() -> int:
 
             if args.check_only:
                 raise RuntimeError(f"Migration is not recorded as applied: {filename}")
+            if not may_migrate(db_url):
+                raise RuntimeError(
+                    f"{filename} is not applied, and this database user does not own the tables. "
+                    "The owner applies it once: docs/infrastructure/DEPLOY.md, Database migrations"
+                )
             if filename in BIOMETRIC_MIGRATIONS and confirmation != CONFIRMATION:
                 raise RuntimeError(
                     "Biometric-removal migration is pending; set "

@@ -10,6 +10,8 @@ on:
       - 'integrations/reel_store.py'
       - 'scripts/cloud_run_pipeline_entrypoint.py'
       - 'scripts/test_cloud_sql_runtime_behavior.py'
+      - 'scripts/apply_upload_release_migrations.py'
+      - 'scripts/test_release_migrations_owner.py'
       - 'database/migrations/**'
       - 'web-api/scripts/prepare-test-db.sh'
       - 'web-api/src/lib/job-dispatch*.ts'
@@ -48,5 +50,9 @@ jobs:
         env:
           TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/sportreel_pipeline_test
         run: python scripts/test_cloud_sql_runtime_behavior.py
+      - name: Release migrations without table ownership
+        env:
+          TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/sportreel_pipeline_test
+        run: python scripts/test_release_migrations_owner.py
       - name: Job dispatch behaviour
         run: node --test web-api/tests/pipeline-dispatch.test.mjs
