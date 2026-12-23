@@ -13,6 +13,17 @@ on:
       - "web-api/src/lib/payments/**"
       - "mobile/package.json"
       - ".github/workflows/payment-single-mechanism.yml"
+  # Also before the merge: a payment change must not reach main and only fail there.
+  pull_request:
+    paths:
+      - "mobile/src/features/payment/**"
+      - "mobile/src/app/checkout/**"
+      - "web-api/src/app/api/checkout/**"
+      - "web-api/src/app/api/webhooks/**"
+      - "web-api/src/app/api/payments/**"
+      - "web-api/src/lib/payments/**"
+      - "mobile/package.json"
+      - ".github/workflows/payment-single-mechanism.yml"
 
 concurrency:
   group: payment-single-mechanism-${{ github.ref }}
@@ -61,6 +72,6 @@ jobs:
           result_text=Path("web-api/src/app/api/checkout/session/route.ts").read_text()
           assert "!session.paid || purchase.status !== 'paid'" in result_text
           assert "reel.status !== 'sold'" in result_text
-          assert "createSignedUrl" in result_text
+          assert "createR2SignedDownloadUrl(reel.full_storage_path," in result_text, "a buyer must get a signed link to the full reel"
           print("PAYMENT SINGLE-MECHANISM CONTRACT PASS: one hosted checkout through the provider plugin + verified webhook")
           PY
