@@ -72,7 +72,8 @@ export default function CheckoutScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flexGrow: 1, padding: Spacing.lg, justifyContent: 'center' },
+  // Fills the screen, so the card is centred, and gets taller than it when the screen is short.
+  container: { minHeight: '100%', padding: Spacing.lg, justifyContent: 'center' },
   points: { gap: Spacing.sm },
   point: { flexDirection: 'row', gap: Spacing.sm, alignItems: 'flex-start' },
   pointText: { flex: 1 },
