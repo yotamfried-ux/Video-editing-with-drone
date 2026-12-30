@@ -15,6 +15,7 @@ import { SessionCard } from '@/features/sessions/components/SessionCard';
 import { ReelThumb } from '@/features/sessions/components/ReelThumb';
 import { useSessions } from '@/features/sessions/hooks/useSessions';
 import { GRID_GAP, gridCardWidth } from '@/features/sessions/hooks/cardGrid';
+import { ui } from '@/shared/lib/ui';
 import { Colors, Spacing } from '@/shared/constants/theme';
 
 export default function DiscoverScreen() {
@@ -23,7 +24,7 @@ export default function DiscoverScreen() {
   const cardWidth = gridCardWidth(windowWidth);
 
   return (
-    <SafeArea width="grid">
+    <SafeArea width="grid" tab>
       <View style={styles.header}>
         <Text variant="display">SportReel</Text>
         <Text variant="caption" color={Colors.textSecondary}>
@@ -43,14 +44,15 @@ export default function DiscoverScreen() {
         onEndReached={() => hasMore && loadMore()}
         onEndReachedThreshold={0.3}
         contentContainerStyle={styles.list}
-        renderItem={({ item: session }) => (
-          <View>
+        renderItem={({ item: session, index }) => (
+          // Only the first day arrives with motion: the others are mounted while scrolling.
+          <View {...ui(index === 0 && 'enter')}>
             <SessionCard
               recording_date={session.recording_date}
               sport={session.sport}
               reelCount={session.reels.length}
             />
-            <View style={styles.grid}>
+            <View style={styles.grid} {...ui(index === 0 && 'stagger')}>
               {session.reels.map((reel) => (
                 <ReelThumb key={reel.id} reel={reel} width={cardWidth} />
               ))}

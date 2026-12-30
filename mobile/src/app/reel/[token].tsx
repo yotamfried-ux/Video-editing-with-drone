@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, StyleSheet, TouchableOpacity, useWindowDimensions } from 'react-native';
+import { View, StyleSheet, Pressable, useWindowDimensions } from 'react-native';
 import { ActivityIndicator, Switch } from 'react-native-paper';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,6 +8,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeArea } from '@/shared/components/SafeArea';
 import { Text } from '@/shared/components/Text';
 import { Button } from '@/shared/components/Button';
+import { ScreenHeader } from '@/shared/components/ScreenHeader';
 import { ProtectedPlayer } from '@/features/video/components/ProtectedPlayer';
 import { useReelStream } from '@/features/video/hooks/useReelStream';
 import { previewExplanation, previewLabel } from '@/features/reel/previewInfo';
@@ -15,6 +16,8 @@ import { useReelOwnership } from '@/features/reel/useReelOwnership';
 import { isSafeCheckoutUrl } from '@/features/payment/lib/checkout';
 import { openDownloadUrl } from '@/shared/lib/browserActions';
 import { formatIls } from '@/features/payment/lib/checkout';
+import { goBack as leave } from '@/shared/lib/goBack';
+import { ui } from '@/shared/lib/ui';
 import { Colors, Spacing, WIDE_BREAKPOINT } from '@/shared/constants/theme';
 
 export default function ReelScreen() {
@@ -26,11 +29,12 @@ export default function ReelScreen() {
   // Keep the controls clear of a phone's notch and home bar.
   const insets = useSafeAreaInsets();
   const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
-  const goBack = () => (router.canGoBack() ? router.back() : router.replace('/(tabs)/discover'));
+  const goBack = () => leave(router);
 
   if (loading) {
     return (
       <SafeArea>
+        <ScreenHeader onBack={goBack} />
         <View style={styles.center}>
           <ActivityIndicator animating color={Colors.accent} />
           <Text variant="body" color={Colors.textSecondary}>Loading the preview…</Text>
@@ -69,16 +73,17 @@ export default function ReelScreen() {
           onEnd={() => setEnded(true)}
         />
 
-      <TouchableOpacity
+      <Pressable
         testID="reel-back"
         style={[styles.back, { top: insets.top + Spacing.sm }]}
         onPress={goBack}
         accessibilityRole="button"
         accessibilityLabel="Back"
         hitSlop={8}
+        {...ui('press')}
       >
         <MaterialCommunityIcons name="arrow-left" size={24} color={Colors.textPrimary} />
-      </TouchableOpacity>
+      </Pressable>
 
       {/* What the customer is looking at: a preview, and how much of the clip it is. */}
       <View style={[styles.previewChip, { top: insets.top + Spacing.sm + 6 }]} pointerEvents="none">
@@ -89,7 +94,7 @@ export default function ReelScreen() {
       </View>
       </View>
 
-      <View style={[styles.panel, wide && styles.panelWide, { paddingBottom: insets.bottom + Spacing.lg }]}>
+      <View style={[styles.panel, wide && styles.panelWide, { paddingBottom: insets.bottom + Spacing.lg }]} {...ui('enter')}>
         {purchased ? (
           <>
             <View style={styles.ownedRow}>

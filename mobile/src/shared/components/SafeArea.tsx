@@ -8,11 +8,13 @@ interface Props {
   style?: ViewStyle;
   /** Widest the content may grow on a tablet or desktop. Phones are narrower than every value. */
   width?: keyof typeof ContentWidth;
+  /** Above the tab bar, which keeps clear of the home bar by itself. */
+  tab?: boolean;
 }
 
-export function SafeArea({ children, style, width }: Props) {
+export function SafeArea({ children, style, width, tab }: Props) {
   return (
-    <SafeAreaView style={[styles.root, style]}>
+    <SafeAreaView edges={tab ? ['top', 'left', 'right'] : ['top', 'left', 'right', 'bottom']} style={[styles.root, style]}>
       {width ? <View style={[styles.content, { maxWidth: ContentWidth[width] }]}>{children}</View> : children}
     </SafeAreaView>
   );

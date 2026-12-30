@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '@/shared/components/Text';
-import { Colors, Spacing } from '@/shared/constants/theme';
+import { ui } from '@/shared/lib/ui';
+import { Colors, Radius, Spacing } from '@/shared/constants/theme';
 
 export interface DialogButton {
   text?: string;
@@ -32,6 +33,12 @@ export function showAlert(title: string, message?: string, buttons?: DialogButto
   emit();
 }
 
+function dismissAndRun(btn: DialogButton): void {
+  queue = queue.slice(1);
+  emit();
+  btn.onPress?.();
+}
+
 export function ConfirmDialogHost(): React.ReactElement | null {
   const [items, setItems] = useState<QueuedDialog[]>(queue);
 
@@ -44,24 +51,48 @@ export function ConfirmDialogHost(): React.ReactElement | null {
   }, []);
 
   const active = items[0];
+  const box = useRef<View>(null);
+
+  // The keyboard stays inside the dialog, Escape answers "no", and focus returns to where it was.
+  useEffect(() => {
+    if (!active) return;
+    const before = document.activeElement as HTMLElement | null;
+    const root = box.current as unknown as HTMLElement | null;
+    root?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        const no = active.buttons.find((b) => b.style === 'cancel') ?? (active.buttons.length === 1 ? active.buttons[0] : null);
+        if (no) dismissAndRun(no);
+        return;
+      }
+      if (e.key !== 'Tab' || !root) return;
+      const stops = Array.from(root.querySelectorAll<HTMLElement>('button, [tabindex="0"]'));
+      const edge = e.shiftKey ? stops[0] : stops[stops.length - 1];
+      const at = document.activeElement;
+      if (at === edge || at === root || !root.contains(at)) {
+        e.preventDefault();
+        (e.shiftKey ? stops[stops.length - 1] : stops[0])?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      before?.focus?.();
+    };
+  }, [active]);
+
   if (!active) return null;
 
-  const dismissAndRun = (btn: DialogButton) => {
-    queue = queue.slice(1);
-    emit();
-    btn.onPress?.();
-  };
-
   return (
-    <View style={styles.backdrop} accessibilityRole="alert" testID="confirm-dialog-host">
-      <View style={styles.dialog}>
+    <View style={styles.backdrop} testID="confirm-dialog-host" {...ui('backdrop', 'fade')}>
+      <View ref={box} role="alertdialog" aria-modal aria-label={active.title} tabIndex={-1} style={styles.dialog} {...ui('dialog')}>
         <Text variant="title">{active.title}</Text>
         {active.message ? (
           <Text variant="body" color={Colors.textSecondary} style={styles.message}>
             {active.message}
           </Text>
         ) : null}
-        <View style={styles.actions}>
+        <View style={styles.actions} {...ui('dialog-actions')}>
           {active.buttons.map((btn, idx) => {
             const destructive = btn.style === 'destructive';
             const cancel = btn.style === 'cancel';
@@ -74,6 +105,8 @@ export function ConfirmDialogHost(): React.ReactElement | null {
                   cancel && styles.cancelButton,
                 ]}
                 onPress={() => dismissAndRun(btn)}
+                accessibilityRole="button"
+                {...ui('press')}
               >
                 <Text
                   variant="body"
@@ -109,7 +142,9 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.card,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
-    borderRadius: 12,
+    borderRadius: Radius.lg,
+    outlineWidth: 0,
+    overflow: 'auto' as unknown as 'scroll',
     padding: Spacing.lg,
     gap: Spacing.sm,
   },
@@ -124,9 +159,12 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
   },
   button: {
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
     paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: 8,
+    paddingHorizontal: Spacing.md,
+    borderRadius: Radius.md,
     borderWidth: 1,
     borderColor: Colors.accent,
   },

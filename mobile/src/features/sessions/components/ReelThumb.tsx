@@ -1,8 +1,9 @@
 import React from 'react';
-import { TouchableOpacity, View, StyleSheet } from 'react-native';
+import { Pressable, View, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Badge } from '@/shared/components/Badge';
+import { ui } from '@/shared/lib/ui';
 import { Colors, Radius, Spacing } from '@/shared/constants/theme';
 import { ReelPoster } from './ReelPoster';
 import type { ReelItem } from '../hooks/useSessions';
@@ -37,13 +38,13 @@ export function ReelThumb({ reel, width }: Props) {
   const badgeType = isSold ? 'sold' : isExpired ? 'expired' : 'live';
 
   return (
-    <TouchableOpacity
+    <Pressable
       testID={`reel-thumb-${reel.id}-${badgeType}`}
       style={[styles.thumb, { width }]}
       onPress={() => router.push(`/reel/${reel.token}`)}
-      activeOpacity={0.8}
       accessibilityRole="button"
       accessibilityLabel={`${reel.sport || 'Sport'} clip, ${STATE_LABEL[badgeType]}`}
+      {...ui('press', 'clip')}
     >
       <View style={styles.placeholder}>
         <MaterialCommunityIcons name={icon} size={44} color={Colors.textSecondary} />
@@ -62,7 +63,7 @@ export function ReelThumb({ reel, width }: Props) {
           expiresAt={!isSold && !isExpired ? reel.expires_at : undefined}
         />
       </View>
-    </TouchableOpacity>
+    </Pressable>
   );
 }
 

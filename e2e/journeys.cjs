@@ -67,6 +67,17 @@ async function customer(browser) {
     await page.getByTestId('login-submit').click();
     await page.getByText('The email or password is not right.').first().waitFor();
   });
+  await step('a password reset answers the same with or without an account, and says what to do when no e-mail comes', async () => {
+    await page.getByTestId('login-forgot').click();
+    check(await page.getByTestId('reset-email').inputValue() === 'nobody@example.com', 'the address has to be typed again');
+    await page.getByTestId('reset-send').click();
+    await page.getByTestId('reset-sent').waitFor();
+    check(await page.getByTestId('reset-again').isDisabled(), 'a second e-mail can be asked for at once');
+    await shot('reset-sent-phone');
+    await page.getByTestId('reset-create-account').click();
+    await page.getByTestId('register-email').waitFor();
+    check(await page.getByTestId('register-email').inputValue() === 'nobody@example.com', 'the address was not carried to sign-up');
+  });
   await step('sign-up waits for the e-mail to be verified', async () => {
     await page.goto(`${BASE}/register`);
     await page.getByTestId('register-email').fill(email);
@@ -74,6 +85,13 @@ async function customer(browser) {
     await page.getByTestId('register-continue').click();
     await page.getByTestId('register-verified').click();
     await page.getByTestId('register-verify-error').waitFor();
+  });
+  await step('before the e-mail is confirmed a clip can still be bought, and the profile says what is missing', async () => {
+    await page.goto(`${BASE}/reel/demo-reel-0001`);
+    await page.getByTestId('reel-buy').waitFor();
+    await page.goto(`${BASE}/profile`);
+    await page.getByTestId('profile-confirm-email').click();
+    await page.getByTestId('register-verified').waitFor();
   });
   await step('opening the link in the e-mail finishes sign-up', async () => {
     const codes = await (await fetch(`${process.env.E2E_AUTH_URL}/emulator/v1/projects/demo-sportreel/tenants/demo-tenant/oobCodes`)).json();
@@ -87,6 +105,7 @@ async function customer(browser) {
   await step('a reload keeps the customer signed in, with their name', async () => {
     await page.goto(`${BASE}/profile`);
     await page.getByText('Maya Levi').first().waitFor();
+    check(await page.getByTestId('profile-confirm-email').count() === 0, 'a confirmed account is asked to confirm');
   });
   await step('a new name is kept', async () => {
     await page.getByTestId('profile-name-input').fill('Maya L');
@@ -95,6 +114,31 @@ async function customer(browser) {
     await saved;
     await page.reload();
     await page.getByText('Maya L', { exact: true }).first().waitFor();
+  });
+  await step('someone who forgot the password gets a link that sets a new one', async () => {
+    const other = await page.context().browser().newContext({ viewport: { width: 667, height: 375 } });
+    const guest = await other.newPage();
+    guest.setDefaultTimeout(10_000);
+    await guest.goto(`${BASE}/reset`);
+    await guest.getByTestId('reset-email').fill(email);
+    await guest.getByTestId('reset-send').click();
+    await guest.getByTestId('reset-sent').waitFor();
+    const codes = await (await fetch(`${process.env.E2E_AUTH_URL}/emulator/v1/projects/demo-sportreel/tenants/demo-tenant/oobCodes`)).json();
+    const code = codes.oobCodes.filter((entry) => entry.email === email && entry.requestType === 'PASSWORD_RESET').pop();
+    check(code, 'no reset e-mail was requested');
+    check((await fetch(`${code.oobLink}&newPassword=another-pass2`)).ok, 'the link was refused');
+    await guest.goto(`${BASE}/login`);
+    await guest.getByTestId('login-email').fill(email);
+    await guest.getByTestId('login-password').fill('another-pass2');
+    await guest.getByTestId('login-password').press('Enter');
+    await guest.locator('[data-testid^=reel-thumb]').first().waitFor();
+    await other.close();
+    // A new password signs every other device out, this one included.
+    await page.goto(`${BASE}/login`);
+    await page.getByTestId('login-email').fill(email);
+    await page.getByTestId('login-password').fill('another-pass2');
+    await page.getByTestId('login-submit').click();
+    await thumb().waitFor();
   });
   await step('a support question is sent', async () => {
     await page.goto(`${BASE}/support/new`);
@@ -253,6 +297,13 @@ async function operator(browser, signedIn) {
     await page.getByTestId('clean-video-storage-done').click();
   });
   await page.setViewportSize(PHONE);
+  await step('the chosen operator screen is visible in the menu of a phone', async () => {
+    await open('support');
+    await page.waitForURL(/support/);
+    await page.waitForTimeout(500);
+    const box = await page.getByTestId('operator-nav-support').last().boundingBox();
+    check(box && box.x >= 0 && box.x + box.width <= PHONE.width, 'the chosen entry is outside the screen');
+  });
   await step('the operator screens fit a phone', async () => {
     for (const screen of ['pipeline', 'review']) {
       await open(screen);

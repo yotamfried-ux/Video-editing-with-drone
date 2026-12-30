@@ -1,8 +1,9 @@
-import React from 'react';
-import { View, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import React, { useEffect } from 'react';
+import { View, StyleSheet, ScrollView, Pressable } from 'react-native';
 import { useRouter, usePathname } from 'expo-router';
 import { Text } from '@/shared/components/Text';
 import { useOperatorUnlock } from '@/features/operator/hooks/useOperatorUnlock';
+import { ui } from '@/shared/lib/ui';
 import { Colors, Spacing, Radius } from '@/shared/constants/theme';
 
 const TABS = [
@@ -19,14 +20,20 @@ const TABS = [
 export function OperatorNav() {
   const router = useRouter();
   const pathname = usePathname();
+  const current = pathname.split('/').pop();
+
+  // Every screen has its own copy of this menu, which starts at its beginning: on a phone the chosen entry could be out of sight.
+  useEffect(() => {
+    document.querySelectorAll(`[data-testid="operator-nav-${current}"]`).forEach((el) => el.scrollIntoView({ inline: 'center', block: 'nearest' }));
+  }, [current]);
 
   return (
     <View style={styles.wrap}>
       <View style={styles.header}>
         <Text variant="caption" color={Colors.accent}>OPERATOR · SPORTREEL</Text>
-        <TouchableOpacity
+        <Pressable
           style={styles.exit}
-          hitSlop={12}
+          {...ui('press')}
           accessibilityRole="button"
           accessibilityLabel="Exit operator mode"
           onPress={() => {
@@ -36,24 +43,25 @@ export function OperatorNav() {
           }}
         >
           <Text variant="caption" color={Colors.textSecondary}>Exit ✕</Text>
-        </TouchableOpacity>
+        </Pressable>
       </View>
       <ScrollView testID="operator-nav-scroll" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
         {TABS.map((t) => {
-          const active = pathname.split('/').pop() === t.path.split('/').pop();
+          const active = current === t.path.split('/').pop();
           return (
-            <TouchableOpacity
+            <Pressable
               key={t.path}
               testID={`operator-nav-${t.id}`}
               onPress={() => router.replace(t.path as never)}
               style={[styles.tab, active && styles.tabActive]}
               accessibilityRole="tab"
+              {...ui('press', active && 'on-accent')}
               accessibilityState={{ selected: active }}
             >
               <Text variant="caption" color={active ? Colors.background : Colors.textSecondary}>
                 {t.label}
               </Text>
-            </TouchableOpacity>
+            </Pressable>
           );
         })}
       </ScrollView>
@@ -65,7 +73,7 @@ const styles = StyleSheet.create({
   wrap: { gap: Spacing.sm, paddingBottom: Spacing.sm },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   tabs: { gap: Spacing.xs, paddingVertical: Spacing.xs },
-  exit: { minHeight: 32, justifyContent: 'center' },
+  exit: { minHeight: 44, justifyContent: 'center', paddingHorizontal: Spacing.sm, marginRight: -Spacing.sm, borderRadius: Radius.md },
   tab: {
     justifyContent: 'center',
     minHeight: 44,

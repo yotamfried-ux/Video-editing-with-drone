@@ -15,9 +15,10 @@ interface Props {
   onPress?: () => void;
 }
 
-export function Text({ children, variant = 'body', color, style, numberOfLines, testID, onPress }: Props) {
+export function Text({ children, variant = 'body', color, style, numberOfLines, testID, onPress, ...rest }: Props) {
   return (
     <RNText
+      {...rest}
       testID={testID}
       onPress={onPress}
       accessibilityRole={onPress ? 'link' : undefined}

@@ -3,13 +3,20 @@ import { authedFetch } from '@/shared/lib/authedFetch';
 import { authErrorMessage } from '@/shared/lib/authErrors';
 import { refreshEmailVerified, sendVerificationEmail } from '@/shared/lib/firebase';
 import { sessionClient } from '@/shared/lib/session';
+import { useAuthStore } from '@/shared/hooks/useAuth';
+import { useAuthEmail } from '@/features/auth/lib/authEmail';
+import { useCooldown } from '@/features/auth/hooks/useCooldown';
+
+/** The shortest password the sign-in service accepts. */
+export const MIN_PASSWORD = 6;
 
 /** The API accepts only verified emails, so verification comes before anything that is saved on the server. */
 export type RegistrationStep = 'credentials' | 'verify' | 'profile' | 'done';
 
 export function useRegistration(initialStep: 'credentials' | 'profile' = 'credentials') {
   const [step, setStep] = useState<RegistrationStep>('credentials');
-  const [email, setEmail] = useState('');
+  const { email, setEmail } = useAuthEmail();
+  const resend = useCooldown();
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [loading, setLoading] = useState(false);
@@ -24,15 +31,16 @@ export function useRegistration(initialStep: 'credentials' | 'profile' = 'creden
       setEmail(user.email ?? '');
       setStep(user.email_verified ? 'profile' : 'verify');
     });
-  }, [initialStep]);
+  }, [initialStep, setEmail]);
 
   const submitCredentials = async () => {
+    if (loading) return;
     if (!email.trim()) {
       setError('Enter your email address.');
       return;
     }
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters');
+    if (password.length < MIN_PASSWORD) {
+      setError(`Password must be at least ${MIN_PASSWORD} characters`);
       return;
     }
     setLoading(true);
@@ -54,6 +62,9 @@ export function useRegistration(initialStep: 'credentials' | 'profile' = 'creden
     }
     try {
       if (await refreshEmailVerified()) {
+        // Firebase announces a sign-in, not a confirmation: tell the other screens.
+        const { data } = await sessionClient.auth.getSession();
+        useAuthStore.getState().setSession(data.session);
         setError(null);
         setNotice(null);
         setStep('profile');
@@ -80,6 +91,7 @@ export function useRegistration(initialStep: 'credentials' | 'profile' = 'creden
     try {
       await sendVerificationEmail();
       setNotice('Sent. It can take a minute to arrive.');
+      resend.start();
     } catch (err) {
       setError(authErrorMessage(err));
     }
@@ -115,6 +127,7 @@ export function useRegistration(initialStep: 'credentials' | 'profile' = 'creden
 
   return {
     step, email, setEmail, password, setPassword, name, setName, loading, error, notice,
+    resendIn: resend.left,
     submitCredentials, checkVerified, resendVerification, useAnotherEmail, submitProfile,
   };
 }
