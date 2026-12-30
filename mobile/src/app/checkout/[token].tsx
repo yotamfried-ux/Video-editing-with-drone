@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeArea } from '@/shared/components/SafeArea';
 import { Text } from '@/shared/components/Text';
@@ -10,6 +10,8 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useReelStream } from '@/features/video/hooks/useReelStream';
 import { useCheckout } from '@/features/payment/hooks/useCheckout';
 import { formatIls } from '@/features/payment/lib/checkout';
+import { goBack } from '@/shared/lib/goBack';
+import { ui } from '@/shared/lib/ui';
 import { Colors, Spacing } from '@/shared/constants/theme';
 
 function Point({ icon, text }: { icon: React.ComponentProps<typeof MaterialCommunityIcons>['name']; text: string }) {
@@ -33,10 +35,10 @@ export default function CheckoutScreen() {
     <SafeArea width="form">
       <ScreenHeader
         backTestID="checkout-back"
-        onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/discover'))}
+        onBack={() => goBack(router)}
       />
-      <View style={styles.container}>
-        <Card bordered style={styles.card}>
+      <ScrollView contentContainerStyle={styles.container}>
+        <View {...ui('enter')}><Card bordered style={styles.card}>
           <Text variant="display">Buy this clip</Text>
           {price ? (
             <Text testID="checkout-price" variant="display" color={Colors.accent}>
@@ -63,14 +65,15 @@ export default function CheckoutScreen() {
           <Text variant="caption" color={Colors.textSecondary}>
             You continue on the payment provider's secure page and return here after paying.
           </Text>
-        </Card>
-      </View>
+        </Card></View>
+      </ScrollView>
     </SafeArea>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, padding: Spacing.lg, justifyContent: 'center' },
+  // Fills the screen, so the card is centred, and gets taller than it when the screen is short.
+  container: { minHeight: '100%', padding: Spacing.lg, justifyContent: 'center' },
   points: { gap: Spacing.sm },
   point: { flexDirection: 'row', gap: Spacing.sm, alignItems: 'flex-start' },
   pointText: { flex: 1 },

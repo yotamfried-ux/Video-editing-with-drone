@@ -1,11 +1,15 @@
 import React, { useState } from 'react';
 import {
+  ScrollView,
   View,
   StyleSheet,
-  KeyboardAvoidingView,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { showAlert } from '@/shared/lib/alert';
+import { showToast } from '@/shared/lib/toast';
+import { goBack } from '@/shared/lib/goBack';
+import { ui } from '@/shared/lib/ui';
+import { ScreenHeader } from '@/shared/components/ScreenHeader';
 import { SafeArea } from '@/shared/components/SafeArea';
 import { Text } from '@/shared/components/Text';
 import { Button } from '@/shared/components/Button';
@@ -16,6 +20,7 @@ import { Colors, Spacing } from '@/shared/constants/theme';
 
 export default function NewSupportTicketScreen() {
   const router = useRouter();
+  const leave = () => goBack(router, '/(tabs)/profile');
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
 
@@ -36,20 +41,18 @@ export default function NewSupportTicketScreen() {
       return;
     }
     setSending(false);
-    showAlert('Sent!', "We received your message and will reply soon.", [
-      { text: 'OK', onPress: () => router.back() },
-    ]);
+    showToast('Sent. We will reply soon by e-mail.');
+    leave();
   };
 
   return (
     <SafeArea width="form">
-      <KeyboardAvoidingView
-        behavior="height"
-        style={styles.container}
-      >
+      <ScreenHeader onBack={leave} />
+      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+        <View {...ui('enter')}>
         <Text variant="display">Contact Support</Text>
         <Text variant="body" color={Colors.textSecondary}>
-          Having an issue? Tell us what happened and we'll get back to you in the app.
+          Having an issue? Tell us what happened and we'll reply by e-mail.
         </Text>
         <Spacer size={Spacing.lg} />
         <FormField
@@ -65,12 +68,13 @@ export default function NewSupportTicketScreen() {
         <Spacer size={Spacing.lg} />
         <Button testID="support-send" label="Send Message" onPress={submit} loading={sending} disabled={!message.trim()} icon="send" />
         <Spacer size={Spacing.sm} />
-        <Button testID="support-cancel" label="Cancel" onPress={() => router.back()} variant="ghost" />
-      </KeyboardAvoidingView>
+        <Button testID="support-cancel" label="Cancel" onPress={leave} variant="ghost" />
+        </View>
+      </ScrollView>
     </SafeArea>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, padding: Spacing.xl, justifyContent: 'center' },
+  container: { flexGrow: 1, padding: Spacing.lg, justifyContent: 'center' },
 });

@@ -4,13 +4,13 @@ import {
   browserLocalPersistence,
   connectAuthEmulator,
   createUserWithEmailAndPassword,
-  getAuth,
   getMultiFactorResolver,
+  indexedDBLocalPersistence,
+  initializeAuth,
   multiFactor,
   onAuthStateChanged,
   sendEmailVerification,
   sendPasswordResetEmail,
-  setPersistence,
   signInWithEmailAndPassword,
   signOut,
   type Auth,
@@ -41,12 +41,13 @@ function getTenantId(): string {
 }
 
 const app: FirebaseApp = getApps().length > 0 ? getApp() : initializeApp(getFirebaseConfig());
-const authInstance: Auth = getAuth(app);
+// Where the sign-in is kept is chosen once, here. Choosing it later (setPersistence) moves it on every page load, and for
+// a moment it is in neither place. IndexedDB is only read, for a sign-in that an earlier version left there.
+const authInstance: Auth = initializeAuth(app, { persistence: [browserLocalPersistence, indexedDBLocalPersistence] });
 authInstance.tenantId = getTenantId();
 // Local end-to-end runs only: production builds never set this variable.
 const emulatorUrl = process.env.EXPO_PUBLIC_FIREBASE_AUTH_EMULATOR_URL?.trim();
 if (emulatorUrl) connectAuthEmulator(authInstance, emulatorUrl, { disableWarnings: true });
-void setPersistence(authInstance, browserLocalPersistence).catch(() => undefined);
 
 export const firebaseAuth: Auth = authInstance;
 export { onAuthStateChanged, type FirebaseUser, type MultiFactorResolver, type TotpSecret };

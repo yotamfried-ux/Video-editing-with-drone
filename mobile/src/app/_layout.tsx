@@ -15,6 +15,7 @@ import { paperTheme } from '@/shared/constants/paperTheme';
 import { sessionClient } from '@/shared/lib/session';
 import { useAuthStore } from '@/shared/hooks/useAuth';
 import { setCrashContext, installJsCrashReporter } from '@/shared/lib/crashReporter';
+import { ToastHost } from '@/shared/lib/toast';
 import { ConfirmDialogHost } from '@/shared/lib/alert';
 
 installJsCrashReporter();
@@ -60,6 +61,7 @@ export default function RootLayout() {
         <PaperProvider theme={paperTheme}>
           <CrashContextSync />
           <ConfirmDialogHost />
+          <ToastHost />
           <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: paperTheme.colors.background } }} />
         </PaperProvider>
       </SafeAreaProvider>

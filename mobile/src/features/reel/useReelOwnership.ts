@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { accessToken, authedFetch } from '@/shared/lib/authedFetch';
+import { ApiError } from '@/shared/lib/api';
+import { sessionClient } from '@/shared/lib/session';
 import { useAuthStore } from '@/shared/hooks/useAuth';
 
 export interface ReelOwnership {
@@ -40,7 +42,10 @@ export function useReelOwnership(token: string | undefined) {
     }
     const jwt = await accessToken();
     if (reqId !== reqCounter.current) return;
-    if (!jwt) {
+    // An account whose e-mail is not confirmed yet cannot own anything: it sees the clip, and may buy it, as a visitor.
+    const { data: { user } } = await sessionClient.auth.getUser();
+    if (reqId !== reqCounter.current) return;
+    if (!jwt || !user?.email_verified) {
       setOwnership(null);
       setStatus('unauthenticated');
       setOwnershipError(null);
@@ -55,7 +60,9 @@ export function useReelOwnership(token: string | undefined) {
       setStatus(next.purchased ? 'owned' : 'not_owned');
     } catch (e) {
       if (reqId !== reqCounter.current) return;
-      setOwnershipError(e instanceof Error ? e.message : 'Could not verify purchase status');
+      setOwnershipError(e instanceof ApiError && e.status === 401
+        ? 'Your sign-in has ended. Sign in again to see whether this clip is yours.'
+        : 'Could not check whether this clip is already yours. Check your connection and try again.');
       // Keep prior verified ownership if already loaded; otherwise surface network_error explicitly.
       setStatus((prev) => (prev === 'owned' ? 'owned' : 'network_error'));
     }

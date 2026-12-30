@@ -3,7 +3,7 @@ import {
   ScrollView,
   View,
   StyleSheet,
-  TouchableOpacity,
+  Pressable,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeArea } from '@/shared/components/SafeArea';
@@ -21,6 +21,7 @@ import { getOperatorSecret } from '@/features/operator/lib/operatorSecret';
 import { useOperatorUnlock } from '@/features/operator/hooks/useOperatorUnlock';
 import { deleteAccount } from '@/features/account/deleteAccount';
 import { showAlert } from '@/shared/lib/alert';
+import { showToast } from '@/shared/lib/toast';
 import { Colors, Spacing } from '@/shared/constants/theme';
 
 export default function ProfileScreen() {
@@ -30,6 +31,7 @@ export default function ProfileScreen() {
   const [name, setName] = useState<string | null>(null);
   const [taps, setTaps] = useState(0);
   const [deleting, setDeleting] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const confirmDeleteAccount = () => {
     showAlert(
@@ -74,7 +76,7 @@ export default function ProfileScreen() {
 
   if (!user) {
     return (
-      <SafeArea width="page">
+      <SafeArea width="page" tab>
         <View style={styles.center}>
           <EmptyState
             icon="account-circle-outline"
@@ -94,18 +96,31 @@ export default function ProfileScreen() {
   }
 
   return (
-    <SafeArea width="page">
+    <SafeArea width="page" tab>
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-        <TouchableOpacity testID="profile-operator-entry" onPress={handleLogoTap} activeOpacity={1} style={styles.avatarWrap}>
+        <Pressable testID="profile-operator-entry" onPress={handleLogoTap} style={styles.avatarWrap}>
           <View style={styles.avatar}>
             <Text variant="display" color={Colors.background}>{initials}</Text>
           </View>
-        </TouchableOpacity>
+        </Pressable>
         <Text variant="headline" style={styles.centerText}>{savedName || 'Your profile'}</Text>
         {user.email ? (
           <Text variant="caption" color={Colors.textSecondary} style={styles.centerText}>{user.email}</Text>
         ) : null}
         <Spacer size={Spacing.lg} />
+
+        {user.email_verified ? null : (
+          <>
+            <Card bordered style={styles.verify}>
+              <Text variant="title">Confirm your email</Text>
+              <Text variant="body" color={Colors.textSecondary}>
+                Your account is ready once you open the link we sent. Until then your name and purchases cannot be saved to it.
+              </Text>
+              <Button testID="profile-confirm-email" icon="email-check-outline" label="Finish signing up" onPress={() => router.push('/(auth)/register?step=profile')} />
+            </Card>
+            <Spacer size={Spacing.md} />
+          </>
+        )}
 
         <Card bordered>
           <FormField
@@ -120,8 +135,15 @@ export default function ProfileScreen() {
           <Button
             testID="profile-save-name"
             label="Save Name"
+            loading={saving}
             onPress={async () => {
-              if (await updateName(currentName)) setName(null);
+              setSaving(true);
+              const saved = await updateName(currentName);
+              setSaving(false);
+              if (saved) {
+                setName(null);
+                showToast('Name saved');
+              }
               else showAlert('Could not save your name', 'Check your connection and try again.');
             }}
             variant="secondary"
@@ -173,6 +195,7 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
   },
   stretch: { alignSelf: 'stretch' },
+  verify: { gap: Spacing.sm },
   centerText: { textAlign: 'center' },
   avatarWrap: { alignSelf: 'center', marginBottom: Spacing.sm },
   avatar: {

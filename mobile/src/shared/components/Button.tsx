@@ -1,10 +1,11 @@
 import React from 'react';
 import {
-  TouchableOpacity, Text, ActivityIndicator,
+  Pressable, Text, ActivityIndicator,
   StyleSheet, ViewStyle, TextStyle,
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Colors, Spacing, Radius } from '../constants/theme';
+import { ui } from '../lib/ui';
 import { Typography } from '../constants/typography';
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'dangerText';
@@ -48,26 +49,22 @@ const variantStyles: Record<Variant, { container: ViewStyle; text: TextStyle }> 
 export function Button({ label, onPress, variant = 'primary', loading, disabled, style, testID, icon }: Props) {
   const vs = variantStyles[variant];
   return (
-    <TouchableOpacity
+    <Pressable
       testID={testID}
       onPress={onPress}
       disabled={disabled || loading}
-      activeOpacity={0.75}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: Boolean(disabled || loading), busy: Boolean(loading) }}
-      style={[styles.base, vs.container, (disabled || loading) && styles.disabled, style]}
+      style={[styles.base, vs.container, disabled && !loading && styles.disabled, style]}
+      {...ui('press', variant === 'primary' && 'on-accent', variant === 'primary' && 'glow')}
     >
+      {/* The label stays while it works, so the button keeps its size and still says what is happening. */}
       {loading
-        ? <ActivityIndicator color={vs.text.color as string} />
-        : (
-          <>
-            {icon ? <MaterialCommunityIcons name={icon} size={20} color={vs.text.color as string} /> : null}
-            <Text style={[styles.label, vs.text]}>{label}</Text>
-          </>
-        )
-      }
-    </TouchableOpacity>
+        ? <ActivityIndicator size="small" color={vs.text.color as string} />
+        : icon ? <MaterialCommunityIcons name={icon} size={20} color={vs.text.color as string} /> : null}
+      <Text style={[styles.label, vs.text]}>{label}</Text>
+    </Pressable>
   );
 }
 

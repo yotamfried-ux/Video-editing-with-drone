@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Text } from './Text';
 import { Button } from './Button';
+import { ui } from '../lib/ui';
 import { Colors, Spacing } from '../constants/theme';
 
 interface Props {
@@ -18,7 +19,7 @@ interface Props {
 /** Says why the screen is empty and, where there is one, the next step. */
 export function EmptyState({ icon, title, body, actionLabel, onAction, testID, actionTestID }: Props) {
   return (
-    <View style={styles.root}>
+    <View style={styles.root} {...ui('enter')}>
       <View style={styles.iconWrap}>
         <MaterialCommunityIcons name={icon} size={36} color={Colors.accent} />
       </View>

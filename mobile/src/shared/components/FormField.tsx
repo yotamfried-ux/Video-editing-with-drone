@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { View } from 'react-native';
+import { View, type TextInput as NativeTextInput } from 'react-native';
 import { HelperText, TextInput } from 'react-native-paper';
+import { ui } from '../lib/ui';
 import { Colors } from '../constants/theme';
 
 interface Props {
@@ -14,12 +15,14 @@ interface Props {
   secure?: boolean;
   keyboardType?: 'default' | 'email-address';
   autoCapitalize?: 'none' | 'words' | 'sentences';
-  autoComplete?: 'email' | 'password' | 'new-password' | 'name' | 'off';
+  autoComplete?: 'email' | 'current-password' | 'new-password' | 'name' | 'off';
   returnKeyType?: 'next' | 'done' | 'go';
   onSubmitEditing?: () => void;
   /** A tall field for free text. */
   multiline?: boolean;
   maxLength?: number;
+  /** To move here from the field before it. */
+  inputRef?: React.Ref<NativeTextInput>;
 }
 
 /**
@@ -28,13 +31,14 @@ interface Props {
  */
 export function FormField({
   label, value, onChangeText, testID, hint, error, secure, keyboardType, autoCapitalize,
-  autoComplete, returnKeyType, onSubmitEditing, multiline, maxLength,
+  autoComplete, returnKeyType, onSubmitEditing, multiline, maxLength, inputRef,
 }: Props) {
   const [hidden, setHidden] = useState(Boolean(secure));
   const message = error || hint;
   return (
     <View>
       <TextInput
+        ref={inputRef as never}
         testID={testID}
         mode="outlined"
         label={label}
@@ -63,9 +67,11 @@ export function FormField({
         ) : undefined}
       />
       {message ? (
-        <HelperText type={error ? 'error' : 'info'} visible testID={testID ? `${testID}-message` : undefined}>
-          {message}
-        </HelperText>
+        <View key={error ? 'error' : 'hint'} role={error ? 'alert' : undefined} {...ui(error ? 'shake' : false)}>
+          <HelperText type={error ? 'error' : 'info'} visible testID={testID ? `${testID}-message` : undefined}>
+            {message}
+          </HelperText>
+        </View>
       ) : null}
     </View>
   );
