@@ -60,6 +60,16 @@ The application's database user does not own the tables, so a release cannot cha
 
 `scripts/test_release_migrations_owner.py` checks the file against a real PostgreSQL.
 
+## Sign-in e-mails
+
+`POST /api/auth/email` sends the confirmation and new-password messages through Resend, in the design of `web-api/src/lib/email-template.ts`. They come from `RESEND_FROM_EMAIL`, or `auth@sportreel.d2ryf.com` when it is not set. It needs all three:
+
+- `RESEND_API_KEY` on the web service, from the Resend account in which the sender's domain is verified;
+- that domain verified in Resend, with click tracking off, because it would rewrite the one-time links;
+- `firebaseauth.users.get` and `firebaseauth.users.sendEmail` in the Firebase project for the web service account.
+
+When one is missing the route answers 503, logs `Sign-in email not sent` with the reason, and the app has Firebase send its own plain message, which often lands in spam. So sign-up keeps working, but check that log after a change here.
+
 ## Check a deployed address
 
 ```bash

@@ -22,7 +22,8 @@ export R2_ENDPOINT_URL=http://127.0.0.1:9201 R2_ACCOUNT_ID=e2e R2_BUCKET=e2e R2_
 export AWS_ACCESS_KEY_ID=e2e AWS_SECRET_ACCESS_KEY=e2e AWS_EC2_METADATA_DISABLED=true STORAGE_BACKEND=r2
 export OPERATOR_SECRET=e2e-operator-secret CLOUD_RUN_PIPELINE_JOB=projects/e2e/locations/local/jobs/pipeline
 export NEXT_TELEMETRY_DISABLED=1 EXPO_NO_TELEMETRY=1 CI=1
-: > "$E2E_JOBS_LOG"
+export E2E_MAIL_LOG="$OUT/mail.log" RESEND_API_KEY=e2e
+: > "$E2E_JOBS_LOG"; : > "$E2E_MAIL_LOG"; rm -f "$E2E_MAIL_LOG.down"
 
 wait_for() { for _ in $(seq 120); do curl -s -o /dev/null "$1" && return; sleep 0.5; done; echo "$1 did not start" >&2; tail -20 "$2" >&2; exit 1; }
 

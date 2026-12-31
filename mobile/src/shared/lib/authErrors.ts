@@ -11,6 +11,8 @@ const MESSAGES: Record<string, string> = {
   'auth/too-many-requests': 'Too many attempts. Wait a few minutes and try again.',
   'auth/network-request-failed': 'No connection. Check your internet and try again.',
   'auth/multi-factor-auth-required': 'This account needs an authenticator code, which this screen does not support yet.',
+  'auth/expired-action-code': 'This link is too old. Ask for a new one.',
+  'auth/invalid-action-code': 'This link was already used or is too old.',
   'auth/requires-recent-login': 'Sign in again to continue.',
 };
 

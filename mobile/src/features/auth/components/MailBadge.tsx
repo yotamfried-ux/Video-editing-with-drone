@@ -4,10 +4,10 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ui } from '@/shared/lib/ui';
 import { Colors, Spacing } from '@/shared/constants/theme';
 
-export function MailBadge() {
+export function MailBadge({ done }: { done?: boolean }) {
   return (
-    <View style={styles.badge} {...ui('pop')}>
-      <MaterialCommunityIcons name="email-fast-outline" size={32} color={Colors.background} />
+    <View style={[styles.badge, done && { backgroundColor: Colors.success }]} {...ui('pop')}>
+      <MaterialCommunityIcons name={done ? 'check-bold' : 'email-fast-outline'} size={32} color={Colors.background} />
     </View>
   );
 }

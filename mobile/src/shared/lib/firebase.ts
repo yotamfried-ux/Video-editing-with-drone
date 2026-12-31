@@ -1,7 +1,10 @@
+import { ApiError, apiFetch } from './api';
 import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
   TotpMultiFactorGenerator,
+  applyActionCode,
   browserLocalPersistence,
+  confirmPasswordReset,
   connectAuthEmulator,
   createUserWithEmailAndPassword,
   getMultiFactorResolver,
@@ -13,6 +16,7 @@ import {
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
+  verifyPasswordResetCode,
   type Auth,
   type MultiFactorError,
   type MultiFactorResolver,
@@ -71,16 +75,35 @@ export async function signInWithEmail(email: string, password: string) {
   return signInWithEmailAndPassword(firebaseAuth, email.trim(), password);
 }
 
+/**
+ * Our server sends the message, from our own domain and in our design. When it cannot, Firebase's plain message goes out
+ * instead: a message that may land in spam is better than none.
+ */
+async function sendAuthMail(body: { kind: 'confirm' | 'reset'; email?: string }, token: string | null, fallback: () => Promise<void>) {
+  try {
+    await apiFetch('/api/auth/email', {
+      method: 'POST',
+      body: JSON.stringify(body),
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      timeoutMs: 15_000,
+    });
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 429) throw Object.assign(new Error('Too many requests'), { code: 'auth/too-many-requests' });
+    if (err instanceof ApiError && err.status === 400) throw Object.assign(new Error('Invalid email'), { code: 'auth/invalid-email' });
+    await fallback();
+  }
+}
+
 export async function signUpWithEmail(email: string, password: string) {
   const cred = await createUserWithEmailAndPassword(firebaseAuth, email.trim(), password);
-  await sendEmailVerification(cred.user);
+  await sendVerificationEmail(cred.user);
   return cred;
 }
 
 export async function sendVerificationEmail(user?: FirebaseUser | null) {
   const target = user ?? firebaseAuth.currentUser;
   if (!target) throw new Error('Not signed in');
-  await sendEmailVerification(target);
+  await sendAuthMail({ kind: 'confirm' }, await target.getIdToken(), () => sendEmailVerification(target));
 }
 
 /** Re-reads the account after the user opened the link in the verification email. */
@@ -96,7 +119,22 @@ export async function refreshEmailVerified(): Promise<boolean> {
 }
 
 export async function sendResetEmail(email: string) {
-  await sendPasswordResetEmail(firebaseAuth, email.trim());
+  const address = email.trim();
+  await sendAuthMail({ kind: 'reset', email: address }, null, () => sendPasswordResetEmail(firebaseAuth, address));
+}
+
+/** Uses the code from a confirmation message. */
+export async function confirmEmail(code: string) {
+  await applyActionCode(firebaseAuth, code);
+}
+
+/** The address that a password code belongs to. Throws when the code was used or is too old. */
+export async function emailOfResetCode(code: string): Promise<string> {
+  return verifyPasswordResetCode(firebaseAuth, code);
+}
+
+export async function setNewPassword(code: string, password: string) {
+  await confirmPasswordReset(firebaseAuth, code, password);
 }
 
 export async function signOutFirebase() {

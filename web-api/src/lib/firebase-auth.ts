@@ -77,6 +77,19 @@ export async function upsertAppUser(input: {
   return result.rows[0];
 }
 
+/** The token's claims when it belongs to the SportReel tenant and not to phone sign-in. The email may still be unconfirmed. */
+async function decodeSportReelToken(token: string): Promise<DecodedIdToken | null> {
+  const tenantId = getSportReelTenantId();
+  let decoded: DecodedIdToken;
+  try {
+    decoded = await getSportReelTenantAuth().verifyIdToken(token, true);
+  } catch {
+    return null;
+  }
+  if (decoded.firebase?.tenant !== tenantId || decoded.firebase?.sign_in_provider === 'phone') return null;
+  return decoded;
+}
+
 /**
  * Verifies a Firebase Identity Platform ID token strictly for the SportReel tenant.
  * Fails closed when env config is missing, tenant mismatches, email is unverified,
@@ -84,26 +97,8 @@ export async function upsertAppUser(input: {
  */
 export async function verifySportReelToken(token: string): Promise<VerifiedSportReelUser | null> {
   const tenantId = getSportReelTenantId();
-  const tenantAuth = getSportReelTenantAuth();
-
-  let decoded: DecodedIdToken;
-  try {
-    decoded = await tenantAuth.verifyIdToken(token, true);
-  } catch {
-    return null;
-  }
-
-  if (decoded.firebase?.tenant !== tenantId) {
-    return null;
-  }
-
-  if (decoded.email_verified !== true) {
-    return null;
-  }
-
-  if (decoded.firebase?.sign_in_provider === 'phone') {
-    return null;
-  }
+  const decoded = await decodeSportReelToken(token);
+  if (!decoded || decoded.email_verified !== true) return null;
 
   const row = await upsertAppUser({
     tenantId,
@@ -133,4 +128,26 @@ export async function verifySportReelRequest(req: Request): Promise<VerifiedSpor
 export async function deleteSportReelAuthUser(firebaseUid: string): Promise<void> {
   const tenantAuth = getSportReelTenantAuth();
   await tenantAuth.deleteUser(firebaseUid);
+}
+
+/** Who asks for a confirmation message. The only place that accepts an unconfirmed address: it gives access to nothing. */
+export async function addressToConfirm(req: Request): Promise<{ uid: string; email: string; confirmed: boolean } | null> {
+  const token = extractBearerToken(req.headers.get('authorization'));
+  const decoded = token ? await decodeSportReelToken(token) : null;
+  return decoded?.email ? { uid: decoded.uid, email: decoded.email, confirmed: decoded.email_verified === true } : null;
+}
+
+/** The one-time code that the app exchanges with Firebase, or null when no account has this address. */
+export async function createEmailCode(kind: 'confirm' | 'reset', email: string): Promise<string | null> {
+  const auth = getSportReelTenantAuth();
+  try {
+    await auth.getUserByEmail(email);
+  } catch (error) {
+    if ((error as { code?: string }).code === 'auth/user-not-found') return null;
+    throw error;
+  }
+  const link = kind === 'confirm' ? await auth.generateEmailVerificationLink(email) : await auth.generatePasswordResetLink(email);
+  const code = new URL(link).searchParams.get('oobCode');
+  if (!code) throw new Error('The sign-in service returned a link without a code');
+  return code;
 }
