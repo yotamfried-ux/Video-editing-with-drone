@@ -62,7 +62,7 @@ The pipeline joins clips of one athlete from several videos but never publishes 
 
 ## QA-blocked draft re-edit loop preflight
 
-The persistent repair loop depends on the real database project having `database/migrations/20260708_qa_reedit_tasks.sql` and `database/migrations/20261116_reprocess_repair_evidence.sql` applied and visible through database REST/PostgREST.
+The persistent repair loop depends on Cloud SQL (`sportreel_db`) having `database/migrations/20260708_qa_reedit_tasks.sql` and `database/migrations/20261116_reprocess_repair_evidence.sql` applied.
 
 `.github/workflows/pipeline-run.yml` must run this before expensive video processing:
 
