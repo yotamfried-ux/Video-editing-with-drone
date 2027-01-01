@@ -1,0 +1,73 @@
+name: Live pipeline run
+
+# Started by hand. `inspect` only reads. `run` uses the deployed service and its paid model: it uploads three archive
+# videos, starts the pipeline and leaves the drafts for the operator. Nothing is approved, published or deleted.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: inspect only reads; run costs money
+        type: choice
+        options: [inspect, run]
+        default: inspect
+      run_id:
+        description: With inspect, the run whose text reports to fetch (default is the latest)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-pipeline-run
+
+jobs:
+  live:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      LIVE_URL: ${{ vars.PUBLIC_URL || 'https://video-editing-with-drone-staging-fmgnh3sbfa-uc.a.run.app' }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID || secrets.ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || secrets.SECRET_KEY_ID }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_BUCKET: ${{ secrets.R2_BUCKET || 'sportreel' }}
+      MODE: ${{ inputs.mode }}
+      RUN_ID: ${{ inputs.run_id }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '22'
+      - name: Tools
+        run: |
+          python3 -m pip install --quiet --break-system-packages boto3
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" playwright@1.63.0
+          [[ "$MODE" != run ]] || "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Get the footage
+        if: inputs.mode == 'run'
+        run: python3 e2e/get_footage.py e2e/live_footage.json "$RUNNER_TEMP/footage"
+      - name: Use the live site
+        env:
+          OPERATOR_SECRET: ${{ secrets.PRODUCTION_OPERATOR_SECRET || secrets.OPERATOR_SECRET }}
+        run: NODE_PATH="$RUNNER_TEMP/pw/node_modules" node e2e/live-run.cjs "$MODE" "$RUNNER_TEMP/out" "$RUNNER_TEMP/footage"
+      - name: Fetch the text reports of the run
+        if: always()
+        run: |
+          [[ -f "$RUNNER_TEMP/out/live-run.json" ]] || exit 0
+          id="${RUN_ID:-$(jq -r '.latest_run // empty' "$RUNNER_TEMP/out/live-run.json")}"
+          [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo 'No run to read.'; exit 0; }
+          export R2_ENDPOINT_URL="https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com"
+          sleep "$([[ "$MODE" == run ]] && echo 30 || echo 0)"  # the job stores its reports after the run has ended
+          python3 e2e/save_reports.py "$id" "$RUNNER_TEMP/out/diagnostics"
+          # The artifact is public: no signed address may stay in it.
+          find "$RUNNER_TEMP/out" -type f -exec sed -i -E 's/X-Amz-[A-Za-z-]+=[^"&[:space:]]+/removed/g' {} +
+          costs="$RUNNER_TEMP/out/diagnostics/llm_cost_calls.jsonl"
+          [[ ! -f "$costs" ]] || jq -s '{model_calls: length, cost_usd: (map(.cost_usd // 0) | add)}' "$costs"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-pipeline-run
+          path: ${{ runner.temp }}/out
+          if-no-files-found: warn
+          retention-days: 30
