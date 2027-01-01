@@ -5,6 +5,8 @@ import datetime as _dt
 import json
 import os
 import re
+import sys
+import time
 import uuid
 from dataclasses import dataclass
 from decimal import Decimal
@@ -24,6 +26,26 @@ def _require_psycopg():
     if psycopg is None:
         raise RuntimeError("psycopg is required for Cloud SQL access (pip install 'psycopg[binary]>=3.2.0').")
     return psycopg, dict_row
+
+
+# A run makes hundreds of short connections over hours, and one that the database refuses or drops must not end it.
+# Only opening is repeated: no statement was sent yet, so nothing can be written twice.
+_CONNECT_WAITS_SEC = (1, 2, 4, 8, 15, 30)
+_PERMANENT_CONNECT_ERRORS = ("authentication failed", "no password supplied", "does not exist", "permission denied",
+                             "not permitted to log in", "could not translate host name")
+
+
+def _connect(dsn: str, **options: Any):
+    pg, _ = _require_psycopg()
+    for wait in (*_CONNECT_WAITS_SEC, None):
+        try:
+            return pg.connect(dsn, **options)
+        except pg.OperationalError as exc:
+            if wait is None or any(text in str(exc).lower() for text in _PERMANENT_CONNECT_ERRORS):
+                raise
+            print(f"[database] connection failed, next attempt in {wait} s", file=sys.stderr, flush=True)
+            time.sleep(wait)
+
 
 _IDENT_RE = re.compile(r"[a-zA-Z_][a-zA-Z0-9_]*")
 
@@ -350,8 +372,8 @@ class _PgQueryBuilder:
     def execute(self) -> PgResponse:
         params: list[Any] = []
         count: int | None = None
-        pg, row_fac = _require_psycopg()
-        with pg.connect(self._dsn, row_factory=row_fac, autocommit=True) as conn:
+        _, row_fac = _require_psycopg()
+        with _connect(self._dsn, row_factory=row_fac, autocommit=True) as conn:
             with conn.cursor() as cur:
                 if self._action == "select":
                     where_sql = self._build_where(params)
@@ -456,8 +478,8 @@ class _PgRpcBuilder:
             values.append(_adapt(v, False))
             named.append(sql.SQL("{} => {}").format(_quote_ident(k), sql.Placeholder()))
         query = sql.SQL("SELECT * FROM {}({})").format(_quote_ident(self._schema, self._fn), _comma(named))
-        pg, row_fac = _require_psycopg()
-        with pg.connect(self._dsn, row_factory=row_fac, autocommit=True) as conn:
+        _, row_fac = _require_psycopg()
+        with _connect(self._dsn, row_factory=row_fac, autocommit=True) as conn:
             with conn.cursor() as cur:
                 cur.execute(query, values)
                 rows = _wire_rows(cur.fetchall())
@@ -485,8 +507,7 @@ class PgClient:
         return _PgRpcBuilder(self._dsn, fn, params, self._schema)
 
     def ping(self) -> bool:
-        pg, _ = _require_psycopg()
-        with pg.connect(self._dsn, autocommit=True) as conn:
+        with _connect(self._dsn, autocommit=True) as conn:
             with conn.cursor() as cur:
                 cur.execute("SELECT 1")
                 row = cur.fetchone()

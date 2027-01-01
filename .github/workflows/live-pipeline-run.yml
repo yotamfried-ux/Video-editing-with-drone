@@ -51,6 +51,18 @@ jobs:
         env:
           OPERATOR_SECRET: ${{ secrets.PRODUCTION_OPERATOR_SECRET || secrets.OPERATOR_SECRET }}
         run: NODE_PATH="$RUNNER_TEMP/pw/node_modules" node e2e/live-run.cjs "$MODE" "$RUNNER_TEMP/out" "$RUNNER_TEMP/footage"
+      - name: Videos that "Run pipeline now" would process
+        if: always()
+        run: |
+          export R2_ENDPOINT_URL="https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" PYTHONPATH=.
+          python3 - <<'PY'
+          from collections import Counter
+          from integrations import r2_storage as r2
+          videos = [o for o in r2._list_objects(r2.RAW_PREFIX) if r2._is_video_key(o["Key"])]
+          waiting = r2.unprocessed_sources(videos)
+          print(f"{len(videos)} originals, {len(waiting)} waiting, {sum(o['Size'] for o in waiting) / 1e9:.1f} GB")
+          print("waiting by upload day:", dict(sorted(Counter(str(o["LastModified"])[:10] for o in waiting).items())))
+          PY
       - name: Fetch the text reports of the run
         if: always()
         run: |
@@ -58,6 +70,7 @@ jobs:
           id="${RUN_ID:-$(jq -r '.latest_run // empty' "$RUNNER_TEMP/out/live-run.json")}"
           [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo 'No run to read.'; exit 0; }
           export R2_ENDPOINT_URL="https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com"
+          export AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY"
           sleep "$([[ "$MODE" == run ]] && echo 30 || echo 0)"  # the job stores its reports after the run has ended
           python3 e2e/save_reports.py "$id" "$RUNNER_TEMP/out/diagnostics"
           # The artifact is public: no signed address may stay in it.
