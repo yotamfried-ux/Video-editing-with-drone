@@ -98,12 +98,21 @@ def _agreed(looks: list[dict[str, Any] | None], term: str) -> str | None:
     return values.pop() if len(values) == 1 and UNKNOWN not in values else None
 
 
-def _look_again(apps: list[dict[str, Any]], count: int, describe: Callable[[dict[str, Any]], dict[str, Any] | None]) -> None:
+def look(apps: list[dict[str, Any]], count: int, describe: Callable[[dict[str, Any]], dict[str, Any] | None]) -> None:
     missing = [app for app in apps if len(app.get(LOOKS_KEY) or []) < count]
     if missing:
         with ThreadPoolExecutor(4) as pool:
-            for app, look in zip(missing, pool.map(describe, missing)):
-                app[LOOKS_KEY] = [*(app.get(LOOKS_KEY) or []), look]
+            for app, seen in zip(missing, pool.map(describe, missing)):
+                app[LOOKS_KEY] = [*(app.get(LOOKS_KEY) or []), seen]
+
+
+def same_clothing(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    """Both rides clearly show the same sleeves, and nothing says their legs are covered differently."""
+    def one(app: dict[str, Any], term: str) -> str | None:
+        return _agreed((app.get(LOOKS_KEY) or [None])[:1], term)
+
+    legs = {one(a, "legs"), one(b, "legs")} - {None}
+    return one(a, "sleeves") is not None and one(a, "sleeves") == one(b, "sleeves") and len(legs) < 2
 
 
 def split_lookalikes(clusters: list[dict[str, Any]], describe: Callable[[dict[str, Any]], dict[str, Any] | None]) -> list[dict[str, Any]]:
@@ -122,11 +131,11 @@ def split_lookalikes(clusters: list[dict[str, Any]], describe: Callable[[dict[st
         if len(apps) < 2 or (cluster.get(ev.EVIDENCE_KEY) or {}).get("method") == ev.OPERATOR_REVIEW:
             out.append(cluster)
             continue
-        _look_again(apps, 1, describe)
+        look(apps, 1, describe)
         if all(len({v for app in apps if (v := _agreed(app[LOOKS_KEY][:1], term))}) < 2 for term in SEPARATING):
             out.append(cluster)
             continue
-        _look_again(apps, 2, describe)
+        look(apps, 2, describe)
         labels = [tuple(_agreed(app[LOOKS_KEY], term) for term in SEPARATING) for app in apps]
         if all(len({label[i] for label in labels if label[i]}) < 2 for i in range(len(SEPARATING))):
             out.append(cluster)

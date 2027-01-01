@@ -1,10 +1,10 @@
 {
-  "run_id": "53149094365",
+  "run_id": "53162225645",
   "artifact": "site-full-run",
-  "reps": 3,
-  "budget_usd": 0.15,
-  "pairs": "",
-  "starts": "",
-  "tracks": "0126:10003,0126:10001,0126:10008",
-  "note": "EXP-17 probe 3: 0126 was blocked because two people were as close to the analyzer's hint. Replaying the binding from the run's tracks names 10003 (nearly always) or 10001 as the other one. Does the production look see them clearly not riding (INVALID), and the bound 10008 riding (VALID)?"
+  "reps": 2,
+  "budget_usd": 0.7,
+  "pairs": "0074:0151,0143:0152,0162:0143",
+  "starts": "--groups",
+  "tracks": "",
+  "note": "EXP-17 probe 4: replays the production grouping from the groups the model proposed in site run EXP-17-004. Expected: 0104, 0112, 0126, 0131 and 0140 end in one group in both replays; 0143 and 0152 end apart; the forced pairs 0074+0151, 0143+0152 and 0162+0143 (different athletes in the catalogue) end apart; 0070+0108, 0097+0115, 0160+0163 and the four 9524 rides stay together."
 }

@@ -160,6 +160,22 @@ def verify_cluster(cluster: dict[str, Any], ask: Ask) -> dict[str, Any]:
     return {"verdict": verdict, "reason": "", "pairs": pairs}
 
 
+def without_outliers(count: int, apart: "list[tuple[int, int]]", together: "list[tuple[int, int]]" = ()) -> list[int]:
+    """The rides that stay when as few as possible leave, so that no two of the rest are known to be different.
+
+    The ride that differs from most others leaves first, then the one that matches the fewest. Rides that are equal in
+    both leave together: nothing says which of them belongs. The answer does not depend on the order of the rides.
+    """
+    kept = set(range(count))
+    while True:
+        open_pairs = [pair for pair in apart if kept.issuperset(pair)]
+        if not open_pairs:
+            return sorted(kept)
+        rank = {i: (sum(i in pair for pair in open_pairs), -sum(i in pair and kept.issuperset(pair) for pair in together))
+                for pair in open_pairs for i in pair}
+        kept -= {i for i, value in rank.items() if value == max(rank.values())}
+
+
 def verify_multi_clusters(clusters: list[dict[str, Any]], *, ask: Ask, split_to_singles: Callable[..., list],
                           model: str = "gemini-3.8-flash") -> list[dict[str, Any]]:
     """The one cluster verifier. MATCH -> pairwise evidence stamped; NO_MATCH -> split into single appearances;
@@ -187,22 +203,55 @@ def verify_multi_clusters(clusters: list[dict[str, Any]], *, ask: Ask, split_to_
             images = {k: a.get("thumbnail") for k, a in zip(keys, apps)}
             out.append(ev.stamp_pairwise(dict(cluster), result["pairs"], model=model, member_images=images))
         elif result["verdict"] == "NO_MATCH":
-            out.extend(split_to_singles(cluster, "pairwise consensus: a pair is a different athlete"))
+            out.extend(_part(cluster, result["pairs"], split_to_singles, model))
         else:
-            # REVIEW: a structured request for the owner; the cluster stays together, unconfirmed and withheld.
-            from pipeline import identity_review as review
-
-            request = review.build_request(cluster, result, model=model, prompt=M1_PROMPT)
-            decision = review.resolve(cluster, request)
-            if decision == "APPROVED":
-                approved = review.load_decisions()[request["request_id"]]
-                out.append(ev.stamp_operator_review(dict(cluster), approved, request_id=request["request_id"]))
-            elif decision == "REJECTED":
-                out.extend(split_to_singles(cluster, "owner rejected the review request"))
-            else:
-                review.record_request(request)
-                out.append(dict(cluster, _identity_review=request["request_id"]))
+            out.extend(_ask_owner(cluster, result, split_to_singles, model))
     return out
+
+
+def _ask_owner(cluster: dict[str, Any], result: dict[str, Any], split_to_singles: Callable[..., list], model: str) -> list[dict[str, Any]]:
+    """REVIEW: a structured request for the owner; the cluster stays together, unconfirmed and withheld."""
+    from pipeline import identity_evidence as ev
+    from pipeline import identity_review as review
+
+    request = review.build_request(cluster, result, model=model, prompt=M1_PROMPT)
+    decision = review.resolve(cluster, request)
+    if decision == "APPROVED":
+        approved = review.load_decisions()[request["request_id"]]
+        return [ev.stamp_operator_review(dict(cluster), approved, request_id=request["request_id"])]
+    if decision == "REJECTED":
+        return split_to_singles(cluster, "owner rejected the review request")
+    review.record_request(request)
+    return [dict(cluster, _identity_review=request["request_id"])]
+
+
+def _part(cluster: dict[str, Any], pairs: list[dict[str, Any]], split_to_singles: Callable[..., list], model: str) -> list[dict[str, Any]]:
+    """Take out the rides that are a different athlete; one of them does not take the others apart.
+
+    The rest keeps its pairs: all MATCH -> confirmed, any doubt -> together without evidence (withheld for review).
+    """
+    from pipeline import identity_evidence as ev
+
+    apps = list(cluster.get("appearances") or [])
+    keys = [ev.member_key(a) for a in apps]
+    edges = {decision: [(keys.index(p["a"]), keys.index(p["b"])) for p in pairs if p["decision"] == decision]
+             for decision in ("NO_MATCH", "MATCH")}
+    kept = without_outliers(len(apps), edges["NO_MATCH"], edges["MATCH"])
+    if len(kept) < 2:
+        return split_to_singles(cluster, "pairwise consensus: a pair is a different athlete")
+    names = {keys[i] for i in kept}
+    rest = [p for p in pairs if {p["a"], p["b"]} <= names]
+    group = ev.clear(dict(cluster, appearances=[apps[i] for i in kept]))
+    if rest and all(p["decision"] == "MATCH" for p in rest):
+        ev.stamp_pairwise(group, rest, model=model, member_images={keys[i]: apps[i].get("thumbnail") for i in kept})
+    else:
+        asked = _ask_owner(group, {"verdict": "REVIEW", "reason": "", "pairs": rest}, split_to_singles, model)
+        if len(asked) != 1:                    # the owner said no to this group
+            return split_to_singles(cluster, "owner rejected the review request")
+        group = asked[0]
+    print(f"  ✂️  '{str(cluster.get('description', '?'))[:40]}': {len(apps) - len(kept)} ride(s) show a different athlete, {len(kept)} stay together")
+    return [group, *({"description": apps[i].get("_description") or cluster.get("description", "unknown athlete"),
+                      "appearances": [apps[i]]} for i in range(len(apps)) if i not in kept)]
 
 
 SINGLETON_PAIRS_MAX_DEFAULT = 45     # 10 single-source clusters; measured 36 pairs = $0.19 (EXP-08-002)

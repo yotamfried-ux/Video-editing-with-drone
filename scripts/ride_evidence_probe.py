@@ -10,6 +10,8 @@ repository is public, so no image, crop or video leaves the job's temporary fold
             every ride of 9 s or more when the first 6 s of the cut are kept from it
   others    (--tracks, alone) the production look at somebody else's track in the same window: who else could the
             tracker have bound, and do they ride?
+  groups    (--groups, alone) the production grouping, replayed --reps times from the groups the clustering model proposed
+            in that run; then each pair of --pairs once as if the model had put those two in one group
   pairs     the production pair check (pipeline.identity_pair_consensus) for every pair inside a reel, and for --pairs
 
 usage: ride_evidence_probe.py --diagnostics DIR --out FILE [--reps 2] [--budget-usd 0.6] [--pairs 0143:0074,...] [--tracks 0126:10003,...]
@@ -36,6 +38,10 @@ def index_of(name: str) -> str:
     return found.group(1) if found else name
 
 
+def index_of_sha(member: str, rides: list[dict]) -> str:
+    return next((index_of(r["source"]) for r in rides if r["sha"] in member), member)
+
+
 def rides_of(diagnostics: Path) -> list[dict]:
     manifest = json.loads((diagnostics / "publishable_reel_manifest.json").read_text())
     rides = []
@@ -59,6 +65,7 @@ def main() -> int:
     ap.add_argument("--pairs", default="")
     ap.add_argument("--starts", action="store_true")
     ap.add_argument("--tracks", default="")
+    ap.add_argument("--groups", action="store_true")
     a = ap.parse_args()
 
     tmp = tempfile.mkdtemp(prefix="probe-")
@@ -137,6 +144,55 @@ def main() -> int:
         spent = round(sum(float(c.get("cost_usd") or 0) for c in llm_cost.snapshot()), 4)
         a.out.write_text(json.dumps({"schema": "sportreel.ride_evidence_probe.v1", "spent_usd": spent, "starts": found}, indent=1))
         print(f"starts={len(found)} spent=${spent}")
+        return 0
+
+    if a.groups:
+        from pipeline import identity_failsafe, identity_review
+        from pipeline.stages import identity
+        identity_failsafe.install()
+        trace = json.loads((a.diagnostics / "identity_trace.json").read_text())
+        by_name = {r["source"]: r["sha"] for r in rides}
+        apps = {}
+        for number, (key, person) in enumerate(trace["persons"].items()):
+            sha = by_name.get(person["source"])
+            if sha is None:                                    # never rendered, so its original was not fetched
+                continue
+            video = videos[sha]
+            sidecar = Path(video + ".perception.json")
+            sidecar.write_text(json.dumps(sidecars[sha]))
+            perception.candidate_sidecar_paths = lambda path: [Path(path + ".perception.json")]
+            events = [{"start": w[0], "end": w[1], "track_id": t, "target_track_id": t, "score": 8, "sport": "surfing",
+                       "person_id": person["person_id"]} for w, t in zip(person["windows"], person["track_ids"] * len(person["windows"]))]
+            detections = perception._detections_from_payload(video, sidecars[sha])
+            sheet, evidence = runtime_quality._identity_sheet(video, {"id": f"n{number}"}, events, detections)
+            apps[key] = {"path": video, "_clip_index": list(by_name).index(person["source"]), "_person_id": person["person_id"], "events": events,
+                         "_description": person["description"], "thumbnail": sheet, "_sheet_crops": evidence.get("crops", 0),
+                         "source_sha256": sha}
+
+        def group(proposed: list[dict]) -> list[list[str]]:
+            clusters = [{"description": c["description"], "appearances": [dict(apps[m]) for m in c["members"] if m in apps]}
+                        for c in proposed]
+            result = identity._post_process_clusters_inner([c for c in clusters if c["appearances"]], [])
+            names = {app["path"]: index_of(key) for key, app in apps.items()}
+            return [{"rides": sorted(names[x["path"]] for x in c["appearances"]), "confirmed": bool(c.get("_visual_verified"))}
+                    for c in result]
+
+        runs, forced = [], []
+        requests: list[dict] = []
+        identity_review.record_request = requests.append
+        for _ in range(a.reps):
+            requests.clear()
+            groups = group(trace["layers"]["model"])
+            runs.append({"groups": groups, "doubts": [[{k: p.get(k) for k in ("decision", "contradicting_features")}
+                                                       | {"a": index_of_sha(p["a"], rides), "b": index_of_sha(p["b"], rides)}
+                                                       for p in r["pair_evidence"] if p["decision"] != "MATCH"] for r in requests]})
+        for pair in (p.split(":") for p in a.pairs.split(",") if p):
+            members = [key for key in apps if index_of(key) in pair]
+            forced.append({"pair": pair, "groups": group([{"description": apps[members[0]]["_description"], "members": members}])})
+        spent = round(sum(float(c.get("cost_usd") or 0) for c in llm_cost.snapshot()), 4)
+        a.out.write_text(json.dumps({"schema": "sportreel.ride_evidence_probe.v1", "spent_usd": spent, "runs": runs,
+                                     "forced": forced}, indent=1, ensure_ascii=False))
+        print(f"runs={len(runs)} forced={len(forced)} spent=${spent}")
         return 0
 
     def look(ride: dict) -> dict:
