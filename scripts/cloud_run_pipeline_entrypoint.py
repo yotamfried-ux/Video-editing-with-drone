@@ -78,7 +78,12 @@ def run_cmd(cmd: list[str], check: bool = True) -> int:
 
 
 def script(name: str, *args: str, check: bool = True) -> int:
-    return run_cmd([sys.executable, f"scripts/{name}", *args], check=check)
+    code = run_cmd([sys.executable, f"scripts/{name}", *args], check=False)
+    if check and code != 0:
+        # Shown to the operator by finalize_unfinished_run.py: the container's log is not visible in the app.
+        os.environ["JOB_FAILURE"] = f"{name} {' '.join(args)}".strip()
+        raise SystemExit(code if code > 0 else 128 - code)
+    return code
 
 
 def _on_sigterm(_signum, _frame):
