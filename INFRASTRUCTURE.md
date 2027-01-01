@@ -1,6 +1,6 @@
 # Video-editing-with-drone (SportReel / SportReel Studio) Infrastructure Contract (Canonical)
 
-**Last Verified:** 2026-12-23 (addresses, release, bucket CORS; the rest 2026-12-11)
+**Last Verified:** 2026-12-31 (live revision, DB table count, secret count, R2 object count, Resend/IAM checks; bucket CORS 2026-12-23)
 **Classification:** `MIGRATED`
 **Purpose:** SportReel & SportReel Studio video processing, editing, and delivery (studio.d2ryf.com / sportreel.d2ryf.com).
 **GCP Project(s):** `sportreel-test-lab`, `d2r-management`
@@ -13,11 +13,11 @@
 | :--- | :--- | :--- | :--- |
 | Application Hosting | Google Cloud Run | video-editing-with-drone-staging, sportreel-studio-staging (us-central1) | `ACTIVE` |
 | Pipeline Jobs | Google Cloud Run Jobs | sportreel-pipeline-runner, pg-migrator | `ACTIVE` |
-| Database | Google Cloud SQL (PostgreSQL) | d2r-shared-pg / sportreel_db (27 tables, cross-project in d2r-management) | `ACTIVE_SHARED` |
+| Database | Google Cloud SQL (PostgreSQL) | d2r-shared-pg / sportreel_db (28 tables, cross-project in d2r-management) | `ACTIVE_SHARED` |
 | Object / Video Storage | Cloudflare R2 + Google Drive | R2_* ($0 egress), APPROVED_FOLDER_ID, REVIEW_FOLDER_ID | `ACTIVE` |
 | Sign-in | Firebase Identity Platform | One tenant for SportReel (`FIREBASE_TENANT_ID_SPORTREEL`) | `ACTIVE` |
 | Payments / Email / AI | Stripe + Resend + Gemini API | STRIPE_*, RESEND_*, GEMINI_API_KEY | `ACTIVE` |
-| Secrets | Google Secret Manager | 24 secrets in sportreel-test-lab | `ACTIVE` |
+| Secrets | Google Secret Manager | 23 secrets in sportreel-test-lab | `ACTIVE` |
 
 ---
 
@@ -78,6 +78,8 @@ Only the providers in the table above are in use. Do not initialize any other ho
 
 ## 6. Unresolved Questions / Limitations
 
-- The first release passed on 2026-12-23 (commit `8ce1d04`; 23 of 23 live checks and 6 of 6 browser checks). A whole run from an upload on the site to a finished reel was not tested there, nor was the web service's permission to start the pipeline job.
+- Verified 2026-12-31: `video-editing-with-drone-staging-00019-yuf` serves 100% of traffic (`releaseSha` `f30b98d4ad89f8fefe930712f27afa7729760e6a`); `OPERATOR_SECRET` rotated to Secret Manager version `2` (verified HTTP 200 valid / 401 invalid); GitHub Actions legacy secrets (`SUPABASE_*`, `VERCEL_TOKEN`) deleted.
+- Verified 2026-12-31 email & IAM gaps: `RESEND_API_KEY` in `sportreel-test-lab` is not a valid `re_...` key (Resend `/domains` returns HTTP 400); `RESEND_FROM_EMAIL` is `onboarding@resend.dev` (not `sportreel.d2ryf.com`); `518907714664-compute@developer.gserviceaccount.com` holds only `roles/cloudsql.client` in `d2r-management` (no `firebaseauth.users.sendEmail`).
+- Verified 2026-12-31 data state: `sportreel_db` has 28 tables in `public`; 25 user/content tables have 0 rows (`pipeline_status`: 1, `pricing`: 13, `sportreel_release_migrations`: 13). Old Supabase host `bcndgmymnismbxvdeetc.supabase.co` no longer resolves in DNS. R2 bucket `sportreel` contains 1,517 objects / 781 video files.
 - `sportreel-studio-staging` is not updated by a release (see section 3): which version it runs is unknown from this repository.
 - `Security Qualification` failed on `main` up to `8ce1d04`. The causes are fixed (2026-12-23): vulnerable packages, the pipeline container running as root, and five CodeQL findings. It runs only on `main`, weekly or by hand, so the first run after the merge is the proof.

@@ -49,7 +49,7 @@ database/migrations/20260708_qa_reedit_tasks.sql
 database/migrations/20261116_reprocess_repair_evidence.sql
 ```
 
-The real environment must expose these `public.reprocess_requests` columns through database REST/PostgREST:
+The real environment must have these `public.reprocess_requests` columns in Cloud SQL (`sportreel_db`):
 
 - `origin`
 - `qa_defects`
@@ -102,9 +102,9 @@ where schemaname = 'public'
 
 Expected result: one row.
 
-## Schema cache requirement
+## Schema check note (Cloud SQL)
 
-If the SQL checks pass but the pipeline or API still returns `PGRST204`, database REST/PostgREST is still using a stale schema cache. Reload/restart the database API schema cache from the database dashboard, then rerun the preflight.
+Since moving to Cloud SQL PostgreSQL (`sportreel_db`), there is no external hosted PostgREST schema cache to reload. If the pipeline or API reports missing columns (or `PGRST204` from the local compatibility shim), verify the migration was applied in `sportreel_db` and rerun the preflight.
 
 ## Pipeline preflight
 
