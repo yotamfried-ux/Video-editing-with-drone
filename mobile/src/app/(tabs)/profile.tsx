@@ -144,7 +144,7 @@ export default function ProfileScreen() {
                 setName(null);
                 showToast('Name saved');
               }
-              else showAlert('Could not save your name', 'Check your connection and try again.');
+              else showAlert('Could not save your name', 'Something went wrong. Please try again in a few minutes.');
             }}
             variant="secondary"
             disabled={!currentName.trim() || currentName === savedName}

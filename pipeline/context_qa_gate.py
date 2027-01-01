@@ -347,9 +347,11 @@ def _patch_orchestrator(orchestrator: Any) -> None:
                         reel_backup.discard(previous)
                         cluster.setdefault("_quarantined_subject_gate_events", []).extend(bad_evs)
                         for ev in bad_evs:
-                            _funnel.record_left_out(_src(ev), ev, "primary_actor_not_told_apart")
+                            why = sorted({str(r) for gate in ("subject_isolation_gate", "multi_person_clip_gate")
+                                          for r in (ev.get(gate) or {}).get("ambiguity_reasons") or []})
+                            _funnel.record_left_out(_src(ev), ev, "primary_actor_not_told_apart", detail=why)
                             print(f"  ✂️  Left out of the reel (athlete not told apart): {os.path.basename(_src(ev))} "
-                                  f"{_num(ev.get('start')):.1f}-{_num(ev.get('end')):.1f}s")
+                                  f"{_num(ev.get('start')):.1f}-{_num(ev.get('end')):.1f}s {', '.join(why)}")
                         reels = clean_reels
                         events_out = clean_out
                         all_events = clean_evs

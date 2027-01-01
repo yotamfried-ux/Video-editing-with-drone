@@ -65,7 +65,8 @@ def _windows(event: dict[str, Any]) -> list[list[float]]:
     return out
 
 
-def record_left_out(source: Any, event: dict[str, Any], reason: str, *, person_id: Any = None) -> None:
+def record_left_out(source: Any, event: dict[str, Any], reason: str, *, person_id: Any = None,
+                    detail: Any = None) -> None:
     """An analysed event is deliberately left out of every reel. EVERY stage that does this must call it: the
     decision audit reads these rows, and an athlete whose event vanishes without one fails the publishable gate."""
     if event.get("event_uid"):
@@ -73,7 +74,7 @@ def record_left_out(source: Any, event: dict[str, Any], reason: str, *, person_i
     try:
         record("event_left_out", source=os.path.basename(str(source or "")), reason=reason,
                person_id=str(person_id or event.get("person_id") or ""), event_uid=event.get("event_uid"),
-               event_type=event.get("type"), windows=_windows(event))
+               event_type=event.get("type"), windows=_windows(event), **({"detail": detail} if detail else {}))
     except Exception as exc:
         logger.debug("event funnel left-out record failed: %s", exc)
 

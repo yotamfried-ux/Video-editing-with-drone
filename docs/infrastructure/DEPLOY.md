@@ -36,10 +36,11 @@ No key is stored in GitHub: the workflow signs in with Workload Identity Federat
    - `roles/secretmanager.secretAccessor` on `sportreel-database-url`;
    - `roles/cloudsql.client` on the project `d2r-management`.
 3. **Web service account:** `roles/run.developer` on the job `sportreel-pipeline-runner`, so that the operator app can start it with per-run settings.
-4. **Pipeline job settings:** `SPORTREEL_NOTIFICATION_API` = `https://<host>/api/operator/delivery-notify` and `OPERATOR_SECRET` (from Secret Manager). Set both: the job uses them to have the web service send e-mails after a delivery. The web service needs `RESEND_API_KEY`.
-5. **GitHub secrets:** `GCP_WIF_PROVIDER` (full provider resource name), `GCP_DEPLOYER_SA` (e-mail), `PRODUCTION_OPERATOR_SECRET` (for the read-only operator checks).
-6. **GitHub variables** (public values, from the Firebase console's web app configuration): `EXPO_PUBLIC_FIREBASE_API_KEY`, `EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN`, `EXPO_PUBLIC_FIREBASE_PROJECT_ID`, `EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL`.
-7. **GitHub environment** `production`. Add a required reviewer if releases should wait for approval.
+4. **Web service account in the Firebase project** (`d2r-management`): a custom role with `firebaseauth.users.get`, `firebaseauth.users.delete` and `firebaseauth.users.sendEmail`, granted on the SportReel tenant only, because other apps share the project. Without `get` the service cannot check any sign-in, so nobody can save a name, ask for support or see what they bought. `/api/health` then reports `signIn: error`, and a release stops before it gets traffic.
+5. **Pipeline job settings:** `SPORTREEL_NOTIFICATION_API` = `https://<host>/api/operator/delivery-notify` and `OPERATOR_SECRET` (from Secret Manager). Set both: the job uses them to have the web service send e-mails after a delivery. The web service needs `RESEND_API_KEY`.
+6. **GitHub secrets:** `GCP_WIF_PROVIDER` (full provider resource name), `GCP_DEPLOYER_SA` (e-mail), `PRODUCTION_OPERATOR_SECRET` (for the read-only operator checks).
+7. **GitHub variables** (public values, from the Firebase console's web app configuration): `EXPO_PUBLIC_FIREBASE_API_KEY`, `EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN`, `EXPO_PUBLIC_FIREBASE_PROJECT_ID`, `EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL`.
+8. **GitHub environment** `production`. Add a required reviewer if releases should wait for approval.
 
 Optional variables, with their defaults in the workflow: `GCP_PROJECT`, `GCP_REGION`, `CLOUD_RUN_SERVICE`, `PIPELINE_JOB`, `PIPELINE_TIMEOUT`, `PUBLIC_URL`, `ARTIFACT_REGISTRY`. After the domain cutover set `PUBLIC_URL` to the public domain.
 
@@ -47,7 +48,7 @@ Other workflows that reach the database use the same sign-in through `.github/ac
 
 ## Database migrations
 
-The application's database user does not own the tables, so a release cannot change them: it only checks in `public.sportreel_release_migrations` that every migration was applied. The owner of the tables applies new ones, before the release.
+The application's database user (`sportreel_app`) does not own the tables. A new table therefore needs a policy for it (see `20270101000000_app_role_access.sql`), and a release cannot change tables: it only checks in `public.sportreel_release_migrations` that every migration was applied. The owner of the tables applies new ones, before the release.
 
 1. Write them as one SQL file, a single transaction that is safe to run again:
 
@@ -59,6 +60,16 @@ The application's database user does not own the tables, so a release cannot cha
 3. Start the release again.
 
 `scripts/test_release_migrations_owner.py` checks the file against a real PostgreSQL.
+
+## Sign-in e-mails
+
+`POST /api/auth/email` sends the confirmation and new-password messages through Resend, in the design of `web-api/src/lib/email-template.ts`. They come from `RESEND_FROM_EMAIL`, or `auth@sportreel.d2ryf.com` when it is not set. It needs all three:
+
+- `RESEND_API_KEY` on the web service, from the Resend account in which the sender's domain is verified;
+- that domain verified in Resend, with click tracking off, because it would rewrite the one-time links;
+- the Firebase role of step 4 above.
+
+When one is missing the route answers 503, logs `Sign-in email not sent` with the reason, and the app has Firebase send its own plain message, which often lands in spam. So sign-up keeps working, but check that log after a change here.
 
 ## Check a deployed address
 

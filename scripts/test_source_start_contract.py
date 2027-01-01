@@ -12,6 +12,7 @@ S4  Qualification: a snapped start is a VALID lead (continuous presence); the sa
 S5  Through `refine_event_window` with real detection objects, then the policy: end to end on a synthetic ride.
 S6  Frozen sidecars (when present): the rule changes at least the known late starts and moves NO ride whose GT starts
     later than the snap window (82dd..., 3095fb... style controls) - see scripts/boundary_start_replay.py.
+S7  A "waiting" seen in the first moment does not outweigh measured motion through all of it; a longer wait does.
 """
 from __future__ import annotations
 
@@ -79,6 +80,14 @@ def s3():
     check(pol.extend_to_recording_start(once) == once, "S3 idempotent")
 
 
+def s7():
+    waiting = {"observed_before": "waiting", "observed_running_from_sec": 0.7}
+    moving = {**waiting, "in_progress_from_recording_start": True}
+    check(pol.extend_to_recording_start(ev(0.7, 0.03, refinement=moving))["start"] == 0.0, "S7 measured motion through the first 0.7 s")
+    check(pol.extend_to_recording_start(ev(0.7, 0.03, refinement=waiting))["start"] == 0.7, "S7 waiting without measured motion stays out")
+    check(pol.extend_to_recording_start(ev(2.0, 0.03, refinement=moving))["start"] == 2.0, "S7 a longer wait stays out")
+
+
 def s4():
     snapped = pol.extend_to_recording_start(ev(0.9, 0.03, setup_start=None))
     snapped.update(final_cut_start=0.0, final_cut_end=9.0)
@@ -116,7 +125,7 @@ def s6():
     check(result["moved"] >= 5, f"S6 expected the known late starts to move: {result['moved']}")
 
 
-for case in (s1, s2, s3, s4, s5, s6):
+for case in (s1, s2, s3, s4, s5, s6, s7):
     try:
         case()
     except Exception as exc:

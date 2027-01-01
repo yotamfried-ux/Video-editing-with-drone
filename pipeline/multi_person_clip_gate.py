@@ -77,6 +77,14 @@ def is_intentional_social_moment(event: dict[str, Any]) -> bool:
     return "high five" in description or "high-five" in description
 
 
+def _measured_continuity(event: dict[str, Any]) -> float | None:
+    """What the track gate measured for this event's own athlete in this window, when it ran (subject_gate_policy)."""
+    gate = event.get("subject_isolation_gate")
+    if not isinstance(gate, dict) or gate.get("declared_target_track_present") is not True:
+        return None
+    return gate.get("primary_track_continuity_ratio")
+
+
 def build_multi_person_gate(event: dict[str, Any], index: int) -> dict[str, Any]:
     visible_ids = _visible_subject_ids(event)
     social = is_intentional_social_moment(event)
@@ -92,7 +100,8 @@ def build_multi_person_gate(event: dict[str, Any], index: int) -> dict[str, Any]
             "background_people_allowed": True,
         }
 
-    classification = classify_primary_actor(event, visible_subject_count=len(visible_ids))
+    classification = classify_primary_actor(event, visible_subject_count=len(visible_ids),
+                                            primary_continuity_ratio=_measured_continuity(event))
     gate = {
         **classification,
         "event_id": _event_id(event, index),

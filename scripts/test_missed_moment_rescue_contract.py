@@ -68,6 +68,54 @@ def _source(path: str, seconds: float) -> None:
                     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", path], check=True)
 
 
+def _earlier_starts(rescue, video: str, det) -> None:
+    """Site run 53133787052, 0094: the analyzer gave a tandem ride only its last third."""
+    import re
+    from pipeline.complete_action_window_policy import SETUP_LEAD_IN_MAX_SEC, normalize_complete_action_event
+
+    followed = [det(7, 10.0 + 0.2 * i, 100 + 8 * i) for i in range(0, 120)]
+    asked: list[str] = []
+
+    def states(of):
+        def ask(_image: bytes, prompt: str) -> str:
+            asked.append(prompt)
+            times = [float(t) for t in re.search(r"in seconds \(([0-9., ]+)\)", prompt).group(1).split(",")]
+            return json.dumps({"frames": [{"t": t, "state": of(t, len(asked)), "carried": True} for t in times],
+                               "confidence": "high"})
+        return ask
+
+    def look(of, detections=followed, before=()):
+        people = [{"id": "person_B", "description": "surfer in a pink top", "events": [
+            {"type": "wave_catch", "start": 27.0, "end": 33.5, "score": 8, "target_track_id": "7", "description": "surf ride",
+             "window_refinement": {"observed_running_from_sec": 27.0, "observed_before": "waiting"}}, *before]}]
+        asked.clear()
+        return rescue.find_earlier_starts(video, people, detections, "surfing", states(of)), people[0]["events"][0]
+
+    def lying_then_up(t, _call):
+        return "paddling" if t < 16 else "prone_riding" if t < 20 else "popping_up" if t < 22 else "standing_riding"
+
+    moved, event = look(lying_then_up)
+    start = normalize_complete_action_event(event, video)["start"]
+    if moved != 1 or len(asked) != 2 or not 16.0 - SETUP_LEAD_IN_MAX_SEC <= start <= 17.3 - SETUP_LEAD_IN_MAX_SEC:
+        fail(f"the cut opens where both passes saw the ride begin, with its lead-in: {moved}, {len(asked)}, {event}")
+    for of, why in ((lambda t, c: "paddling" if t < 26.5 else "standing_riding", "waiting before the ride"),
+                    (lambda t, c: "paddling" if t < 26.5 and c == 1 else "standing_riding", "only one pass saw it")):
+        moved, event = look(of)
+        if moved or event["window_refinement"]["observed_running_from_sec"] != 27.0:
+            fail(f"{why} leaves the ride as it is")
+    still = [det(7, 10.0 + 0.2 * i, 100) for i in range(0, 120)]
+    hole = [d for d in followed if not 20.0 < d.time_sec < 24.0]
+    look(lying_then_up, still)
+    if asked:
+        fail("an athlete who did not move costs no question")
+    look(lying_then_up, hole)
+    if asked:
+        fail("an athlete lost in between costs no question")
+    look(lying_then_up, before=({"start": 11.0, "end": 24.0, "target_track_id": "7"},))
+    if asked:
+        fail("the athlete's ride before this one is not its beginning")
+
+
 def main() -> int:
     global ANSWER
     tmp = tempfile.mkdtemp(prefix="missed-moment-")
@@ -311,6 +359,7 @@ def main() -> int:
     if len(CALLS) != before:
         fail("the per-run call budget is respected")
 
+    _earlier_starts(rescue, video, det)
     print("missed-moment rescue contract ok")
     return 0
 

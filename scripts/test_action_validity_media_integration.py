@@ -17,6 +17,8 @@ R6  answer that skips the ending crop (timestamp coverage): UNCERTAIN
 R7  sample plan: every pass includes the first and last second of the window; gaps <= the planned step
 R8  negative control: boxes shifted off the athlete (wrong target) -> the stub sees no athlete in the crops -> the
     observation is not VALID (the pixel check really tests what the crops contain)
+R14-R17  an event whose track could have been either of two people (track_binding_status ambiguous) is settled only
+    when the bound one rides and the other one clearly does not (site run 4243ee61, 0126: a paddler passed the hint)
 R9  a window that runs to the last recorded frame still yields both grids (EXP-14-002 dry run, 0130: the sample at
     the recording end seeked past the last frame and the whole grid failed -> a valid ride became UNCERTAIN)
 """
@@ -221,6 +223,71 @@ def main() -> int:
             os.environ.pop(av.ENV, None)
         check(m.calls == 2 and tail_ev["action_validity"]["verdict"] == av.VALID,
               f"R9 window to the recording end: {m.calls} grids, {tail_ev['action_validity'].get('basis')}")
+
+        # R10-R12: the same look before the athletes are matched.
+        def clips():
+            return [{"path": str(video), "meta": {"name": "a"}, "analysis": {"activity": "surfing", "persons": [
+                {"id": "p1", "events": [event(video)]}, {"id": "p2", "events": []}]}}]
+
+        for name, script, conf, left in (("R10 failed take-off is left out", failed, "high", 0),
+                                         ("R11 a ride stays", riding, "high", 1),
+                                         ("R12 doubt stays (withheld later, never dropped)", failed, "low", 1)):
+            m = Model(script, conf=conf)
+            os.environ[av.ENV] = "1"
+            try:
+                people = avr.keep_established_rides(clips(), ask=m)[0]["analysis"]["persons"]
+                kept = people[0]["events"]
+                again = avr.observe_events([dict(e) for e in kept], ask=m)
+            finally:
+                os.environ.pop(av.ENV, None)
+            check(len(kept) == left and len(people) == 2 and bool(people[0].get("no_output_reason")) == (not left)
+                  and m.calls == 2 and len(again) == left, f"{name}: {len(kept)} kept, {m.calls} model calls in all")
+        m = Model(riding)
+        os.environ[av.ENV] = "1"
+        try:
+            moved = avr.keep_established_rides(clips(), ask=m)[0]["analysis"]["persons"][0]["events"][0]
+            avr.observe_events([{**moved, "final_cut_start": 2.0, "final_cut_end": 7.5}], ask=m)
+        finally:
+            os.environ.pop(av.ENV, None)
+        check(m.calls == 4, f"R13 a cut that moved by more than half a second is looked at again ({m.calls} calls)")
+
+        # R14-R17: the other candidate of an undecided binding gets the same look.
+        class Two:
+            """The bound athlete is the bright one; every other crop shows the rival."""
+
+            def __init__(self, bound, rival):
+                self.bound, self.rival, self.calls = Model(bound), rival, 0
+
+            def __call__(self, image, prompt):
+                self.calls += 1
+                answer = self.bound(image, prompt)
+                if answer.startswith("{"):
+                    return answer
+                times = [float(x) for x in re.search(r"\(([\d., ]+)\)", prompt).group(1).split(",")]
+                rows = [{"t": t, "state": self.rival(i, len(times)), "carried": self.rival(i, len(times)) != "paddling"}
+                        for i, t in enumerate(times)]
+                return json.dumps({"frames": rows, "confidence": "high"})
+
+        def paddler(i, n):
+            return "paddling"
+
+        for name, bound, rival, runner, status, calls in (
+                ("R14 the rival only paddles: settled", riding, paddler, "1", None, 4),
+                ("R15 the rival rides too: still undecided", riding, riding, "1", "ambiguous", 4),
+                ("R16 a rival without evidence: still undecided", riding, paddler, "99", "ambiguous", 2),
+                ("R17 the bound one is not seen riding: the rival is not looked at", lambda i, n: "not_visible", paddler,
+                 "1", "ambiguous", 2)):
+            m = Two(bound, rival)
+            batch = clips()
+            batch[0]["analysis"]["persons"][0]["events"][0].update(
+                track_binding_status="ambiguous", actor_tracking_status="ambiguous", track_binding_runner_up=runner)
+            os.environ[av.ENV] = "1"
+            try:
+                events = avr.keep_established_rides(batch, ask=m)[0]["analysis"]["persons"][0]["events"]
+            finally:
+                os.environ.pop(av.ENV, None)
+            got = events[0].get("actor_tracking_status") if events else "ambiguous"
+            check(got == status and m.calls == calls, f"{name}: {got}, {m.calls} model calls")
     print(f"{len(FAILS)} failing")
     return 1 if FAILS else 0
 

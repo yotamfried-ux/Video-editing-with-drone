@@ -258,5 +258,50 @@ do $check$ begin if exists (select 1 from public.sportreel_release_migrations wh
 update public.pricing set price_ils = price_ils * 100, updated_at = now() where price_ils > 0 and price_ils < 200;
 
 insert into public.sportreel_release_migrations(filename, content_sha256, applied_by_commit) values ('20261222010000_pricing_agorot.sql', '004fb54eb1f649ad178239329414ae4c1d80db1affb9ecc82f9cca6045f9df45', 'owner') on conflict (filename) do update set content_sha256 = excluded.content_sha256, applied_at = now(), applied_by_commit = excluded.applied_by_commit;
+do $check$ begin if exists (select 1 from public.sportreel_release_migrations where filename = '20270101000000_app_role_access.sql' and content_sha256 not in ('fdbb3cba30d926fc18b17e35b0e11bfd411bb4830fbbb0518459cf6b59282868')) then raise exception 'Migration checksum drift for 20270101000000_app_role_access.sql'; end if; end $check$;
+-- The web service and the pipeline connect as sportreel_app, which does not own the tables. Row-level security therefore
+-- applies to it, and a table without a policy for it refuses every new row and reads as empty, without an error.
+-- The old host's server role was exempt, so the earlier migrations never needed these policies.
+-- Idempotent. Gives access to the server only: nothing changes for any other role.
+DO $$
+DECLARE
+  item record;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sportreel_app') THEN
+    RETURN;
+  END IF;
+
+  FOR item IN
+    SELECT c.oid, c.relname, c.relrowsecurity
+    FROM pg_class c
+    WHERE c.relnamespace = 'public'::regnamespace
+      AND c.relkind IN ('r', 'p')
+      -- The release ledger stays read-only for the application.
+      AND c.relname <> 'sportreel_release_migrations'
+  LOOP
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.%I TO sportreel_app', item.relname);
+    IF item.relrowsecurity AND NOT EXISTS (
+      SELECT 1 FROM pg_policies
+      WHERE schemaname = 'public' AND tablename = item.relname AND cmd = 'ALL'
+        AND permissive = 'PERMISSIVE' AND 'sportreel_app' = ANY (roles)
+    ) THEN
+      EXECUTE format('CREATE POLICY sportreel_app_server ON public.%I FOR ALL TO sportreel_app USING (true) WITH CHECK (true)', item.relname);
+    END IF;
+  END LOOP;
+
+  FOR item IN
+    SELECT p.oid::regprocedure AS signature
+    FROM pg_proc p
+    WHERE p.pronamespace = 'public'::regnamespace
+      AND p.prokind = 'f'
+      AND pg_has_role(current_user, p.proowner, 'USAGE')
+      AND NOT has_function_privilege('sportreel_app', p.oid, 'EXECUTE')
+  LOOP
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO sportreel_app', item.signature);
+  END LOOP;
+END
+$$;
+
+insert into public.sportreel_release_migrations(filename, content_sha256, applied_by_commit) values ('20270101000000_app_role_access.sql', 'fdbb3cba30d926fc18b17e35b0e11bfd411bb4830fbbb0518459cf6b59282868', 'owner') on conflict (filename) do update set content_sha256 = excluded.content_sha256, applied_at = now(), applied_by_commit = excluded.applied_by_commit;
 do $grant$ begin if exists (select 1 from pg_roles where rolname = 'sportreel_app') then grant select on public.sportreel_release_migrations to "sportreel_app"; drop policy if exists release_migrations_read on public.sportreel_release_migrations; create policy release_migrations_read on public.sportreel_release_migrations for select to "sportreel_app" using (true); end if; end $grant$;
 commit;

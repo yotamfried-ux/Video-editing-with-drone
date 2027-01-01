@@ -48,6 +48,17 @@ async function closeMessages() {
   await ok.first().waitFor();
   while (await ok.count()) await ok.first().click();
 }
+const mailDown = `${process.env.E2E_MAIL_LOG}.down`;
+/** Where the button of the last message to this address leads, on the server under test. */
+function linkInMail(to, screen) {
+  const mails = fs.readFileSync(process.env.E2E_MAIL_LOG, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
+  const mail = mails.filter((entry) => entry.to === to && entry.html.includes(`/${screen}?code=`)).pop();
+  check(mail, `no ${screen} message was sent`);
+  check(/@sportreel\.d2ryf\.com>$/.test(mail.from), `sent from ${mail.from}`);
+  const href = new RegExp(`href="(https://sportreel\\.d2ryf\\.com/${screen}[^"]+)"`).exec(mail.html)[1].replaceAll('&amp;', '&');
+  check(mail.text.includes(href), 'the plain text has no link');
+  return href.replace('https://sportreel.d2ryf.com', BASE);
+}
 async function choose(files) {
   const chooser = page.waitForEvent('filechooser');
   await page.getByTestId('pipeline-upload-gallery').click();
@@ -59,6 +70,7 @@ async function customer(browser) {
   const email = `maya-${Date.now()}@example.com`;
   const thumb = () => page.locator('[data-testid^=reel-thumb]').first();
 
+  await step('the server says that it can check who is signed in', async () => { check((await api('/api/health')).body.signIn === 'ok', 'no'); });
   await step('a visitor lands on the clips without signing in', async () => { await page.goto(BASE); await thumb().waitFor(); });
   await step('a wrong password is explained', async () => {
     await page.goto(`${BASE}/login`);
@@ -93,9 +105,29 @@ async function customer(browser) {
     await page.getByTestId('profile-confirm-email').click();
     await page.getByTestId('register-verified').waitFor();
   });
-  await step('opening the link in the e-mail finishes sign-up', async () => {
+  await step('when our own mail is down, the sign-in service sends its message instead', async () => {
+    fs.writeFileSync(mailDown, '');
+    await page.getByTestId('register-resend').click();
+    await page.getByText('Sent. It can take a minute to arrive.').waitFor();
+    fs.rmSync(mailDown);
+    check(/^503 .*\/api\/auth\/email$/.test(pageErrors.pop() ?? ''), 'our server did not say that it could not send');
     const codes = await (await fetch(`${process.env.E2E_AUTH_URL}/emulator/v1/projects/demo-sportreel/tenants/demo-tenant/oobCodes`)).json();
-    await fetch(codes.oobCodes.filter((code) => code.email === email).pop().oobLink);
+    check(codes.oobCodes.filter((code) => code.email === email).length === 3, 'the fallback message was not requested');
+  });
+  await step('the link in our e-mail confirms the address, on another device too, and sign-up goes on by itself', async () => {
+    const other = await page.context().browser().newContext({ viewport: PHONE });
+    const guest = await other.newPage();
+    guest.setDefaultTimeout(10_000);
+    const link = linkInMail(email, 'confirm-email');
+    await guest.goto(link);
+    await guest.getByTestId('confirm-email-submit').waitFor();
+    await guest.screenshot({ path: path.join(OUT, 'confirm-email-phone.png') });
+    await guest.getByTestId('confirm-email-submit').click();
+    await guest.getByTestId('confirm-email-next').waitFor();
+    await guest.goto(link);
+    await guest.getByTestId('confirm-email-submit').click();
+    await guest.getByTestId('confirm-email-error').waitFor();
+    await other.close();
     await page.getByTestId('register-name').waitFor({ timeout: 15_000 });
     await page.getByTestId('register-name').fill('Maya Levi');
     await page.getByTestId('register-finish').click();
@@ -123,12 +155,13 @@ async function customer(browser) {
     await guest.getByTestId('reset-email').fill(email);
     await guest.getByTestId('reset-send').click();
     await guest.getByTestId('reset-sent').waitFor();
-    const codes = await (await fetch(`${process.env.E2E_AUTH_URL}/emulator/v1/projects/demo-sportreel/tenants/demo-tenant/oobCodes`)).json();
-    const code = codes.oobCodes.filter((entry) => entry.email === email && entry.requestType === 'PASSWORD_RESET').pop();
-    check(code, 'no reset e-mail was requested');
-    check((await fetch(`${code.oobLink}&newPassword=another-pass2`)).ok, 'the link was refused');
-    await guest.goto(`${BASE}/login`);
-    await guest.getByTestId('login-email').fill(email);
+    await guest.goto(linkInMail(email, 'new-password'));
+    await guest.getByText(email).waitFor();
+    await guest.getByTestId('new-password-input').fill('another-pass2');
+    await guest.screenshot({ path: path.join(OUT, 'new-password-landscape.png') });
+    await guest.getByTestId('new-password-save').click();
+    await guest.getByTestId('new-password-login').click();
+    check(await guest.getByTestId('login-email').inputValue() === email, 'the address has to be typed again');
     await guest.getByTestId('login-password').fill('another-pass2');
     await guest.getByTestId('login-password').press('Enter');
     await guest.locator('[data-testid^=reel-thumb]').first().waitFor();

@@ -533,3 +533,73 @@ def rescue_missed_moments(video_path: str, people: list[dict[str, Any]], candida
                         "source_video": name, "description": description, "events": [event],
                         "rescued_by": RESCUE_PROMPT_VERSION})
     return rescued
+
+
+# ------------------------------------------------------------------ the beginning of a ride the analyzer did name
+# Site run 53133787052, 0094: the analyzer gave a tandem ride only its last third (from the moment the child stands up),
+# and the check of whole frames called the seconds before it "waiting", because the riders were small and lay on the
+# board. The tracker had followed them across the picture for 13.7 s before that. A track with a kept ride is no missed
+# moment, so nothing looked at it again.
+
+def _tracked_lead(samples: list[tuple[float, float, float]], start: float) -> list[tuple[float, float, float]]:
+    """The unbroken stretch in which this athlete was already followed, up to the ride's start."""
+    lead: list[tuple[float, float, float]] = []
+    for sample in reversed([s for s in samples if s[0] <= start]):
+        if (lead[-1][0] if lead else start) - sample[0] > _JOIN_MAX_GAP_SEC:
+            break
+        lead.append(sample)
+    return lead[::-1]
+
+
+def _performing_since(times: list[float], states: list[str], known: float, performing: frozenset[str]) -> float | None:
+    """The first second of the unbroken run of the action that reaches the known start, or None without such a run."""
+    since = None
+    for t, state in reversed([(t, state) for t, state in zip(times, states) if t <= known]):
+        if state not in performing:
+            break
+        since = t
+    return since
+
+
+def find_earlier_starts(video_path: str, people: list[dict[str, Any]], detections: list, activity: str = "",
+                        ask: Any = None) -> int:
+    """Look again at a ride whose athlete was followed across the picture for a long time before its start, at close-ups
+    of that athlete (action_validity_runtime). The start only moves earlier, over the seconds in which BOTH passes saw
+    the action, plus the usual lead-in to it, and never before the track. Returns how many rides moved."""
+    if not _enabled():
+        return 0
+    from pipeline import action_validity_runtime as look
+    from pipeline.complete_action_window_policy import SETUP_LEAD_IN_MAX_SEC
+    from pipeline.sport_profiles import profile_for
+    policy = profile_for(activity).action_validity
+    performing = policy.established_states | policy.transitional_states
+    tracks, moved, name = None, 0, Path(str(video_path)).name
+    for person in people if policy.established_states else []:
+        for event in person.get("events") or []:
+            refinement = event.get("window_refinement")
+            if not isinstance(refinement, dict) or event.get("target_track_id") is None:
+                continue
+            known = min(float(s) for s in (event["start"], refinement.get("observed_running_from_sec")) if s is not None)
+            tracks = _track_samples(detections) if tracks is None else tracks
+            # What this athlete did in a ride of its own before this one is not its beginning.
+            ended = max((float(e["end"]) for e in person["events"] if e is not event and float(e["end"]) <= known),
+                        default=0.0)
+            lead = _tracked_lead([s for s in tracks.get(str(event["target_track_id"]), []) if s[0] >= ended], known)
+            if not lead or known - lead[0][0] < MIN_SPAN_SEC \
+                    or sum(abs(b[1] - a[1]) for a, b in zip(lead, lead[1:])) < MIN_TRAVEL_FRAMES:
+                continue
+            followed = lead[0][0]
+            seen = look.observe_event({"type": event.get("type"), "description": event.get("description"),
+                                       "sport": event.get("sport") or activity, "start": followed, "end": known + 1.0,
+                                       "target_track_id": event["target_track_id"]}, str(video_path), detections, ask)
+            since = [_performing_since(check.get("crops") or [], (one or {}).get("states") or [], known, performing)
+                     if (one or {}).get("confidence") in {"high", "medium"} else None
+                     for check, one in zip(seen.get("checks") or [], seen.get("passes") or [])]
+            print(f"   ⏪ earlier-start check {name}: starts {known:.1f}s, followed since {followed:.1f}s, "
+                  f"performing since {since} ({seen.get('basis')})")
+            if not since or None in since or not max(since) < known - 0.5:
+                continue
+            refinement.update({"observed_running_from_sec": round(max(followed, max(since) - SETUP_LEAD_IN_MAX_SEC), 2),
+                               "observed_before": None, "earlier_start_passes": since})
+            moved += 1
+    return moved

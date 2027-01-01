@@ -62,6 +62,23 @@ function modeLabel(run: PipelineRun): string | null {
   return null;
 }
 
+interface LeftOutRide { video: string; start: number | null; end: number | null; reason: string }
+
+const LEFT_OUT_REASON: Record<string, string> = {
+  no_ride_established: 'no ride was seen up close',
+  primary_actor_not_told_apart: 'the surfer could not be told apart from others',
+};
+
+function leftOutRides(run: PipelineRun): LeftOutRide[] {
+  const rides = (run.meta as Record<string, unknown> | null | undefined)?.left_out_rides;
+  return Array.isArray(rides) ? (rides as LeftOutRide[]) : [];
+}
+
+function fmtSeconds(value: number | null): string {
+  if (value == null) return '?';
+  return `${Math.floor(value / 60)}:${String(Math.floor(value % 60)).padStart(2, '0')}`;
+}
+
 export function PipelineRunsCard({ onSelectRun, selectedRunId, refreshKey = 0, highlightRunId = null }: {
   onSelectRun?: (run: PipelineRun) => void;
   selectedRunId?: string | null;
@@ -155,6 +172,16 @@ export function PipelineRunsCard({ onSelectRun, selectedRunId, refreshKey = 0, h
                     {selectedRunId === run.id ? 'Selected for reset' : 'Select this run for reset'}
                   </Text>
                 </Pressable>
+              )}
+              {leftOutRides(run).length > 0 && (
+                <View testID={`pipeline-run-left-out-${run.id}`}>
+                  <Text variant="caption" color={Colors.textPrimary}>Not in any reel. Check in the recording:</Text>
+                  {leftOutRides(run).map((ride) => (
+                    <Text key={`${ride.video}-${ride.start}`} variant="caption" color={Colors.textSecondary}>
+                      {ride.video}, {fmtSeconds(ride.start)}–{fmtSeconds(ride.end)}: {LEFT_OUT_REASON[ride.reason] ?? ride.reason}
+                    </Text>
+                  ))}
+                </View>
               )}
               {hasError && (
                 <Pressable

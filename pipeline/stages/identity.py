@@ -8,6 +8,7 @@ deliberately conservative: it prevents mixed-athlete reels by splitting uncertai
 or impossible clusters instead of guessing.
 """
 
+import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
 import logging
@@ -838,16 +839,15 @@ def extract_structured_attributes(description: str) -> dict:
         sleeve_style = "swimwear"
     elif any(k in apparel_text for k in (" sleeveless ", " tank top ", " singlet ")):
         sleeve_style = "sleeveless"
-    elif any(
-        k in apparel_text
-        for k in (" long-sleeve ", " long-sleeved ", " hooded ", " rash guard ", " wetsuit top ")
-    ):
+    elif any(k in apparel_text for k in (" long-sleeve ", " long-sleeved ")):
+        sleeve_style = "long_sleeve"
+    elif any(k in apparel_text for k in (" t-shirt ", " short-sleeve ", " short-sleeved ")):
+        sleeve_style = "shirt_top"
+    elif any(k in apparel_text for k in (" hooded ", " wetsuit top ")):
         sleeve_style = "long_sleeve"
     elif is_full_wetsuit:
         sleeve_style = "full_wetsuit"
-    elif any(k in apparel_text for k in (" t-shirt ", " short-sleeve ", " short-sleeved ")):
-        sleeve_style = "shirt_top"
-    elif any(k in apparel_text for k in (" shirt ", " top ")):
+    elif any(k in apparel_text for k in (" shirt ", " top ", " rash guard ", " rashguard ")):
         # "grey top" / "white shirt" name no sleeve length. It is a reading of less detail, not a different
         # garment (see _sleeve_styles_compatible).
         sleeve_style = "covered_top"
@@ -1184,15 +1184,38 @@ Rules:
 """
 
 
+# Answers of the pair check within one grouping run (cleared when the next one starts). The passes meet the same two rides
+# several times; the same question about the same pictures gets one answer. Asking again costs money and could contradict
+# the decision an earlier pass rests on. Descriptions are not kept: a second look has to be a new look.
+_PAIR_ANSWERS: dict[tuple[bytes, ...], str] = {}
+_ASKS = 3
+
+
 def _consensus_ask(prompt: str, images: list[bytes]) -> str:
     """Model access of the pairwise consensus verifier: inline image bytes (nothing is uploaded to the Files API)."""
+    from pipeline.identity_pair_consensus import M1_PROMPT, parse_json
+
+    question = tuple(hashlib.sha256(image).digest() for image in images) if prompt == M1_PROMPT else None
+    if question in _PAIR_ANSWERS:
+        return _PAIR_ANSWERS[question]
+    answer = ""
+    for _ in range(_ASKS):                              # an unreadable answer says nothing about the athletes
+        answer = _ask_about_images(prompt, images)
+        if parse_json(answer) is not None:
+            if question:
+                _PAIR_ANSWERS[question] = answer
+            break
+    return answer
+
+
+def _ask_about_images(prompt: str, images: list[bytes]) -> str:
     from google.genai import types
 
     parts: list = []
     for index, data in enumerate(images):
         parts += [f"[Image {index}]:", types.Part.from_bytes(data=data, mime_type="image/jpeg")]
     parts.append(prompt)
-    model = genai.GenerativeModel(model_name="gemini-3.8-flash")
+    model = genai.GenerativeModel(model_name="gemini-3.8-flash", json_answer=True)
     return _retry_gemini(lambda: model.generate_content(parts, request_options={"timeout": 60}).text.strip())
 
 
@@ -1214,6 +1237,16 @@ def _verify_multi_clusters(clusters: list[dict]) -> list[dict]:
     if report.get("merged_groups") or report.get("skipped"):
         print(f"🔗 singleton pair merge: {report.get('merged_groups') or report.get('skipped')}")
     return merged
+
+
+def _describe(app: dict) -> dict | None:
+    from pipeline import identity_looks
+    return identity_looks.describe_appearance(app, lambda prompt, images: _consensus_ask(prompt, images))
+
+
+def _split_lookalikes(clusters: list[dict]) -> list[dict]:
+    from pipeline import identity_looks
+    return identity_looks.split_lookalikes(clusters, _describe)
 
 
 _MERGE_CHECK_PROMPT = """\
@@ -1374,8 +1407,23 @@ def _verify_merge_candidates(clusters: list[dict]) -> list[dict]:
     return [cluster for index, cluster in enumerate(clusters) if index not in merged_into]
 
 
-def _split_impossible_clusters(clusters: list[dict]) -> list[dict]:
-    """Apply deterministic no-guessing safeguards before expensive verification."""
+_HARD_CONFLICT_REASONS = {
+    "same_source_clip_conflict",
+    "conflicting_jersey_or_bib_numbers",
+    "companion_solo_vs_tandem_conflict",
+    "incompatible_swimwear_or_category",
+    "wetsuit_vs_bare_or_swimsuit_conflict",
+    "conflicting_equipment_color",
+    "rejected_by_semantic_or_visual_verifier",
+}
+
+
+def _split_impossible_clusters(clusters: list[dict], *, describe=None, ask=None) -> list[dict]:
+    """Apply deterministic no-guessing safeguards before expensive verification.
+
+    With model access (describe, ask) a conflict that exists only in the words of two descriptions is first looked up
+    in the pictures (_settle_text_conflicts). Without it, or when the pictures leave it open, the words split.
+    """
     from pipeline.identity_decision_engine import IdentityDecisionEngine
     engine = IdentityDecisionEngine()
     out: list[dict] = []
@@ -1383,38 +1431,85 @@ def _split_impossible_clusters(clusters: list[dict]) -> list[dict]:
         if _cluster_has_same_clip_conflict(cluster):
             out.extend(_split_cluster_to_singles(
                 cluster, "same source clip contains multiple people"))
-        elif _cluster_has_number_conflict(cluster):
+            continue
+        if _cluster_has_number_conflict(cluster):
             out.extend(_split_cluster_to_singles(
                 cluster, "conflicting jersey/bib numbers"))
+            continue
+        apps = cluster.get("appearances", []) or []
+        conflicts: dict[tuple[int, int], list[str]] = {}
+        for i in range(len(apps)):
+            for j in range(i + 1, len(apps)):
+                reasons = engine.evaluate_pair(apps[i], apps[j]).reasons
+                if any(r in _HARD_CONFLICT_REASONS for r in reasons):
+                    conflicts[(i, j)] = reasons
+        if not conflicts:
+            out.append(cluster)
+            continue
+        if describe and ask:
+            settled = _settle_text_conflicts(cluster, conflicts, describe, ask)
+            if settled is not None:
+                out.extend(settled)
+                continue
+        reasons = next(iter(conflicts.values()))
+        if _text_attribute_split_reviewed(cluster, reasons):
+            out.append(cluster)                         # owner APPROVED this exact grouping (operator_review)
         else:
-            apps = cluster.get("appearances", []) or []
-            has_no_match = False
-            split_reason = ""
-            for i in range(len(apps)):
-                for j in range(i + 1, len(apps)):
-                    dec = engine.evaluate_pair(apps[i], apps[j])
-                    hard_conflict_reasons = {
-                        "same_source_clip_conflict",
-                        "conflicting_jersey_or_bib_numbers",
-                        "companion_solo_vs_tandem_conflict",
-                        "incompatible_swimwear_or_category",
-                        "wetsuit_vs_bare_or_swimsuit_conflict",
-                        "conflicting_equipment_color",
-                        "rejected_by_semantic_or_visual_verifier",
-                    }
-                    if any(r in hard_conflict_reasons for r in dec.reasons):
-                        has_no_match = True
-                        split_reason = f"IdentityDecisionEngine hard conflict ({', '.join(dec.reasons)})"
-                        break
-                if has_no_match:
-                    break
-            if has_no_match and _text_attribute_split_reviewed(cluster, dec.reasons):
-                out.append(cluster)                     # owner APPROVED this exact grouping (operator_review)
-            elif has_no_match:
-                out.extend(_split_cluster_to_singles(cluster, split_reason))
-            else:
-                out.append(cluster)
+            out.extend(_split_cluster_to_singles(
+                cluster, f"IdentityDecisionEngine hard conflict ({', '.join(reasons)})"))
     return out
+
+
+def _settle_text_conflicts(cluster: dict, conflicts: dict[tuple[int, int], list[str]], describe, ask) -> list[dict] | None:
+    """Ask the pictures about a conflict that only the words of two descriptions state. None: the words stand.
+
+    Site run a3d3acd6: the clustering model saw six rides of one athlete as one person; "dark wetsuit top" against
+    "t-shirt" made six people of them. A claim about sleeves is checked on the sleeves: every ride is described on its
+    own from large crops (identity_looks), and two rides with the same clearly seen sleeves do not conflict. Any other
+    claim (board colour, kind of swimwear), and sleeves that cannot be seen, needs the pair check to say MATCH in both image orders. What stays open
+    takes the fewest rides out of the group. This confirms nobody: the group still goes through every later check.
+    """
+    from pipeline import identity_looks, identity_pair_consensus
+
+    if any(not set(reasons) & _HARD_CONFLICT_REASONS <= _reviewable_conflicts(cluster) for reasons in conflicts.values()):
+        return None
+    apps = cluster.get("appearances", []) or []
+    sleeves = "wetsuit_vs_bare_or_swimsuit_conflict"
+    involved = sorted({i for pair, reasons in conflicts.items() if sleeves in reasons for i in pair})
+    identity_looks.look([apps[i] for i in involved], 1, describe)
+    attrs = [_appearance_structured_attrs(a) for a in apps]
+
+    def open_conflict(pair: tuple[int, int], reasons: list[str]) -> bool:
+        a, b = (attrs[i] for i in pair)
+        if sleeves in reasons:
+            same = identity_looks.same_clothing(*(apps[i] for i in pair))
+            if same is False:
+                return True
+            # The engine names the first conflict only: another board colour behind it still needs an answer.
+            if same and (not (a.get("equip_color") and b.get("equip_color")) or a["equip_color"] == b["equip_color"] \
+                    or {a["equip_color"], b["equip_color"]} == {"red", "pink"}):
+                return False
+        seen = identity_pair_consensus.verify_cluster({"appearances": [apps[i] for i in pair]}, ask)
+        return seen["verdict"] != "MATCH"
+
+    still = [pair for pair, reasons in conflicts.items() if open_conflict(pair, reasons)]
+    kept = identity_pair_consensus.without_outliers(len(apps), still)
+    if len(kept) < 2:
+        return None
+    print(f"  👀 '{str(cluster.get('description', '?'))[:40]}': the words conflict, the pictures keep {len(kept)} of {len(apps)} rides together")
+    if len(kept) == len(apps):
+        return [cluster]
+    return _take_out(cluster, kept)
+
+
+def _take_out(cluster: dict, kept: list[int]) -> list[dict]:
+    """The kept rides as one unconfirmed group, every other ride on its own."""
+    from pipeline import identity_evidence
+
+    apps = cluster.get("appearances", []) or []
+    group = identity_evidence.clear({**cluster, "appearances": [apps[i] for i in kept]})
+    return [group, *({"description": app.get("_description") or cluster.get("description", "unknown athlete"),
+                      "appearances": [app]} for i, app in enumerate(apps) if i not in kept)]
 
 
 # Description attributes are the analyzer's TEXT under varying light. A split on them alone is the safe default, but
@@ -1479,20 +1574,22 @@ def _post_process_clusters(clusters: list[dict], clip_analyses: list[dict]) -> l
 
 
 def _post_process_clusters_inner(clusters: list[dict], clip_analyses: list[dict]) -> list[dict]:
-
+    _PAIR_ANSWERS.clear()
     clusters = _ensure_all_event_persons_present(clusters, clip_analyses)
-    clusters = _split_impossible_clusters(clusters)
+    clusters = _split_impossible_clusters(clusters, describe=_describe, ask=_consensus_ask)
     clusters = _merge_duplicate_clusters(clusters)
     clusters = _merge_compatible_structured_clusters(clusters)
-    clusters = _split_impossible_clusters(clusters)
+    clusters = _split_impossible_clusters(clusters, describe=_describe, ask=_consensus_ask)
+    clusters = _split_lookalikes(clusters)
     clusters = _verify_multi_clusters(clusters)
     clusters = _merge_compatible_structured_clusters(clusters)
-    clusters = _split_impossible_clusters(clusters)
+    clusters = _split_impossible_clusters(clusters, describe=_describe, ask=_consensus_ask)
     # A cluster merged on text after the first verification is checked on images too (confirmed ones are skipped).
     clusters = _verify_multi_clusters(clusters)
     clusters = _verify_merge_candidates(clusters)
-    clusters = _split_impossible_clusters(clusters)
+    clusters = _split_impossible_clusters(clusters, describe=_describe, ask=_consensus_ask)
     # Every merge above ends here: a cluster that is not confirmed as a whole is verified as a whole.
+    clusters = _split_lookalikes(clusters)
     clusters = _verify_multi_clusters(clusters)
     try:
         from pipeline.identity_decision_engine import IdentityDecisionEngine

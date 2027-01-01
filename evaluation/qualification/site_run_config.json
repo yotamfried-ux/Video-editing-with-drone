@@ -1,0 +1,9 @@
+{
+  "footage": {
+    "kind": "archive",
+    "key_pattern": "raw/2026-10-0[34]T[0-9-]+_DJI_[0-9]+_[0-9]+_D\\.MP4",
+    "expected": 24
+  },
+  "llm_budget_usd": 1.8,
+  "llm_downstream_reserve_usd": 0.6
+}

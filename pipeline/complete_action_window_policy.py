@@ -71,9 +71,11 @@ TRACK_AT_START_SEC = 0.5
 
 
 def extend_to_recording_start(event: dict[str, Any]) -> dict[str, Any]:
-    if event.get("_teaser") or event.get("start_snapped_to_recording_start") is not None or _seen_waiting_before(event):
+    if event.get("_teaser") or event.get("start_snapped_to_recording_start") is not None:
         return event                                   # applied once; teasers are not complete actions
     refinement = event.get("window_refinement")
+    if _seen_waiting_before(event) and not _running_through_the_first_moment(event):
+        return event
     if not isinstance(refinement, dict) or "athlete_not_in_frame_at_start" in (refinement.get("reasons") or []):
         return event
     try:
@@ -244,6 +246,18 @@ def _seen_waiting_before(event: dict[str, Any]) -> bool:
     """The athlete was seen waiting right before the observed start: no measured or reported lead-in goes there."""
     refinement = event.get("window_refinement")
     return isinstance(refinement, dict) and refinement.get("observed_before") == "waiting"
+
+
+def _running_through_the_first_moment(event: dict[str, Any]) -> bool:
+    """Less than SOURCE_START_SNAP_SEC of recording lies before the cut, and the athlete is measured moving through all
+    of it. A single frame of somebody lying on a moving board reads as "waiting"; the measured motion says otherwise
+    (site run a3d3acd6, 0163: the cut lost the 0.7 s of the catch). Longer waiting is left out as before."""
+    try:
+        start = float(event.get("start"))
+    except (TypeError, ValueError):
+        return False
+    refinement = event.get("window_refinement") or {}
+    return start <= SOURCE_START_SNAP_SEC and refinement.get("in_progress_from_recording_start") is True
 
 
 def normalize_complete_action_event(event: dict[str, Any], video_path: str | None = None) -> dict[str, Any]:

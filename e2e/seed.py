@@ -34,6 +34,9 @@ s3.create_bucket(Bucket=BUCKET)
 s3.put_bucket_cors(Bucket=BUCKET, CORSConfiguration={"CORSRules": [{
     "AllowedOrigins": [os.environ["E2E_BASE_URL"]], "AllowedMethods": ["GET", "PUT", "HEAD"],
     "AllowedHeaders": ["*"], "ExposeHeaders": ["ETag"]}]})
+if os.environ.get("E2E_FOOTAGE"):
+    print("Real footage: the database and the bucket start empty")
+    raise SystemExit(0)
 with tempfile.TemporaryDirectory() as tmp:
     clip = Path(tmp) / "clip.mp4"
     # VP9: the test browser is Chromium without the licensed H.264 decoder.

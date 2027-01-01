@@ -6,11 +6,14 @@
  BQ3 a missing manifest or coverage report is BLOCKED, never PASS.
  BQ4 a part whose publishable flag was forged (proof does not verify) is not counted as verified.
  BQ5 an athlete whose shots are all INVALID is HARD_REJECTED; unaccounted athletes keep PASS away.
+ BQ6 a ride that was found and then left out is named for the operator, by the file's own name; a duplicate is not.
 """
 from __future__ import annotations
 
 import copy
+import json
 import sys
+import tempfile
 import types
 from pathlib import Path
 
@@ -21,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _qualification_fixture import qualified  # noqa: E402
 from pipeline.output_qualification import build_inputs  # noqa: E402
 from pipeline.publishable_reel_policy import _refresh_row_publishability  # noqa: E402
-from write_batch_qualification import build  # noqa: E402
+from write_batch_qualification import build, left_out_rides  # noqa: E402
 
 
 def check(cond: bool, message: str) -> None:
@@ -76,6 +79,17 @@ def main() -> int:
           f"BQ5: an unaccounted athlete must keep PASS away: {gap['product_state']}")
     failed = build({"athletes": [row("a")]}, coverage=COVERED, exit_code=1)
     check(failed["execution_state"] == "FAILED", "execution failure must be reported separately")
+    with tempfile.TemporaryDirectory() as tmp:
+        funnel = Path(tmp) / "event_funnel.jsonl"
+        check(left_out_rides(funnel) == [], "BQ6: a run without a funnel has nothing to report")
+        lost = {"stage": "event_left_out", "source": "2027-01-01T14-08-32_dikao6_clip_08.mp4",
+                "reason": "no_ride_established", "windows": [[1.9, 6.0]]}
+        rows = [lost, lost, {**lost, "reason": "same_moment_as_another_event"}, {**lost, "stage": "entered_compile"},
+                {**lost, "source": "2026-10-03T12-19-53_DJI_20260720160337_0094_D.MP4"}]
+        funnel.write_text("\n".join(map(json.dumps, rows)) + "\nnot json\n", encoding="utf-8")
+        found = left_out_rides(funnel)
+        check([r["video"] for r in found] == ["clip_08.mp4", "DJI_20260720160337_0094_D.MP4"]
+              and (found[0]["start"], found[0]["end"]) == (1.9, 6.0), f"BQ6: {found}")
     print("PASS: batch qualification separates execution from product state")
     return 0
 

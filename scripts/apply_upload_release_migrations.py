@@ -32,6 +32,7 @@ MIGRATIONS = [
     "20261218000000_sportreel_app_users.sql",
     "20261222000000_sportreel_user_links.sql",
     "20261222010000_pricing_agorot.sql",
+    "20270101000000_app_role_access.sql",
 ]
 # Checksums recorded before comments (and one file name) were edited. The statements are identical, so a database
 # that recorded one of these has the migration.

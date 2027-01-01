@@ -1,56 +1,66 @@
-name: Action Validity Experiment (EXP-14-002, read-only, label-triggered, capped)
+name: Ride Evidence Probe (read-only, label-triggered, capped)
 
-# Evaluation only. Runs the PRODUCTION observer (pipeline/action_validity_runtime.py) on the selected final windows of
-# a frozen run, with real sources read from R2 (GET only) and the run's own perception sidecars. Result artifact is
-# JSON only: the repository is public, so no image, crop or video leaves the job temp dir. Never runs the pipeline,
-# never writes R2/database.
-#   label avexp-dry   -> grids + identity/coverage checks, NO model call ($0)
-#   label avexp-paid  -> production model calls, hard cap 0.40 USD (owner-authorized only)
+# Evaluation only. Looks at every rendered ride of one finished qualification run on its original recording
+# (scripts/ride_evidence_probe.py): what the athlete does, what they look like, and the production pair check.
+# R2 is read with GET only. The artifact is JSON text: the repository is public, so no image, crop or video leaves the
+# job's temporary folder. Never runs the pipeline, never writes to R2 or a database.
+#   label avexp-paid  -> model calls, hard cap in evaluation/qualification/probe_config.json (owner-authorised USD 10.00 in all)
 on:
-  workflow_dispatch:
+  pull_request:
+    types: [labeled]
 permissions:
   contents: read
-  id-token: write  # Workload Identity sign-in to Google Cloud
   actions: read
+concurrency:
+  group: ride-evidence-probe
+  cancel-in-progress: false
 
 jobs:
-  experiment:
-    if: github.event.label.name == 'avexp-dry' || github.event.label.name == 'avexp-paid'
-    runs-on: ubuntu-latest
+  probe:
+    if: github.event.label.name == 'avexp-paid'
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - uses: ./.github/actions/gcp-database
-        with:
-          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
-          service_account: ${{ secrets.GCP_DEPLOYER_SA }}
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
-      - run: pip install --disable-pip-version-check google-genai boto3 pillow numpy python-dotenv
-      - name: Download frozen run diagnostics (tracks)
+      - run: pip install --disable-pip-version-check -q google-genai boto3 pillow numpy python-dotenv langsmith
+      - name: Probe config (committed)
+        id: cfg
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, re
+          c = json.load(open("evaluation/qualification/probe_config.json"))
+          assert re.fullmatch(r"\d+", c["run_id"]) and re.fullmatch(r"[\w-]+", c["artifact"])
+          assert re.fullmatch(r"[0-9:,]*", c["pairs"]) and 0 < float(c["budget_usd"]) <= 1.0 and 1 <= int(c["reps"]) <= 5
+          assert c.get("starts", "") in ("", "--starts", "--groups", "--looks")
+          assert re.fullmatch(r"[0-9:,]*", c.get("tracks", ""))
+          print(f"starts={c.get('starts', '')}"); print(f"tracks={c.get('tracks', '')}")
+          for name in ("run_id", "artifact", "pairs", "budget_usd", "reps"):
+              print(f"{name}={c[name]}")
+          PY
+      - name: Download the run's diagnostics (tracks and windows)
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: '44388634790'
-        run: gh run download "$RUN_ID" -n "pipeline-diagnostics-$RUN_ID" -D "$RUNNER_TEMP/diag"
-      - name: Run EXP-14-002
+        run: gh run download "${{ steps.cfg.outputs.run_id }}" -n "${{ steps.cfg.outputs.artifact }}" -D "$RUNNER_TEMP/diag"
+        # A site run keeps its diagnostics in a folder of its own.
+      - run: if [ -d "$RUNNER_TEMP/diag/diagnostics" ]; then mv "$RUNNER_TEMP/diag/diagnostics" "$RUNNER_TEMP/d2" && rm -r "$RUNNER_TEMP/diag" && mv "$RUNNER_TEMP/d2" "$RUNNER_TEMP/diag"; fi
+      - name: Look at the originals
         env:
-          GEMINI_API_KEY: ${{ github.event.label.name == 'avexp-paid' && secrets.GEMINI_API_KEY || '' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID || secrets.ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || secrets.SECRET_KEY_ID }}
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_BUCKET: ${{ secrets.R2_BUCKET || 'sportreel' }}
           R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
-          BATCH_ID: batch_2026-10-03T12-19-52_ttgvat95
-          MODE: ${{ github.event.label.name }}
         run: |
-          DRY=""
-          if [ "$MODE" = "avexp-dry" ]; then DRY="--dry-run"; fi
-          python scripts/action_validity_experiment.py --diagnostics "$RUNNER_TEMP/diag" --out "$RUNNER_TEMP/exp14_002.json" \
-            --budget-usd 0.40 $DRY --extra "_0108_D.MP4:6.82:9.23:10007;_0094_D.MP4:13.2:22.5:37"
+          python scripts/ride_evidence_probe.py --diagnostics "$RUNNER_TEMP/diag" --out "$RUNNER_TEMP/probe.json" \
+            --reps "${{ steps.cfg.outputs.reps }}" --budget-usd "${{ steps.cfg.outputs.budget_usd }}" --pairs "${{ steps.cfg.outputs.pairs }}" --tracks "${{ steps.cfg.outputs.tracks }}" ${{ steps.cfg.outputs.starts }}
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: exp14-002-${{ github.event.label.name }}
-          path: ${{ runner.temp }}/exp14_002.json
+          name: ride-evidence-probe
+          path: ${{ runner.temp }}/probe.json
           retention-days: 30

@@ -1,8 +1,10 @@
 """Production wiring of observed action validity (FIX-PQ-14-002, cycle 14b).
 
-Called from publishable_reel_policy._qualification_inputs - the one place where every FINAL shot of a reel (final
-window after all boundary policies, bound target track, source file) is turned into qualification evidence - and
-only while SPORTREEL_ACTION_VALIDITY is enabled (no model call, no cost otherwise).
+Called twice, only while SPORTREEL_ACTION_VALIDITY is enabled (no model call, no cost otherwise):
+  - keep_established_rides, before athletes are matched: a ride that never became one is left out there. Looked at only
+    after rendering, one failed take-off withheld the whole reel, with four good rides of the same athlete in it;
+  - publishable_reel_policy._qualification_inputs, where every FINAL shot of a reel is turned into qualification
+    evidence. The first observation is reused there unless the cut has moved since.
 
 Per shot:
   1. sample the COMPLETE action window: pass A and pass B each cover [start, end] end to end (both edges included,
@@ -229,6 +231,7 @@ def observe_event(event: dict[str, Any], video_path: str, detections: list[Any],
         if not (ident["ok"] and cov["covers_start"] and cov["covers_end"]):
             continue
         kept = [(t, s) for t, s in zip(times, samples) if s is not None]
+        checks[-1]["crops"] = [t for t, _ in kept]      # the seconds the pass's states stand for
         grid = build_grid(video_path, [s for _, s in kept], [t for t, _ in kept])
         if grid is None:
             checks[-1]["grid"] = "crop_failed"
@@ -242,6 +245,18 @@ def observe_event(event: dict[str, Any], video_path: str, detections: list[Any],
     return {**result, **evidence}
 
 
+SAME_WINDOW_SEC = 0.5
+
+
+def _already_observed(event: dict[str, Any]) -> bool:
+    """An observation of (about) this window exists. A re-edit that moved the cut needs a new look."""
+    seen = event.get("action_validity")
+    if not isinstance(seen, dict):
+        return False
+    before, now = seen.get("window"), _window(event)
+    return not before or not now or all(abs(float(a) - b) <= SAME_WINDOW_SEC for a, b in zip(before, now))
+
+
 def observe_events(events: list[dict[str, Any]], *, ask: Callable[[bytes, str], str] | None = None,
                    detections_for: Callable[[str], list[Any]] | None = None) -> list[dict[str, Any]]:
     """Record `action_validity` on every shot that has none (in place); no-op unless the gate is enabled."""
@@ -251,7 +266,7 @@ def observe_events(events: list[dict[str, Any]], *, ask: Callable[[bytes, str], 
         from pipeline.perception.runtime import load_sidecar_detections as detections_for
     cache: dict[str, list[Any]] = {}
     for event in events or []:
-        if not isinstance(event, dict) or event.get("_teaser") or isinstance(event.get("action_validity"), dict):
+        if not isinstance(event, dict) or event.get("_teaser") or _already_observed(event):
             continue
         src = str(event.get("_src") or event.get("source_video") or event.get("source") or "")
         try:
@@ -261,5 +276,86 @@ def observe_events(events: list[dict[str, Any]], *, ask: Callable[[bytes, str], 
         except Exception as exc:                 # observation failure is UNCERTAIN, never VALID, never a crash
             result = {"prompt_version": av.PROMPT_VERSION, "verdict": av.UNCERTAIN,
                       "basis": f"observation_error:{type(exc).__name__}"}
-        event.update(av.apply_to_event(event, result))
+        window = _window(event)
+        event.update(av.apply_to_event(event, {**result, "window": list(window) if window else None}))
     return events
+
+
+def _sidecar_detections(path: str) -> list[Any]:
+    from pipeline.perception.runtime import load_sidecar_detections
+    return load_sidecar_detections(path)
+
+
+def settle_binding(event: dict[str, Any], final: dict[str, Any], seen: dict[str, Any], detections: list[Any],
+                   ask: Callable[[bytes, str], str] | None = None) -> None:
+    """Two people were as close to where the analyzer pointed, so the tracker could not tell which one it meant
+    (perception.runtime._binding_separability). The ride tells: the bound person was seen riding, and when the other
+    one clearly was not (INVALID), there is no doubt left. Any other answer leaves the event undecided (in place)."""
+    rival = event.get("track_binding_runner_up")
+    if (event.get("track_binding_status") != "ambiguous" or rival in (None, "")
+            or seen.get("verdict") != av.VALID or not seen.get("passes")):
+        return
+    other = observe_event({**final, "target_track_id": str(rival)}, str(final.get("_src") or ""), detections, ask)
+    event["track_binding_rival"] = {"track": str(rival), "verdict": other.get("verdict"), "basis": other.get("basis"),
+                                    "passes": [(p or {}).get("states") for p in other.get("passes") or []]}
+    if other.get("verdict") == av.INVALID:
+        event["track_binding_status"] = "settled_by_observation"
+        if event.get("actor_tracking_status") == "ambiguous":
+            event.pop("actor_tracking_status")
+
+
+def keep_established_rides(clip_analyses: list[dict[str, Any]], *, ask: Callable[[bytes, str], str] | None = None,
+                           detections_for: Callable[[str], list[Any]] | None = None) -> list[dict[str, Any]]:
+    """The analyses without the rides that were clearly never established (INVALID). Doubt keeps a ride: it is withheld
+    for review later, never dropped here."""
+    if not av.enabled():
+        return clip_analyses
+    from concurrent.futures import ThreadPoolExecutor
+
+    from integrations import event_funnel
+    from pipeline.complete_action_window_policy import normalize_complete_action_event
+
+    jobs = []
+    for clip in clip_analyses:
+        path = str(clip.get("path") or "")
+        for person in (clip.get("analysis") or {}).get("persons") or []:
+            jobs += [(path, event) for event in person.get("events") or []
+                     if isinstance(event, dict) and not event.get("_teaser")]
+
+    def look(job: tuple[str, dict[str, Any]]) -> None:
+        path, event = job
+        # The window that will be rendered, not the analyzer's shorter one.
+        final = normalize_complete_action_event({**event, "_src": path}, path)
+        seen = observe_events([final], ask=ask, detections_for=detections_for)[0].get("action_validity")
+        if seen:
+            event["action_validity"] = seen
+            if event.get("track_binding_status") == "ambiguous":
+                try:
+                    load = detections_for or _sidecar_detections
+                    settle_binding(event, final, seen, load(path), ask)
+                except Exception as exc:  # noqa: BLE001 - a failed second look settles nothing
+                    logger.warning("the other candidate of %s could not be looked at: %s", os.path.basename(path), exc)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(look, jobs))
+
+    kept = []
+    for clip in clip_analyses:
+        path, analysis = clip.get("path"), clip.get("analysis") or {}
+        people = []
+        for person in analysis.get("persons") or []:
+            events = []
+            for event in person.get("events") or []:
+                seen = event.get("action_validity") if isinstance(event, dict) else None
+                if not isinstance(seen, dict) or seen.get("verdict") != av.INVALID:
+                    events.append(event)
+                    continue
+                event_funnel.record_left_out(path, event, "no_ride_established", person_id=person.get("id"),
+                                             detail={"track": event.get("target_track_id"),
+                                                     "passes": [(p or {}).get("states") for p in seen.get("passes") or []]})
+                print(f"  ✂️  Left out, never became a ride: {os.path.basename(str(path))} {seen.get('window')}")
+            dropped = len(events) < len(person.get("events") or [])
+            people.append({**person, "events": events, **({"no_output_reason": "no_complete_action"}
+                                                          if dropped and not events else {})})
+        kept.append({**clip, "analysis": {**analysis, "persons": people}} if people else clip)
+    return kept
