@@ -1,13 +1,14 @@
 // Runs the deployed pipeline on a few videos, through the live site, in a real browser.
 //   node e2e/live-run.cjs inspect OUT          read the latest runs and drafts; changes nothing
 //   node e2e/live-run.cjs run OUT FOOTAGE_DIR  upload the videos as one batch, start the pipeline, check its drafts
+//   node e2e/live-run.cjs retry OUT RUN_ID     run a failed run again on the same upload, check its drafts
 // A run leaves its upload, run and drafts on the site. It approves, publishes and deletes nothing.
 // It prints text only, without addresses: the log is public and a signed address opens the footage.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const [mode, OUT, FOOTAGE] = process.argv.slice(2);
+const [mode, OUT, TARGET] = process.argv.slice(2);
 const BASE = (process.env.LIVE_URL || '').replace(/\/$/, '');
 const SECRET = process.env.OPERATOR_SECRET;
 const RUN_MINUTES = Number(process.env.LIVE_RUN_MINUTES || 90);
@@ -124,9 +125,10 @@ async function checkDrafts(page, before) {
 }
 
 async function run() {
-  const files = fs.readdirSync(FOOTAGE).filter((name) => /\.(mp4|mov|m4v)$/i.test(name)).sort().map((name) => path.join(FOOTAGE, name));
-  check(files.length > 0, 'no videos');
-  const active = (await api('pipeline/runs?limit=10')).runs.find((item) => !item.finished_at && ['queued', 'running'].includes(item.status));
+  const files = mode === 'retry' ? [] : fs.readdirSync(TARGET).filter((name) => /\.(mp4|mov|m4v)$/i.test(name)).sort().map((name) => path.join(TARGET, name));
+  check(mode === 'retry' || files.length > 0, 'no videos');
+  const { runs } = await api('pipeline/runs?limit=10');
+  const active = runs.find((item) => !item.finished_at && ['queued', 'running'].includes(item.status));
   check(!active, `a run is active (${active?.id}); nothing was uploaded`);
   const before = new Set((await api('drafts')).drafts.map((draft) => draft.id));
   const report = {};
@@ -134,8 +136,15 @@ async function run() {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
-    report.batch = await upload(page, files);
-    report.latest_run = (await api('pipeline/start', { batch_id: report.batch })).pipeline_run_id;
+    if (mode === 'retry') {
+      report.batch = runs.find((item) => item.id === TARGET)?.meta?.batch_id;
+      check(report.batch, 'the run is not in the list, or has no batch');
+      report.latest_run = (await api('pipeline/retry', { pipeline_run_id: TARGET, batch_id: report.batch })).pipeline_run_id;
+      await page.goto(`${BASE}/discover`);
+    } else {
+      report.batch = await upload(page, files);
+      report.latest_run = (await api('pipeline/start', { batch_id: report.batch })).pipeline_run_id;
+    }
     save();
     console.log('PASS started run', report.latest_run);
     const ended = await follow(report.latest_run);
@@ -149,8 +158,8 @@ async function run() {
 }
 
 (async () => {
-  check(/^https:\/\//.test(BASE) && SECRET && ['inspect', 'run'].includes(mode), 'usage: live-run.cjs inspect|run OUT [FOOTAGE]');
+  check(/^https:\/\//.test(BASE) && SECRET && ['inspect', 'run', 'retry'].includes(mode), 'usage: live-run.cjs inspect|run|retry OUT [FOOTAGE|RUN_ID]');
   fs.mkdirSync(OUT, { recursive: true });
-  if (mode === 'run') await run();
+  if (mode !== 'inspect') await run();
   else fs.writeFileSync(path.join(OUT, 'live-run.json'), JSON.stringify(await inspect(), null, 1));
 })().catch((error) => { console.log('FAIL', plain(error.message)); process.exitCode = 1; });
