@@ -70,6 +70,7 @@ async function customer(browser) {
   const email = `maya-${Date.now()}@example.com`;
   const thumb = () => page.locator('[data-testid^=reel-thumb]').first();
 
+  await step('the server says that it can check who is signed in', async () => { check((await api('/api/health')).body.signIn === 'ok', 'no'); });
   await step('a visitor lands on the clips without signing in', async () => { await page.goto(BASE); await thumb().waitFor(); });
   await step('a wrong password is explained', async () => {
     await page.goto(`${BASE}/login`);

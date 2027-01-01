@@ -16,7 +16,7 @@ trap cleanup EXIT
 
 export PGHOST="${PGHOST:-127.0.0.1}" PGPORT="${PGPORT:-5432}" PGUSER="${PGUSER:-postgres}"
 export E2E_BASE_URL=http://localhost:3101 E2E_JOBS_LOG="$OUT/jobs.log" E2E_AUTH_URL=http://127.0.0.1:9099
-export DATABASE_URL="postgresql://$PGUSER@$PGHOST:$PGPORT/sportreel_e2e_test"
+export DATABASE_URL="postgresql://sportreel_app@$PGHOST:$PGPORT/sportreel_e2e_test"
 export FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 FIREBASE_PROJECT_ID=demo-sportreel FIREBASE_TENANT_ID_SPORTREEL=demo-tenant
 export R2_ENDPOINT_URL=http://127.0.0.1:9201 R2_ACCOUNT_ID=e2e R2_BUCKET=e2e R2_ACCESS_KEY_ID=e2e R2_SECRET_ACCESS_KEY=e2e
 export AWS_ACCESS_KEY_ID=e2e AWS_SECRET_ACCESS_KEY=e2e AWS_EC2_METADATA_DISABLED=true STORAGE_BACKEND=r2
@@ -28,6 +28,8 @@ export E2E_MAIL_LOG="$OUT/mail.log" RESEND_API_KEY=e2e
 wait_for() { for _ in $(seq 120); do curl -s -o /dev/null "$1" && return; sleep 0.5; done; echo "$1 did not start" >&2; tail -20 "$2" >&2; exit 1; }
 
 bash "$ROOT/web-api/scripts/prepare-test-db.sh" sportreel_e2e_test
+# As in production, the app connects as a user that does not own the tables, so that missing permissions show up here.
+psql -q -d postgres -c "ALTER ROLE sportreel_app LOGIN"
 (cd "$ROOT/e2e" && exec npx -y firebase-tools@14.27.0 emulators:start --only auth --project demo-sportreel) > "$OUT/auth.log" 2>&1 & PIDS+=($!)
 moto_server -H 127.0.0.1 -p 9201 > "$OUT/storage.log" 2>&1 & PIDS+=($!)
 

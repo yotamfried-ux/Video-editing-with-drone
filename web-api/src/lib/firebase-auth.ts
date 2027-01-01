@@ -77,14 +77,24 @@ export async function upsertAppUser(input: {
   return result.rows[0];
 }
 
+/** Failures that are about the token or its account. Any other one means that we could not check it. */
+const REFUSED_TOKEN = new Set([
+  'auth/argument-error', 'auth/invalid-argument', 'auth/invalid-id-token', 'auth/id-token-expired', 'auth/id-token-revoked',
+  'auth/mismatching-tenant-id', 'auth/user-disabled', 'auth/user-not-found',
+]);
+
 /** The token's claims when it belongs to the SportReel tenant and not to phone sign-in. The email may still be unconfirmed. */
 async function decodeSportReelToken(token: string): Promise<DecodedIdToken | null> {
   const tenantId = getSportReelTenantId();
   let decoded: DecodedIdToken;
   try {
     decoded = await getSportReelTenantAuth().verifyIdToken(token, true);
-  } catch {
-    return null;
+  } catch (error) {
+    const code = (error as { code?: string }).code ?? 'unknown';
+    if (REFUSED_TOKEN.has(code)) return null;
+    // Typically a missing permission in the Firebase project. Answering "signed out" would hide it.
+    console.error('Sign-in could not be checked', code);
+    throw error;
   }
   if (decoded.firebase?.tenant !== tenantId || decoded.firebase?.sign_in_provider === 'phone') return null;
   return decoded;
@@ -115,14 +125,10 @@ export async function verifySportReelToken(token: string): Promise<VerifiedSport
   };
 }
 
+/** Null when nobody is signed in. Throws, so that the route answers 500, when the sign-in could not be checked. */
 export async function verifySportReelRequest(req: Request): Promise<VerifiedSportReelUser | null> {
   const token = extractBearerToken(req.headers.get('authorization'));
-  if (!token) return null;
-  try {
-    return await verifySportReelToken(token);
-  } catch {
-    return null;
-  }
+  return token ? verifySportReelToken(token) : null;
 }
 
 export async function deleteSportReelAuthUser(firebaseUid: string): Promise<void> {
@@ -150,4 +156,21 @@ export async function createEmailCode(kind: 'confirm' | 'reset', email: string):
   const code = new URL(link).searchParams.get('oobCode');
   if (!code) throw new Error('The sign-in service returned a link without a code');
   return code;
+}
+
+let signInCheck: { ok: boolean; until: number } | null = null;
+
+/** Whether this service may read accounts, which every signed-in request needs. Asks at most once a minute. */
+export async function canCheckSignIns(): Promise<boolean> {
+  if (signInCheck && Date.now() < signInCheck.until) return signInCheck.ok;
+  let ok = true;
+  try {
+    await getSportReelTenantAuth().getUserByEmail('health-check@example.com');
+  } catch (error) {
+    const code = (error as { code?: string }).code ?? 'unknown';
+    ok = code === 'auth/user-not-found';
+    if (!ok) console.error('Sign-in service check failed', code);
+  }
+  signInCheck = { ok, until: Date.now() + 60_000 };
+  return ok;
 }

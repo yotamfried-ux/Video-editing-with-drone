@@ -66,6 +66,8 @@ def main() -> int:
     status, _, body = fetch(f"{base}/api/health")
     health = as_json(body)
     check("health: service and database answer", status == 200 and health.get("db") == "ok", f"HTTP {status}")
+    check("health: the server can check who is signed in", health.get("signIn") == "ok",
+          f"signIn={health.get('signIn')}; needs firebaseauth.users.get, see docs/infrastructure/DEPLOY.md")
     if args.expected_sha:
         check("health: the expected commit is live", health.get("releaseSha") == args.expected_sha,
               f"releaseSha={health.get('releaseSha')}")
