@@ -112,8 +112,12 @@ def install() -> None:
             # A previous attempt may have moved the frozen inputs to processed/<batch>/.
             # Restore exactly those objects (idempotent) before admitting anything.
             ensure_frozen_inputs()
-        objects = r2.list_objects(scoped_prefix(r2.RAW_PREFIX))
-        # The app uploads into raw/<batch>/, so batchless mode means raw/ at any depth. Sources that
+        from pipeline.r2_batch_restore import is_flat_raw_key
+
+        # Flat uploads (raw/<name>) are picked by the exact keys of the frozen manifest below.
+        flat = any(is_flat_raw_key(key) for key in allowed)
+        objects = r2.list_objects(r2.RAW_PREFIX if flat else scoped_prefix(r2.RAW_PREFIX))
+        # Uploads are in raw/ or, before 2026-10-20, raw/<batch>/, so batchless mode means raw/ at any depth. Sources that
         # were already processed carry a marker (the video itself stays in raw/) and are not listed here.
         if allowed:
             present = {str(obj.get("Key") or "") for obj in objects}

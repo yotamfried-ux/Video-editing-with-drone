@@ -11,8 +11,12 @@ This module is the single authority that puts exactly those objects back:
   is recoverable;
 * restoring is a verified COPY: the processed original is kept, never deleted;
 * the operation is idempotent and never overwrites a RAW object;
-* it never lists or touches anything outside ``raw/<batch>/`` and
-  ``processed/<batch>/``.
+* uploads since 2026-10-20 are flat (``raw/<name>``); older ones are in
+  ``raw/<batch>/``. A flat key says nothing about its batch, so there only the
+  exact keys of the manifest are read, and the manifest is what the database
+  froze for the batch;
+* it never touches anything but the keys of the manifest and their
+  ``processed/`` counterparts.
 """
 from __future__ import annotations
 
@@ -139,6 +143,10 @@ def load_manifest_from_env() -> list[dict[str, Any]]:
     return manifest
 
 
+def is_flat_raw_key(key: str) -> bool:
+    return key.startswith(RAW_PREFIX) and len(key) > len(RAW_PREFIX) and "/" not in key[len(RAW_PREFIX):]
+
+
 def parse_manifest(manifest: Iterable[Any], batch_id: str) -> list[ManifestEntry]:
     """Validate the frozen manifest strictly; any ambiguity is fatal."""
     batch = safe_batch_id(batch_id)
@@ -151,7 +159,8 @@ def parse_manifest(manifest: Iterable[Any], batch_id: str) -> list[ManifestEntry
         if not isinstance(item, dict):
             raise FrozenInputError(f"manifest entry {index} is not an object")
         key = str(item.get("storage_key") or item.get("key") or "").strip()
-        if not key.startswith(scope) or "/" in key[len(scope):] or len(key) == len(scope):
+        in_batch_folder = key.startswith(scope) and len(key) > len(scope) and "/" not in key[len(scope):]
+        if not in_batch_folder and not is_flat_raw_key(key):
             raise FrozenInputError(
                 f"manifest entry {index} is outside the batch scope {scope!r} (multiple batches or bad key)"
             )
@@ -314,10 +323,11 @@ def reconcile_frozen_inputs(
 
     final_raw = {str(o["Key"]): o for o in store.list(f"{RAW_PREFIX}{batch}/")}
     final_videos = {k for k in final_raw if _is_video(k)}
-    if final_videos != expected_raw:
+    expected_in_folder = {key for key in expected_raw if not is_flat_raw_key(key)}
+    if final_videos != expected_in_folder:
         raise FrozenInputError(
             f"post-restore raw/{batch}/ differs from manifest: "
-            f"missing={len(expected_raw - final_videos)} unexpected={len(final_videos - expected_raw)}"
+            f"missing={len(expected_in_folder - final_videos)} unexpected={len(final_videos - expected_in_folder)}"
         )
     for entry in entries:
         if _size(store.head(entry.key)) != entry.size:

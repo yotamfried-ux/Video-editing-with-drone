@@ -34,7 +34,7 @@ TERMINAL_STATUSES = {
 
 def build_request(
     *, table: str, run_id: str, db_rest_url: str, service_key: str,
-    github_run_id: str, github_run_url: str, now: str, job_status: str = "",
+    github_run_id: str, github_run_url: str, now: str, job_status: str = "", failed_step: str = "",
 ) -> urllib.request.Request:
     terminal = ",".join(TERMINAL_STATUSES[table])
     query = urllib.parse.urlencode({"id": f"eq.{run_id}", "status": f"not.in.({terminal})"})
@@ -43,6 +43,7 @@ def build_request(
         "stage": "failed",
         "error": (
             f"The run {job_status or 'failed'} before the tracked step recorded a result"
+            + (f" (step: {failed_step})" if failed_step else "")
             + (f": {github_run_url}" if github_run_url else "")
         ),
         "finished_at": now,
@@ -92,6 +93,8 @@ def main(argv: list[str] | None = None) -> int:
         # GitHub's job.status: "failure" or "cancelled" (timeout-minutes also reports cancelled).
         job_status={"failure": "failed", "cancelled": "was cancelled or timed out"}.get(
             os.getenv("JOB_STATUS", "").strip(), ""),
+        # Set by cloud_run_pipeline_entrypoint.py when one of its preparation steps fails.
+        failed_step=os.getenv("JOB_FAILURE", "").strip(),
     )
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
