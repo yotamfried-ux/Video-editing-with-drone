@@ -94,8 +94,19 @@ def _on_sigterm(_signum, _frame):
     raise SystemExit(143)
 
 
+def clean_settings() -> None:
+    """Drop a byte order mark and line ends around a setting: a secret saved from a Windows file or console has them,
+    and then no request that carries it can be sent."""
+    for name, value in list(os.environ.items()):
+        clean = value.strip("\ufeff\r\n")
+        if clean != value:
+            os.environ[name] = clean
+            _log(f"{name}: removed invisible characters around the stored value")
+
+
 def configure() -> str:
     """Connect the scripts to Cloud SQL and R2. Returns the database URL ('' when none is configured)."""
+    clean_settings()
     os.environ["PYTHONPATH"] = os.pathsep.join(filter(None, [str(ROOT), os.getenv("PYTHONPATH", "")]))
     db_url = _sanitize_pg_url(_env("CLOUD_SQL_DATABASE_URL") or _env("DATABASE_URL"))
     if db_url:
@@ -164,6 +175,7 @@ def smoke(db_url: str) -> int:
 def run(run_id: str, batch_id: str, has_manifest: bool) -> int:
     script("preflight_yolo_weights.py")
     script("check_storage_access.py")
+    script("check_gemini_access.py")
     script("check_qa_reedit_schema.py")
     if run_id and batch_id:
         if not has_manifest:

@@ -53,6 +53,8 @@ def compile_multi_source_reel(*args, **kwargs):  # noqa: F811
 no_input: bool = False
 # Set when every source was analysed and none of them shows a ride: a result, not a failure.
 no_rides: bool = False
+# The first error that stopped the analysis of a source; run_tracked.py shows it when the run leaves no draft.
+analysis_error: str = ""
 
 _LARGE_FILE_BYTES    = 100_000_000
 _MAX_DL_WORKERS      = min(4, config.MAX_CUT_WORKERS)
@@ -788,7 +790,8 @@ def _process_long_video(video_meta: dict) -> int:
         return 0
     try:
         session = analyze_session(local_path)
-    except Exception:
+    except Exception as exc:
+        _note_analysis_error(exc)
         logger.exception("Analysis failed for %s — will retry (up to 3 times)", filename)
         if record_failure(file_id):
             mark_as_processed(file_id)
@@ -860,7 +863,8 @@ def _analyze_one_source(item: dict) -> dict | None:
     try:
         with timed("analyze_source", source=item["meta"]["name"]):
             analysis = analyze_session(item["path"])
-    except Exception:
+    except Exception as exc:
+        _note_analysis_error(exc)
         logger.exception("Analysis failed for %s — will retry", item["meta"]["name"])
         if record_failure(item["meta"]["id"]):
             mark_as_processed(item["meta"]["id"])
@@ -868,6 +872,11 @@ def _analyze_one_source(item: dict) -> dict | None:
         except OSError: pass
         return None
     return {"path": item["path"], "analysis": analysis, "meta": item["meta"]}
+
+
+def _note_analysis_error(exc: Exception) -> None:
+    global analysis_error
+    analysis_error = globals().get("analysis_error") or f"{type(exc).__name__}: {exc}"[:300]
 
 
 def _analysis_progress_update(
@@ -988,7 +997,7 @@ def _process_mixed_session(videos: list[dict]) -> int:
     clip_analyses = _remember_activity(_analyze_downloaded(downloaded))
     _qualification.fault("after_analysis")
     if not clip_analyses:
-        print("⚠️ No files downloaded — nothing to process")
+        print("⚠️ No files downloaded or analyzed — nothing to process")
         return 0
     activity = _dominant_activity(clip_analyses)
     print(f"\n🔍 Clustering {len(clip_analyses)} source(s) by person identity...")

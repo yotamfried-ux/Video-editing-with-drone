@@ -37,8 +37,9 @@ No key is stored in GitHub: the workflow signs in with Workload Identity Federat
    - `roles/cloudsql.client` on the project `d2r-management`.
 3. **Web service account:** `roles/run.developer` on the job `sportreel-pipeline-runner`, so that the operator app can start it with per-run settings.
 4. **Web service account in the Firebase project** (`d2r-management`): a custom role with `firebaseauth.users.get`, `firebaseauth.users.delete` and `firebaseauth.users.sendEmail`, granted on the SportReel tenant only, because other apps share the project. Without `get` the service cannot check any sign-in, so nobody can save a name, ask for support or see what they bought. `/api/health` then reports `signIn: error`, and a release stops before it gets traffic.
-5. **Pipeline job settings:** `SPORTREEL_NOTIFICATION_API` = `https://<host>/api/operator/delivery-notify` and `OPERATOR_SECRET` (from Secret Manager). Set both: the job uses them to have the web service send e-mails after a delivery. The web service needs `RESEND_API_KEY`.
-6. **GitHub secrets:** `GCP_WIF_PROVIDER` (full provider resource name), `GCP_DEPLOYER_SA` (e-mail), `PRODUCTION_OPERATOR_SECRET` (for the read-only operator checks).
+5. **Secret values:** save them without a byte order mark or line end (PowerShell's `Out-File` and `>` add them). The pipeline job removes both; the web service does not.
+6. **Pipeline job settings:** `SPORTREEL_NOTIFICATION_API` = `https://<host>/api/operator/delivery-notify` and `OPERATOR_SECRET` (from Secret Manager). Set both: the job uses them to have the web service send e-mails after a delivery. The web service needs `RESEND_API_KEY`.
+7. **GitHub secrets:** `GCP_WIF_PROVIDER` (full provider resource name), `GCP_DEPLOYER_SA` (e-mail), `PRODUCTION_OPERATOR_SECRET` (for the read-only operator checks).
 7. **GitHub variables** (public values, from the Firebase console's web app configuration): `EXPO_PUBLIC_FIREBASE_API_KEY`, `EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN`, `EXPO_PUBLIC_FIREBASE_PROJECT_ID`, `EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL`.
 8. **GitHub environment** `production`. Add a required reviewer if releases should wait for approval.
 
