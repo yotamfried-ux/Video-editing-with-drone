@@ -80,7 +80,7 @@ def run(run_id: str) -> tuple[int, list[str] | None]:
         def without_analysis(cmd, check=True):
             if "run_pipeline_with_diagnostics" in cmd[1]:
                 return subprocess.run([sys.executable, "-c", ADMIT, str(out)], cwd=ROOT).returncode
-            if any(name in cmd[1] for name in ("preflight_yolo_weights", "assert_cold_inference", "verify_qa_reedit",
+            if any(name in cmd[1] for name in ("preflight_yolo_weights", "check_gemini_access", "assert_cold_inference", "verify_qa_reedit",
                                                "print_run_diagnostics")):
                 return 0
             return real(cmd, check)

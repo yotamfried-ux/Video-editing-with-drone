@@ -252,6 +252,22 @@ def test_entrypoint_refuses_automatic_retries() -> None:
     assert not any("run_pipeline" in step for step in steps)
 
 
+def test_entrypoint_cleans_invisible_characters_around_settings() -> None:
+    saved = dict(os.environ)
+    try:
+        os.environ.update({"GEMINI_API_KEY": "\ufeffkey-1\r\n", "R2_BUCKET": "two words"})
+        entry.clean_settings()
+        assert (os.environ["GEMINI_API_KEY"], os.environ["R2_BUCKET"]) == ("key-1", "two words")
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+
+
+def test_entrypoint_checks_the_model_before_the_analysis() -> None:
+    _, steps, _ = _entrypoint(new_run(), pipeline=lambda: 1)
+    assert steps.index("check_gemini_access.py") < steps.index("run_pipeline_with_diagnostics.sh")
+
+
 def main() -> int:
     import tempfile
     tests = [(name, fn) for name, fn in globals().items() if name.startswith("test_")]

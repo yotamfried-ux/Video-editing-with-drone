@@ -12,6 +12,7 @@ on:
       - 'scripts/test_cloud_sql_runtime_behavior.py'
       - 'scripts/test_app_upload_batch_run.py'
       - 'scripts/preflight_frozen_inputs.py'
+      - 'scripts/check_gemini_access.py'
       - 'scripts/finalize_unfinished_run.py'
       - 'pipeline/r2_batch_restore.py'
       - 'pipeline/r2_batch_scope.py'

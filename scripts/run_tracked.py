@@ -99,6 +99,8 @@ def _no_drafts_failure() -> tuple[str, str, dict]:
     else:
         reason = f"no_drafts_after_{_last_observed_stage}"
         error = f"{_NO_DRAFTS_ERROR} Last observed stage: {_last_observed_stage}."
+        if _orchestrator.analysis_error:
+            error += f" Analysis error: {_orchestrator.analysis_error}"
     meta = {
         "error_code": reason,
         "no_drafts_reason": reason,
