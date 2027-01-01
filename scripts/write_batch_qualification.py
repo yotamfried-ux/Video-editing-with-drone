@@ -21,6 +21,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -180,6 +181,29 @@ def build(manifest: Any, *, coverage: Any = None, gt_eval: Any = None, exit_code
     return body
 
 
+# Found rides that no reel shows, because of a doubt that only a person can settle. (Duplicates are no loss.)
+LOST_RIDE_REASONS = {"no_ride_established", "primary_actor_not_told_apart"}
+
+
+def left_out_rides(funnel: Path) -> list[dict[str, Any]]:
+    """What the operator should look at in the recording: which video, which seconds, and why no reel shows it."""
+    rides = []
+    for line in funnel.read_text(encoding="utf-8").splitlines() if funnel.exists() else []:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(row, dict) or row.get("stage") != "event_left_out" or row.get("reason") not in LOST_RIDE_REASONS:
+            continue
+        # The operator knows the file by its own name, without the time and the key the upload put before it.
+        video = re.sub(r"^\d{4}-\d\d-\d\dT[\d-]+_(?:[a-z0-9]{6}_)?", "", str(row.get("source") or ""))
+        start, end = (row.get("windows") or [[None, None]])[0]
+        ride = {"video": video, "start": start, "end": end, "reason": row["reason"]}
+        if ride not in rides:
+            rides.append(ride)
+    return rides[:50]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--manifest", required=True)
@@ -202,7 +226,8 @@ def main() -> int:
         try:
             from integrations.run_status import mark_run
             mark_run(meta={"execution_state": result["execution_state"], "product_state": result["product_state"],
-                           "batch_qualification_counts": c, "batch_qualification_digest": result.get("digest")})
+                           "batch_qualification_counts": c, "batch_qualification_digest": result.get("digest"),
+                           "left_out_rides": left_out_rides(Path(args.budget_refusals).with_name("event_funnel.jsonl"))})
         except Exception as exc:  # noqa: BLE001 - the artifact is the record; the meta is a mirror
             print(f"could not mirror the batch verdict into the run row: {exc}", file=sys.stderr)
     return 0

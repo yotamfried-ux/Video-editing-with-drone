@@ -321,7 +321,9 @@ def keep_established_rides(clip_analyses: list[dict[str, Any]], *, ask: Callable
                 if not isinstance(seen, dict) or seen.get("verdict") != av.INVALID:
                     events.append(event)
                     continue
-                event_funnel.record_left_out(path, event, "no_ride_established", person_id=person.get("id"))
+                event_funnel.record_left_out(path, event, "no_ride_established", person_id=person.get("id"),
+                                             detail={"track": event.get("target_track_id"),
+                                                     "passes": [(p or {}).get("states") for p in seen.get("passes") or []]})
                 print(f"  ✂️  Left out, never became a ride: {os.path.basename(str(path))} {seen.get('window')}")
             dropped = len(events) < len(person.get("events") or [])
             people.append({**person, "events": events, **({"no_output_reason": "no_complete_action"}
