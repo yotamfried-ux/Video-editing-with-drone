@@ -14,3 +14,11 @@ See [INFRASTRUCTURE.md](INFRASTRUCTURE.md).
 8. **Respect the Zero Local Projects policy:** prefer GitHub APIs, remote CI, and GCP over downloading/running heavyweight stacks locally.
 9. **Update `INFRASTRUCTURE.md` and `docs/infrastructure/manifest.json`** whenever infrastructure changes.
 10. **Escalate genuine unresolved infrastructure contradictions** rather than guessing.
+
+## Cloud cost rules
+- The owner's limit is 25 USD a month for all cloud projects together.
+- Quick tests run in the worktree. Full tests run in GitHub Actions, which is free for this public repo.
+- Cloud Build uses the default machine only. Never set `machineType`, and never pass `--machine-type`.
+- Run a full build once, when the change is ready, not after every small edit.
+- No new always-on service or database server without the owner's approval.
+- Never drop a test, a schedule or a feature to save money.
