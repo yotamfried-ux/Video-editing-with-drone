@@ -1,0 +1,189 @@
+{
+ "dataset_id": "internet-surf-4",
+ "labelled_by": "assistant, before any pipeline run on these clips; not the owner's catalogue",
+ "locked_at": "2027-01-01T14:10:00Z",
+ "use": "evaluation only; never read by the pipeline",
+ "labels_sha256": "2ffef35f0a9f5b9a95eccde8d282bef967d5cab2321bc3e2a659245857b6079c",
+ "from": "Mixkit stock videos, in the Hugging Face dataset FastVideo/Mixkit-Src (fetched for the test, not stored here)",
+ "why": "Other places, cameras and light than all earlier sets, and for the first time clips without any ride.",
+ "identity": "Whether two clips show the same surfer is not known. A reel that joins clips is reported, not counted as right or wrong.",
+ "pass": [
+  "every step of the site test passes",
+  "every one of the 6 rides is in a reel, at least 80% of it",
+  "no reel shows a clip without a ride (02, 04, 10, 11; 09 is unclear and not counted)",
+  "every published reel (no question asked) shows a ride and no window outside one"
+ ],
+ "clips": [
+  {
+   "clip": "clip_01",
+   "source_file": "sea/mixkit-aerial-view-of-people-surfing-1074_clip_1.mp4",
+   "cut_sec": [
+    0,
+    6
+   ],
+   "rides_sec": [
+    [
+     0,
+     6
+    ]
+   ],
+   "ambiguous_sec": [],
+   "what": "one surfer riding along the breaking wave, others waiting"
+  },
+  {
+   "clip": "clip_02",
+   "source_file": "sea/mixkit-aerial-view-of-the-sea-and-people-surfing-1071_clip_1.mp4",
+   "cut_sec": [
+    0,
+    6
+   ],
+   "rides_sec": [],
+   "ambiguous_sec": [],
+   "what": "from straight above: people in white water, nobody rides"
+  },
+  {
+   "clip": "clip_03",
+   "source_file": "Birds/mixkit-people-practicing-paddle-surfing-aerial-view-51444_clip_1.mp4",
+   "cut_sec": [
+    0,
+    6
+   ],
+   "rides_sec": [
+    [
+     0.7,
+     6
+    ]
+   ],
+   "ambiguous_sec": [
+    [
+     0,
+     3
+    ]
+   ],
+   "what": "front surfer gets up and rides; the stand-up paddler behind is the unclear one"
+  },
+  {
+   "clip": "clip_04",
+   "source_file": "sea/mixkit-people-surfing-1163_clip_1.mp4",
+   "cut_sec": [
+    0,
+    6
+   ],
+   "rides_sec": [],
+   "ambiguous_sec": [],
+   "what": "several cuts: under water, a person running into the sea with a board"
+  },
+  {
+   "clip": "clip_05",
+   "source_file": "sea/mixkit-person-surfing-1127_clip_1.mp4",
+   "cut_sec": [
+    0,
+    6
+   ],
+   "rides_sec": [
+    [
+     0,
+     6
+    ]
+   ],
+   "ambiguous_sec": [],
+   "what": "one surfer, filmed from the shore"
+  },
+  {
+   "clip": "clip_06",
+   "source_file": "sea/mixkit-surfer-riding-the-waves-1076_clip_1.mp4",
+   "cut_sec": [
+    0,
+    6
+   ],
+   "rides_sec": [
+    [
+     0.5,
+     6
+    ]
+   ],
+   "ambiguous_sec": [],
+   "what": "catches the wave lying down, stands from about 2.7 s"
+  },
+  {
+   "clip": "clip_07",
+   "source_file": "sea/mixkit-surfers-on-waves-of-a-beach-from-above-38927_clip_1.mp4",
+   "cut_sec": [
+    0,
+    6
+   ],
+   "rides_sec": [
+    [
+     0,
+     6
+    ]
+   ],
+   "ambiguous_sec": [
+    [
+     0,
+     1
+    ]
+   ],
+   "what": "small, at sunset; a second surfer at the left edge in the first second is unclear"
+  },
+  {
+   "clip": "clip_08",
+   "source_file": "sea/mixkit-surfing-waves-near-a-shoreline-at-sunset-38901_clip_1.mp4",
+   "cut_sec": [
+    0,
+    6
+   ],
+   "rides_sec": [
+    [
+     1.0,
+     5.7
+    ]
+   ],
+   "ambiguous_sec": [
+    [
+     2,
+     2.8
+    ]
+   ],
+   "what": "small, at sunset; the right surfer rides, the left one falls at the take-off"
+  },
+  {
+   "clip": "clip_09",
+   "source_file": "sea/mixkit-waves-on-a-beach-with-a-few-surfers-38939_clip_1.mp4",
+   "cut_sec": [
+    0,
+    6
+   ],
+   "rides_sec": [],
+   "ambiguous_sec": [
+    [
+     0.5,
+     6
+    ]
+   ],
+   "what": "very small surfer at the left may be carried lying down; otherwise nobody rides"
+  },
+  {
+   "clip": "clip_10",
+   "source_file": "sea/mixkit-waves-with-surfers-reaching-a-beach-38933_clip_1.mp4",
+   "cut_sec": [
+    0,
+    6
+   ],
+   "rides_sec": [],
+   "ambiguous_sec": [],
+   "what": "a broken wave, nobody rides"
+  },
+  {
+   "clip": "clip_11",
+   "source_file": "sea/mixkit-woman-paddling-on-a-surfboard-1042_clip_1.mp4",
+   "cut_sec": [
+    0,
+    6
+   ],
+   "rides_sec": [],
+   "ambiguous_sec": [],
+   "what": "close view of somebody paddling out"
+  }
+ ]
+}
