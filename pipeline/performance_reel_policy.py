@@ -513,6 +513,12 @@ def _patch_prompt_and_filters() -> None:
                                start=events[0].get("start"), end=events[0].get("end"), kind=events[0].get("moment_kind"))
         except Exception as exc:  # a second look must never fail the analysis
             logger.warning("missed-moment rescue unavailable: %s", exc)
+        try:
+            from pipeline.missed_moment_rescue import find_earlier_starts
+
+            find_earlier_starts(video_path, hardened_people, detections or [], activity)
+        except Exception as exc:  # a second look must never fail the analysis
+            logger.warning("earlier-start check unavailable: %s", exc)
         if dropped_events or dropped_people:
             print(
                 "🧹 Performance coverage guard: dropped "

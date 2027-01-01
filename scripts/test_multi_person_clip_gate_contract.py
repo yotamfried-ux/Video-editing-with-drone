@@ -66,6 +66,24 @@ def main() -> int:
     require(football_gate.get("decision") == "allowed_primary_actor_clear", "football play should follow primary actor")
     require(not has_multi_person_defect(football_events), "normal football context must not be blocked")
 
+    # Site run 53133787052, 0126: a full ride, tracked in every frame, left its reel because the analyzer hesitated.
+    unsure = {"event_id": "ride_2", "type": "surf_ride", "target_track_id": "1", "source_window_track_ids": ["1", "2"],
+              "primary_actor_clear": True, "primary_actor_confidence": 0.9, "identity_continuity": "uncertain",
+              "_src": "source.mp4", "start": 0, "end": 8}
+    looked = {"action_validity": {"verdict": "VALID", "passes": [{}, {}]}}
+
+    def blocked(event: dict, detections: list) -> bool:
+        gate = build_subject_gate(event, detections, 0)
+        events = annotate_multi_person_events([{**event, "subject_isolation_gate": gate}])
+        return has_subject_isolation_defect(events) or has_multi_person_defect(events)
+
+    followed = [det(track, t / 2) for t in range(16) for track in (1, 2)]
+    lost = [d for d in followed if d["track_id"] == 2 or d["time_sec"] < 5]
+    require(not blocked({**unsure, **looked}, followed), "a measured subject must not be blocked by a hesitant word")
+    require(blocked(unsure, followed), "without the look at the action the doubt stands")
+    require(blocked({**unsure, **looked}, lost), "a subject lost for a third of the window is not measured")
+    require(blocked({**unsure, **looked, "identity_switch": True}, followed), "a reported identity switch still blocks")
+
     ambiguous_events = annotate_multi_person_events([{
         "event_id": "duel_1",
         "type": "tackle",

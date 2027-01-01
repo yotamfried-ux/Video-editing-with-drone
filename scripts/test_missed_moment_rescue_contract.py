@@ -68,6 +68,45 @@ def _source(path: str, seconds: float) -> None:
                     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", path], check=True)
 
 
+def _earlier_starts(rescue, video: str, det) -> None:
+    """Site run 53133787052, 0094: the analyzer gave a tandem ride only its last third."""
+    global ANSWER
+    from pipeline.complete_action_window_policy import normalize_complete_action_event
+
+    followed = [det(7, 10.0 + 0.2 * i, 100 + 8 * i) for i in range(0, 120)]
+
+    def people(**event):
+        return [{"id": "person_B", "description": "surfer in a pink top", "events": [
+            {"type": "wave_catch", "start": 27.0, "end": 33.5, "score": 8, "target_track_id": "7", "description": "ride",
+             "window_refinement": {"observed_running_from_sec": 27.0, "observed_before": "waiting"}, **event}]}]
+
+    def ask(persons, detections=followed, answer=None):
+        global ANSWER
+        ANSWER = answer or {"already_performing": True, "start": 5.0, "reason": "both lie on the board in the whitewater"}
+        before = len(CALLS)
+        moved = rescue.find_earlier_starts(video, persons, detections, "surfing")
+        return moved, len(CALLS) - before, persons[0]["events"][0]
+
+    moved, calls, event = ask(people())
+    if (moved, calls) != (1, 2) or normalize_complete_action_event(event, video)["start"] != 14.0:
+        fail(f"the cut opens where both looks saw the ride begin: {moved}, {calls}, {event}")
+    if "balanced on the knees" not in CALLS[-1]["prompt"] or "paddling or moving into position do NOT count" not in CALLS[-1]["prompt"]:
+        fail("the question uses the sport profile's definition of the action")
+    for answer in ({"already_performing": False, "start": None}, {"already_performing": True, "start": 18.0}, {"start": 1}):
+        moved, _, event = ask(people(), answer=answer)
+        if moved or event["window_refinement"]["observed_running_from_sec"] != 27.0:
+            fail(f"no clear earlier beginning leaves the ride as it is: {answer}")
+    still = [det(7, 10.0 + 0.2 * i, 100) for i in range(0, 120)]
+    hole = [d for d in followed if not 20.0 < d.time_sec < 24.0]
+    for detections, why in ((still, "an athlete who did not move"), (hole, "an athlete lost in between")):
+        if ask(people(), detections)[1]:
+            fail(f"{why} costs no question")
+    twice = people()
+    twice[0]["events"].append({"start": 11.0, "end": 24.0, "target_track_id": "7"})
+    if ask(twice)[1]:
+        fail("the athlete's ride before this one is not its beginning")
+
+
 def main() -> int:
     global ANSWER
     tmp = tempfile.mkdtemp(prefix="missed-moment-")
@@ -311,6 +350,7 @@ def main() -> int:
     if len(CALLS) != before:
         fail("the per-run call budget is respected")
 
+    _earlier_starts(rescue, video, det)
     print("missed-moment rescue contract ok")
     return 0
 

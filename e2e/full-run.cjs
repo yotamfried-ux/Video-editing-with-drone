@@ -43,6 +43,10 @@ async function closeMessages() {
   while (await ok.count()) await ok.first().click();
 }
 const open = (screen) => page.getByTestId(`operator-nav-${screen}`).click();
+async function knock() {
+  await page.goto(`${BASE}/profile`);
+  for (let i = 0; i < 5; i += 1) await page.getByTestId('profile-operator-entry').click();
+}
 const controlId = (name) => `review-approve-${name.replace(/[^A-Za-z0-9_-]/g, '_')}`;
 
 async function main(browser) {
@@ -70,8 +74,7 @@ async function main(browser) {
     await page.getByTestId('register-name').fill('Operator');
     await page.getByTestId('register-finish').click();
     await page.waitForURL((url) => !url.pathname.includes('register'));
-    await page.goto(`${BASE}/profile`);
-    for (let i = 0; i < 5; i += 1) await page.getByTestId('profile-operator-entry').click();
+    await knock();
     await page.getByTestId('operator-secret-input').fill(SECRET);
     await page.getByTestId('operator-secret-save').click();
     await page.getByText('Secret is configured on this device').waitFor();
@@ -107,6 +110,8 @@ async function main(browser) {
     check(answer.ok, `the drafts were refused: ${answer.status}`);
     const { drafts } = await answer.json();
     check(drafts.length > 0, 'there are no drafts');
+    // The console locks itself an hour after it was opened, and a run can take longer.
+    if (!await page.getByTestId('operator-nav-review').count()) await knock();
     await open('review');
     for (const draft of drafts) {
       const button = page.getByTestId(controlId(draft.name));

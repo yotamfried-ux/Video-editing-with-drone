@@ -6,6 +6,8 @@ repository is public, so no image, crop or video leaves the job's temporary fold
 
   stance    the production look (pipeline.action_validity_runtime) at every rendered window, --reps times
   looks     each person described on their own from a sheet of large crops, without seeing anybody else, --reps times
+  starts    (--starts, alone) the production second look at a ride's beginning: for the rides it applies to, and for
+            every ride of 9 s or more when the first 6 s of the cut are kept from it
   pairs     the production pair check (pipeline.identity_pair_consensus) for every pair inside a reel, and for --pairs
 
 usage: ride_evidence_probe.py --diagnostics DIR --out FILE [--reps 2] [--budget-usd 0.6] [--pairs 0143:0074,...]
@@ -13,6 +15,7 @@ usage: ride_evidence_probe.py --diagnostics DIR --out FILE [--reps 2] [--budget-
 from __future__ import annotations
 
 import argparse
+import hashlib
 import itertools
 import json
 import os
@@ -52,6 +55,7 @@ def main() -> int:
     ap.add_argument("--reps", type=int, default=2)
     ap.add_argument("--budget-usd", type=float, default=0.6)
     ap.add_argument("--pairs", default="")
+    ap.add_argument("--starts", action="store_true")
     a = ap.parse_args()
 
     tmp = tempfile.mkdtemp(prefix="probe-")
@@ -88,12 +92,46 @@ def main() -> int:
     videos: dict[str, str] = {}
 
     def fetch(ride: dict) -> None:
-        key = next(k for k in sorted(keys) if k.endswith(ride["source"]))
-        videos[ride["sha"]] = os.path.join(tmp, os.path.basename(key))
-        client.download_file(bucket, key, videos[ride["sha"]])
+        # A site run uploads the same file under another name: the camera's own name finds it, the content proves it.
+        for key in sorted(k for k in keys if k.endswith(ride["source"][ride["source"].find("DJI_"):])):
+            path = os.path.join(tmp, os.path.basename(key))
+            client.download_file(bucket, key, path)
+            with open(path, "rb") as handle:
+                if hashlib.file_digest(handle, "sha256").hexdigest() == ride["sha"]:
+                    videos[ride["sha"]] = path
+                    return
+        raise SystemExit(f"no original has the content of {ride['source']}")
 
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(fetch, {r["sha"]: r for r in rides}.values()))
+
+    if a.starts:
+        from pipeline import missed_moment_rescue as rescue
+        trace = json.loads((a.diagnostics / "identity_trace.json").read_text())["persons"].values()
+        who = {(p["source"], t): p["description"] for p in trace for t in p["track_ids"]}
+        usual = rescue.MIN_SPAN_SEC, rescue.MIN_TRAVEL_FRAMES
+
+        def begin(job: tuple[dict, float, str]) -> dict:
+            ride, known, kind = job
+            event = {"start": known, "end": ride["window"][1], "target_track_id": ride["track"],
+                     "window_refinement": {"observed_running_from_sec": known}}
+            person = {"description": who.get((ride["source"], ride["track"]), "the surfer"), "events": [event]}
+            detections = perception._detections_from_payload(videos[ride["sha"]], sidecars[ride["sha"]])
+            moved = rescue.find_earlier_starts(videos[ride["sha"]], [person], detections, "surfing")
+            return {"index": index_of(ride["source"]), "kind": kind, "window": ride["window"], "told": known,
+                    "moved": moved, **event["window_refinement"]}
+
+        jobs = [(r, r["window"][0], "as_cut") for r in rides for _ in range(a.reps)]
+        found = [begin(job) for job in jobs]          # the production limits
+        rescue.MIN_SPAN_SEC, rescue.MIN_TRAVEL_FRAMES = 3.0, 0.0
+        hidden = [(r, r["window"][0] + 6.0, "first_6s_hidden") for r in rides if r["window"][1] - r["window"][0] >= 9]
+        with ThreadPoolExecutor(3) as pool:
+            found += list(pool.map(begin, hidden))
+        rescue.MIN_SPAN_SEC, rescue.MIN_TRAVEL_FRAMES = usual
+        spent = round(sum(float(c.get("cost_usd") or 0) for c in llm_cost.snapshot()), 4)
+        a.out.write_text(json.dumps({"schema": "sportreel.ride_evidence_probe.v1", "spent_usd": spent, "starts": found}, indent=1))
+        print(f"starts={len(found)} spent=${spent}")
+        return 0
 
     def look(ride: dict) -> dict:
         video = videos[ride["sha"]]

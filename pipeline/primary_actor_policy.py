@@ -13,6 +13,7 @@ PRIMARY_ACTOR_UNCLEAR = "PRIMARY_ACTOR_UNCLEAR"
 IDENTITY_SWITCH = "IDENTITY_SWITCH"
 PRIMARY_ACTOR_OCCLUDED = "PRIMARY_ACTOR_OCCLUDED"
 MIN_PRIMARY_ACTOR_CONFIDENCE = 0.55
+MEASURED_CONTINUITY = 0.75   # the share of frames the action look needs too (action_validity_runtime.MIN_PRESENT_RATIO)
 FOCUSED_SUBWINDOW_SCOPE = "focused_subwindow"
 FOCUSED_SUBWINDOW_PENDING_SCOPE = "focused_subwindow_pending_validation"
 
@@ -147,6 +148,15 @@ def _target_is_clearly_centered(event: dict[str, Any]) -> bool:
         and confidence is not None
         and confidence >= MIN_PRIMARY_ACTOR_CONFIDENCE
     )
+
+
+def _measured_as_the_subject(event: dict[str, Any], continuity: float | None) -> bool:
+    """The tracker followed the bound athlete through the window, and two looks at crops of that track alone both saw
+    the action performed. That outweighs a missing or hesitant word of the analyzer about who the subject is (0126: a
+    full ride, tracked in every frame, was taken out of its reel). An explicit defect still blocks, see above."""
+    seen = event.get("action_validity")
+    return (primary_actor_id(event) is not None and continuity is not None and continuity >= MEASURED_CONTINUITY
+            and isinstance(seen, dict) and seen.get("verdict") == "VALID" and bool(seen.get("passes")))
 
 
 def _centered_evidence_gaps(event: dict[str, Any]) -> list[str]:
@@ -322,6 +332,7 @@ def classify_primary_actor(
     # not evidence that the featured action belongs to the chosen athlete.
     if visible_subject_count > 1 and not (
         _target_is_clearly_centered(event)
+        or _measured_as_the_subject(event, primary_continuity_ratio)
         or (pending_focused_validation and actor_id is not None
             and primary_continuity_ratio is not None
             and primary_continuity_ratio >= 0.50)

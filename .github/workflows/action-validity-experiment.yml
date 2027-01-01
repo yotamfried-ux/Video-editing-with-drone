@@ -35,6 +35,8 @@ jobs:
           c = json.load(open("evaluation/qualification/probe_config.json"))
           assert re.fullmatch(r"\d+", c["run_id"]) and re.fullmatch(r"[\w-]+", c["artifact"])
           assert re.fullmatch(r"[0-9:,]*", c["pairs"]) and 0 < float(c["budget_usd"]) <= 1.0 and 1 <= int(c["reps"]) <= 4
+          assert c.get("starts", "") in ("", "--starts")
+          print(f"starts={c.get('starts', '')}")
           for name in ("run_id", "artifact", "pairs", "budget_usd", "reps"):
               print(f"{name}={c[name]}")
           PY
@@ -42,6 +44,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh run download "${{ steps.cfg.outputs.run_id }}" -n "${{ steps.cfg.outputs.artifact }}" -D "$RUNNER_TEMP/diag"
+        # A site run keeps its diagnostics in a folder of its own.
+      - run: if [ -d "$RUNNER_TEMP/diag/diagnostics" ]; then mv "$RUNNER_TEMP/diag/diagnostics" "$RUNNER_TEMP/d2" && rm -r "$RUNNER_TEMP/diag" && mv "$RUNNER_TEMP/d2" "$RUNNER_TEMP/diag"; fi
       - name: Look at the originals
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -52,7 +56,7 @@ jobs:
           R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
         run: |
           python scripts/ride_evidence_probe.py --diagnostics "$RUNNER_TEMP/diag" --out "$RUNNER_TEMP/probe.json" \
-            --reps "${{ steps.cfg.outputs.reps }}" --budget-usd "${{ steps.cfg.outputs.budget_usd }}" --pairs "${{ steps.cfg.outputs.pairs }}"
+            --reps "${{ steps.cfg.outputs.reps }}" --budget-usd "${{ steps.cfg.outputs.budget_usd }}" --pairs "${{ steps.cfg.outputs.pairs }}" ${{ steps.cfg.outputs.starts }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
