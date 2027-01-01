@@ -269,6 +269,17 @@ async function operator(browser, signedIn) {
     await closeMessages();
     check(jobs().filter((job) => job.PIPELINE_MODE === 'run' && job.TRACKED_RUN_ID).length === 1, 'the pipeline job was not requested once');
     check((await api('/api/operator/pipeline/start-raw', { method: 'POST' })).status === 409, 'a second run was accepted');
+    const { runs } = await (await api('/api/operator/pipeline/runs')).json();
+    const asked = runs.find((run) => run.meta?.requested_by === 'operator_app' && run.status === 'queued');
+    check(asked?.meta.batch_id && asked.input_files.length === 2, 'the run is not limited to the two uploaded videos');
+  });
+  await step('without a new upload, the run button asks before it takes every waiting video', async () => {
+    const before = jobs().length;
+    await page.getByTestId('pipeline-run').click();
+    await page.getByText('Which videos?', { exact: true }).waitFor();
+    await page.getByText('Everything waiting', { exact: true }).waitFor();
+    await page.getByText('Cancel', { exact: true }).last().click();
+    check(jobs().length === before, 'a run was started without an answer');
   });
 
   const mixed = 'review/surf_two_videos_part1.mp4';
