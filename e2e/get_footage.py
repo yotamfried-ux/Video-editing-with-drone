@@ -10,6 +10,8 @@ import os
 import re
 import subprocess
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -32,13 +34,26 @@ def archive(rule: dict, folder: Path) -> None:
         list(pool.map(lambda key: s3.download_file(bucket, key, str(folder / re.sub(r"^.*?(DJI_)", r"\1", key))), keys))
 
 
+def patient_open(request: urllib.request.Request):
+    """A host that says "too many requests" gets the pause it asks for."""
+    for _ in range(4):
+        try:
+            return urllib.request.urlopen(request, timeout=300)
+        except urllib.error.HTTPError as error:
+            if error.code != 429:
+                raise
+            wait = error.headers.get("Retry-After") or ""
+            time.sleep(min(int(wait) if wait.isdigit() else 60, 600))
+    return urllib.request.urlopen(request, timeout=300)
+
+
 def public(rule: dict, folder: Path) -> None:
     """Cut pieces of openly licensed videos."""
     for i, piece in enumerate(rule["clips"], 1):
         source = folder.parent / f"source-{abs(hash(piece['url']))}"
         if not source.exists():
             request = urllib.request.Request(urllib.parse.quote(piece["url"], safe=":/%?=&"), headers={"User-Agent": "GenericTestClient/1.0"})
-            with urllib.request.urlopen(request, timeout=300) as answer, open(source, "wb") as out:
+            with patient_open(request) as answer, open(source, "wb") as out:
                 while block := answer.read(1 << 20):
                     out.write(block)
         start, end = piece["cut_sec"]
