@@ -34,6 +34,18 @@ More published reels is not better here: five of the 14 are one athlete's.
   this ride.
 - **0094, 0095 and the end of 0108:** unchanged, for the owner to decide.
 
-## Next
-Probe 4 (`probe_config.json`) replays the grouping on the real pictures, with pairs of different athletes as a control.
-Known spending is about $8.95 of the authorised $10.00. Another full run does not fit under that.
+## Probes after the fix (no full run yet)
+- **Probe 4** (run 53176170584, $0.55): the production grouping on the real pictures, twice, from the groups the model had
+  proposed. The five rides stayed together once (with 0095, unconfirmed, so the operator is asked); the other time 0112 and
+  0140 left. The three forced pairs of different athletes (0074+0151, 0143+0152, 0162+0143) all came apart. But in one replay
+  0143 and 0152, which the model itself had grouped, stayed together as a question to the operator. That is an error.
+- **Probe 5** (run 53179300420, $0.12): the raw close-up descriptions of eight rides. All 28 readable answers had the right
+  sleeves, without one contradiction. Two more were complete but came without their opening or closing brace, so they were
+  read as "nothing seen". (The cap cut the last rides short: 0140 and 0143 have two answers, 0152 one.)
+- **What follows:** unreadable answers fit both wrong outcomes of probe 4, which did not record its answers, so this is an
+  inference. The API is now told to keep the answer JSON, a missing brace is added, and an unreadable answer is asked for
+  again. A ride without a description goes to the pair check.
+  **This last change is covered by tests only. It has not been run on the real pictures.**
+
+Known spending is about $9.8 of the authorised $10.00, so neither another probe nor a full run fits. The next step is a fourth
+full run, once the owner has authorised a budget for it.

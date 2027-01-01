@@ -42,11 +42,14 @@ class _Model:
       video_metadata:   {"fps": float, "start_offset": "12s", "end_offset": "90s"} applied to
                         every uploaded video part.
       thinking_level:   "LOW" | "MEDIUM" | "HIGH" — how long the model thinks before it answers.
+      json_answer:      True — the API itself keeps the answer valid JSON. Asked for in words only, about one answer in
+                        fifteen came without its opening or closing brace (probe 53179300420).
     """
 
     def __init__(self, model_name: str, media_resolution: str | None = None,
-                 video_metadata: dict | None = None, thinking_level: str | None = None):
+                 video_metadata: dict | None = None, thinking_level: str | None = None, json_answer: bool = False):
         self._model = model_name
+        self._json_answer = json_answer
         self._thinking_level = thinking_level
         self._media_resolution = (media_resolution or "").strip().upper() or None
         self._video_metadata = {k: v for k, v in (video_metadata or {}).items() if v not in (None, "")}
@@ -54,6 +57,8 @@ class _Model:
     def _config(self):
         thinking = {"thinking_config": _types.ThinkingConfig(thinking_level=self._thinking_level)} \
             if self._thinking_level else {}
+        if self._json_answer:
+            thinking["response_mime_type"] = "application/json"
         if not self._media_resolution:
             return _types.GenerateContentConfig(**thinking) if thinking else None
         level = getattr(_types.MediaResolution, f"MEDIA_RESOLUTION_{self._media_resolution}", None)
@@ -152,9 +157,10 @@ class _GenaiCompat:
             logger.debug("delete_file(%s) failed: %s", name, exc)
 
     def GenerativeModel(self, model_name: str = None, media_resolution: str | None = None,  # noqa: N802
-                        video_metadata: dict | None = None, thinking_level: str | None = None, **_kwargs) -> _Model:
+                        video_metadata: dict | None = None, thinking_level: str | None = None,
+                        json_answer: bool = False, **_kwargs) -> _Model:
         return _Model(model_name, media_resolution=media_resolution, video_metadata=video_metadata,
-                      thinking_level=thinking_level)
+                      thinking_level=thinking_level, json_answer=json_answer)
 
 
 # Public export — import `genai` from here instead of google.generativeai

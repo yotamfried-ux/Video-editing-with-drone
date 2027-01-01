@@ -41,9 +41,16 @@ PROMPT = (
 
 def parse(raw: str) -> dict[str, Any] | None:
     """The description, with anything outside the fixed terms read as unknown; None when it is not an answer."""
+    # A full answer sometimes comes without its first or last brace (probe 53179300420). Adding it invents nothing:
+    # a term that is missing reads as unknown.
+    text = str(raw or "").replace("```json", "").replace("```", "").strip()
+    if text.startswith('"'):
+        text = "{" + text
+    if text.startswith("{") and not text.endswith("}"):
+        text += "}"
     try:
-        data = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
-    except (ValueError, AttributeError):
+        data = json.loads(text[text.index("{"):text.rindex("}") + 1])
+    except ValueError:
         return None
     if not isinstance(data, dict):
         return None
@@ -106,13 +113,14 @@ def look(apps: list[dict[str, Any]], count: int, describe: Callable[[dict[str, A
                 app[LOOKS_KEY] = [*(app.get(LOOKS_KEY) or []), seen]
 
 
-def same_clothing(a: dict[str, Any], b: dict[str, Any]) -> bool:
-    """Both rides clearly show the same sleeves, and nothing says their legs are covered differently."""
+def same_clothing(a: dict[str, Any], b: dict[str, Any]) -> bool | None:
+    """True: both rides clearly show the same sleeves. False: other sleeves or legs. None: not seen clearly."""
     def one(app: dict[str, Any], term: str) -> str | None:
         return _agreed((app.get(LOOKS_KEY) or [None])[:1], term)
 
-    legs = {one(a, "legs"), one(b, "legs")} - {None}
-    return one(a, "sleeves") is not None and one(a, "sleeves") == one(b, "sleeves") and len(legs) < 2
+    if any(len({one(a, term), one(b, term)} - {None}) > 1 for term in ("sleeves", "legs")):
+        return False
+    return True if one(a, "sleeves") and one(b, "sleeves") else None
 
 
 def split_lookalikes(clusters: list[dict[str, Any]], describe: Callable[[dict[str, Any]], dict[str, Any] | None]) -> list[dict[str, Any]]:
@@ -159,7 +167,7 @@ def describe_appearance(app: dict[str, Any], ask: Callable[[str, list[bytes]], s
         image = sheet(app["path"], app.get("events") or [], quality._load_detections(app["path"]))
         if image is None:
             return None
-        return parse(ask(PROMPT, [image])) or parse(ask(PROMPT, [image]))      # a cut-off answer is asked for once more
+        return parse(ask(PROMPT, [image])) or parse(ask(PROMPT, [image]))      # an unreadable answer is asked for once more
     except Exception as exc:  # noqa: BLE001
         print(f"  ⚠️ description of a ride failed: {type(exc).__name__}")
         return None

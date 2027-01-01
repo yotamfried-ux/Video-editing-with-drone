@@ -1188,21 +1188,24 @@ Rules:
 # several times; the same question about the same pictures gets one answer. Asking again costs money and could contradict
 # the decision an earlier pass rests on. Descriptions are not kept: a second look has to be a new look.
 _PAIR_ANSWERS: dict[tuple[bytes, ...], str] = {}
+_ASKS = 3
 
 
 def _consensus_ask(prompt: str, images: list[bytes]) -> str:
     """Model access of the pairwise consensus verifier: inline image bytes (nothing is uploaded to the Files API)."""
     from pipeline.identity_pair_consensus import M1_PROMPT, parse_json
 
-    if prompt != M1_PROMPT:
-        return _ask_about_images(prompt, images)
-    question = tuple(hashlib.sha256(image).digest() for image in images)
-    if question not in _PAIR_ANSWERS:
+    question = tuple(hashlib.sha256(image).digest() for image in images) if prompt == M1_PROMPT else None
+    if question in _PAIR_ANSWERS:
+        return _PAIR_ANSWERS[question]
+    answer = ""
+    for _ in range(_ASKS):                              # an unreadable answer says nothing about the athletes
         answer = _ask_about_images(prompt, images)
-        if parse_json(answer) is None:                  # a failed call is no answer
-            return answer
-        _PAIR_ANSWERS[question] = answer
-    return _PAIR_ANSWERS[question]
+        if parse_json(answer) is not None:
+            if question:
+                _PAIR_ANSWERS[question] = answer
+            break
+    return answer
 
 
 def _ask_about_images(prompt: str, images: list[bytes]) -> str:
@@ -1212,7 +1215,7 @@ def _ask_about_images(prompt: str, images: list[bytes]) -> str:
     for index, data in enumerate(images):
         parts += [f"[Image {index}]:", types.Part.from_bytes(data=data, mime_type="image/jpeg")]
     parts.append(prompt)
-    model = genai.GenerativeModel(model_name="gemini-3.8-flash")
+    model = genai.GenerativeModel(model_name="gemini-3.8-flash", json_answer=True)
     return _retry_gemini(lambda: model.generate_content(parts, request_options={"timeout": 60}).text.strip())
 
 
@@ -1463,7 +1466,7 @@ def _settle_text_conflicts(cluster: dict, conflicts: dict[tuple[int, int], list[
     Site run a3d3acd6: the clustering model saw six rides of one athlete as one person; "dark wetsuit top" against
     "t-shirt" made six people of them. A claim about sleeves is checked on the sleeves: every ride is described on its
     own from large crops (identity_looks), and two rides with the same clearly seen sleeves do not conflict. Any other
-    claim (board colour, kind of swimwear) needs the pair check to say MATCH in both image orders. What stays open
+    claim (board colour, kind of swimwear), and sleeves that cannot be seen, needs the pair check to say MATCH in both image orders. What stays open
     takes the fewest rides out of the group. This confirms nobody: the group still goes through every later check.
     """
     from pipeline import identity_looks, identity_pair_consensus
@@ -1479,11 +1482,12 @@ def _settle_text_conflicts(cluster: dict, conflicts: dict[tuple[int, int], list[
     def open_conflict(pair: tuple[int, int], reasons: list[str]) -> bool:
         a, b = (attrs[i] for i in pair)
         if sleeves in reasons:
-            if not identity_looks.same_clothing(*(apps[i] for i in pair)):
+            same = identity_looks.same_clothing(*(apps[i] for i in pair))
+            if same is False:
                 return True
             # The engine names the first conflict only: another board colour behind it still needs an answer.
-            if not (a.get("equip_color") and b.get("equip_color")) or a["equip_color"] == b["equip_color"] \
-                    or {a["equip_color"], b["equip_color"]} == {"red", "pink"}:
+            if same and (not (a.get("equip_color") and b.get("equip_color")) or a["equip_color"] == b["equip_color"] \
+                    or {a["equip_color"], b["equip_color"]} == {"red", "pink"}):
                 return False
         seen = identity_pair_consensus.verify_cluster({"appearances": [apps[i] for i in pair]}, ask)
         return seen["verdict"] != "MATCH"
