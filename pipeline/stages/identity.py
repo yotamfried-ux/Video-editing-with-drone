@@ -838,16 +838,15 @@ def extract_structured_attributes(description: str) -> dict:
         sleeve_style = "swimwear"
     elif any(k in apparel_text for k in (" sleeveless ", " tank top ", " singlet ")):
         sleeve_style = "sleeveless"
-    elif any(
-        k in apparel_text
-        for k in (" long-sleeve ", " long-sleeved ", " hooded ", " rash guard ", " wetsuit top ")
-    ):
+    elif any(k in apparel_text for k in (" long-sleeve ", " long-sleeved ")):
+        sleeve_style = "long_sleeve"
+    elif any(k in apparel_text for k in (" t-shirt ", " short-sleeve ", " short-sleeved ")):
+        sleeve_style = "shirt_top"
+    elif any(k in apparel_text for k in (" hooded ", " wetsuit top ")):
         sleeve_style = "long_sleeve"
     elif is_full_wetsuit:
         sleeve_style = "full_wetsuit"
-    elif any(k in apparel_text for k in (" t-shirt ", " short-sleeve ", " short-sleeved ")):
-        sleeve_style = "shirt_top"
-    elif any(k in apparel_text for k in (" shirt ", " top ")):
+    elif any(k in apparel_text for k in (" shirt ", " top ", " rash guard ", " rashguard ")):
         # "grey top" / "white shirt" name no sleeve length. It is a reading of less detail, not a different
         # garment (see _sleeve_styles_compatible).
         sleeve_style = "covered_top"

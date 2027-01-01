@@ -281,6 +281,29 @@ def observe_events(events: list[dict[str, Any]], *, ask: Callable[[bytes, str], 
     return events
 
 
+def _sidecar_detections(path: str) -> list[Any]:
+    from pipeline.perception.runtime import load_sidecar_detections
+    return load_sidecar_detections(path)
+
+
+def settle_binding(event: dict[str, Any], final: dict[str, Any], seen: dict[str, Any], detections: list[Any],
+                   ask: Callable[[bytes, str], str] | None = None) -> None:
+    """Two people were as close to where the analyzer pointed, so the tracker could not tell which one it meant
+    (perception.runtime._binding_separability). The ride tells: the bound person was seen riding, and when the other
+    one clearly was not (INVALID), there is no doubt left. Any other answer leaves the event undecided (in place)."""
+    rival = event.get("track_binding_runner_up")
+    if (event.get("track_binding_status") != "ambiguous" or rival in (None, "")
+            or seen.get("verdict") != av.VALID or not seen.get("passes")):
+        return
+    other = observe_event({**final, "target_track_id": str(rival)}, str(final.get("_src") or ""), detections, ask)
+    event["track_binding_rival"] = {"track": str(rival), "verdict": other.get("verdict"), "basis": other.get("basis"),
+                                    "passes": [(p or {}).get("states") for p in other.get("passes") or []]}
+    if other.get("verdict") == av.INVALID:
+        event["track_binding_status"] = "settled_by_observation"
+        if event.get("actor_tracking_status") == "ambiguous":
+            event.pop("actor_tracking_status")
+
+
 def keep_established_rides(clip_analyses: list[dict[str, Any]], *, ask: Callable[[bytes, str], str] | None = None,
                            detections_for: Callable[[str], list[Any]] | None = None) -> list[dict[str, Any]]:
     """The analyses without the rides that were clearly never established (INVALID). Doubt keeps a ride: it is withheld
@@ -306,6 +329,12 @@ def keep_established_rides(clip_analyses: list[dict[str, Any]], *, ask: Callable
         seen = observe_events([final], ask=ask, detections_for=detections_for)[0].get("action_validity")
         if seen:
             event["action_validity"] = seen
+            if event.get("track_binding_status") == "ambiguous":
+                try:
+                    load = detections_for or _sidecar_detections
+                    settle_binding(event, final, seen, load(path), ask)
+                except Exception as exc:  # noqa: BLE001 - a failed second look settles nothing
+                    logger.warning("the other candidate of %s could not be looked at: %s", os.path.basename(path), exc)
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(look, jobs))

@@ -121,32 +121,39 @@ async function main(browser) {
     }
     return report.drafts.map((draft) => draft.button).sort().join(', ');
   });
-  // A question about identity is for a person who watches the reel. This test does not answer it.
-  const ready = report.drafts.filter((draft) => draft.button.includes('Approve reel'));
-  await step('the reels that need no answer are approved and delivered', async () => {
-    check(ready.length > 0, 'no reel can be approved as it is');
-    for (const draft of ready) {
+  let delivered = 0;
+  const deliver = async (drafts, yes) => {
+    for (const draft of drafts) {
       await page.getByTestId(controlId(draft.name)).click();
       const approved = page.waitForResponse((r) => r.url().includes('/drafts/approve'));
-      await page.getByText('Approve', { exact: true }).last().click();
+      await page.getByText(yes, { exact: true }).last().click();
       check((await approved).ok(), `the approval of ${draft.name} was refused`);
       await closeMessages();
     }
+    delivered += drafts.length;
     const runs = await until(async () => {
       const { rows } = await db.query('SELECT status, error, finished_at FROM delivery_runs');
-      return rows.length === ready.length && rows.every((row) => row.finished_at) && rows;
+      return rows.length === delivered && rows.every((row) => row.finished_at) && rows;
     }, 30, 'delivery');
     const bad = runs.filter((row) => row.status !== 'succeeded');
     check(!bad.length, `${bad.length} deliveries failed: ${JSON.stringify(bad[0])}`);
-    return `${runs.length} delivered`;
+    return `${drafts.length} delivered`;
+  };
+  await step('the reels that need no answer are approved and delivered', async () => {
+    const ready = report.drafts.filter((draft) => draft.button.includes('Approve reel'));
+    check(ready.length > 0, 'no reel can be approved as it is');
+    return deliver(ready, 'Approve');
   });
+  // Whether the answer is yes is for a person who watches the reel. This only proves that a yes releases it.
+  await step('the reels that ask a question are released by a yes', () =>
+    deliver(report.drafts.filter((draft) => draft.button.includes('Confirm and approve')), 'Yes, approve'));
   await step('a visitor finds every delivered clip, with a price and a working preview', async () => {
     const guest = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
     guest.setDefaultTimeout(20_000);
     await guest.goto(BASE);
     await guest.locator('[data-testid^=reel-thumb]').first().waitFor();
     const { rows } = await db.query("SELECT token, full_duration_sec FROM reels WHERE status = 'published'");
-    check(rows.length >= ready.length, `${rows.length} clips are public, not ${ready.length}`);
+    check(rows.length >= delivered, `${rows.length} clips are public, not ${delivered}`);
     for (const reel of rows) {
       const media = guest.waitForResponse((r) => r.request().resourceType() === 'media' && r.status() < 400);
       await guest.goto(`${BASE}/reel/${reel.token}`);

@@ -41,6 +41,29 @@ def main() -> int:
     if extract_structured_attributes("man in a white t-shirt on a white surfboard").get("sleeve_style") != "shirt_top":
         raise SystemExit("a t-shirt is a short-sleeved top, not an unnamed one")
 
+    # Site run 4243ee61: one "short-sleeve rash guard" (two words) was read as long sleeves, which split an athlete's
+    # five rides into five people. The sleeve length that is named counts; a rash guard alone names none.
+    for text, want in (("surfer in grey short-sleeve rash guard and dark shorts on red surfboard with teal underside", "shirt_top"),
+                       ("surfer in grey short-sleeved rash guard on red surfboard", "shirt_top"),
+                       ("surfer in black long-sleeve rash guard and dark shorts on white surfboard", "long_sleeve"),
+                       ("surfer in grey rash guard and dark shorts on red surfboard", "covered_top"),
+                       ("surfer in grey rashguard and dark shorts on red surfboard", "covered_top"),
+                       ("surfer in black short-sleeve wetsuit on a white surfboard", "shirt_top"),
+                       ("surfer in a black wetsuit on a white surfboard", "full_wetsuit"),
+                       ("surfer in black sleeveless rash guard on a white surfboard", "sleeveless")):
+        got = extract_structured_attributes(text).get("sleeve_style")
+        if got != want:
+            raise SystemExit(f"sleeves of {text!r}: {got}, expected {want}")
+    rides = ("surfer in grey short-sleeve rash guard and dark shorts on red surfboard with teal underside",
+             "surfer in dark grey rashguard and black shorts on bright red surfboard",
+             "surfer in dark grey shirt and dark shorts on bright pink surfboard",
+             "surfer in dark grey short-sleeve rashguard and dark shorts riding a bright red surfboard",
+             "surfer in teal t-shirt and dark shorts on red surfboard")
+    whole = {"description": "surfer in green/grey short-sleeve shirt and dark shorts on red surfboard",
+             "appearances": [app(f"DJI_{i}_D.MP4", text) for i, text in enumerate(rides)]}
+    if len(_split_impossible_clusters([whole])) != 1:
+        raise SystemExit("five rides of one athlete were split on the words for the same short sleeves")
+
     engine = IdentityDecisionEngine()
     decision = engine.evaluate_pair(app("DJI_0070_D.MP4", a), app("DJI_0108_D.MP4", b))
     if "wetsuit_vs_bare_or_swimsuit_conflict" in decision.reasons:

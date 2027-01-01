@@ -1,9 +1,10 @@
 {
-  "run_id": "53133787052",
+  "run_id": "53149094365",
   "artifact": "site-full-run",
   "reps": 3,
-  "budget_usd": 0.3,
+  "budget_usd": 0.15,
   "pairs": "",
-  "starts": "--starts",
-  "note": "EXP-17 probe 2: the beginning is now read from close-ups of the tracked athlete (probe 53145790913, whole frames: 0094 moved only to 21-24 s, catalogued 16.9 s). Does it find 0094's second ride, and does it stop at the right second when the first 6 s of other rides are kept from it?"
+  "starts": "",
+  "tracks": "0126:10003,0126:10001,0126:10008",
+  "note": "EXP-17 probe 3: 0126 was blocked because two people were as close to the analyzer's hint. Replaying the binding from the run's tracks names 10003 (nearly always) or 10001 as the other one. Does the production look see them clearly not riding (INVALID), and the bound 10008 riding (VALID)?"
 }

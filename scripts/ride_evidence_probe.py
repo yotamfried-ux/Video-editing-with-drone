@@ -8,9 +8,11 @@ repository is public, so no image, crop or video leaves the job's temporary fold
   looks     each person described on their own from a sheet of large crops, without seeing anybody else, --reps times
   starts    (--starts, alone) the production second look at a ride's beginning: for the rides it applies to, and for
             every ride of 9 s or more when the first 6 s of the cut are kept from it
+  others    (--tracks, alone) the production look at somebody else's track in the same window: who else could the
+            tracker have bound, and do they ride?
   pairs     the production pair check (pipeline.identity_pair_consensus) for every pair inside a reel, and for --pairs
 
-usage: ride_evidence_probe.py --diagnostics DIR --out FILE [--reps 2] [--budget-usd 0.6] [--pairs 0143:0074,...]
+usage: ride_evidence_probe.py --diagnostics DIR --out FILE [--reps 2] [--budget-usd 0.6] [--pairs 0143:0074,...] [--tracks 0126:10003,...]
 """
 from __future__ import annotations
 
@@ -56,6 +58,7 @@ def main() -> int:
     ap.add_argument("--budget-usd", type=float, default=0.6)
     ap.add_argument("--pairs", default="")
     ap.add_argument("--starts", action="store_true")
+    ap.add_argument("--tracks", default="")
     a = ap.parse_args()
 
     tmp = tempfile.mkdtemp(prefix="probe-")
@@ -74,6 +77,9 @@ def main() -> int:
     from pipeline.perception import runtime as perception
 
     rides = rides_of(a.diagnostics)
+    others = [pair.split(":") for pair in a.tracks.split(",") if pair]
+    if others:                                    # only these recordings are downloaded and looked at
+        rides = [{**r, "track": track} for index, track in others for r in rides if index_of(r["source"]) == index]
     client, bucket = r2_storage._client(), r2_storage._bucket()
     keys = [o["Key"] for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix="raw/")
             for o in page.get("Contents", [])]
@@ -159,7 +165,7 @@ def main() -> int:
     with ThreadPoolExecutor(3) as pool:
         rows = list(pool.map(look, rides))
 
-    wanted = [(x, y) for x, y in itertools.combinations(range(len(rides)), 2)
+    wanted = [] if others else [(x, y) for x, y in itertools.combinations(range(len(rides)), 2)
               if rides[x]["group"] == rides[y]["group"] or any(
                   {index_of(rides[x]["source"]), index_of(rides[y]["source"])} == set(pair.split(":"))
                   for pair in a.pairs.split(",") if pair)]

@@ -36,7 +36,8 @@ jobs:
           assert re.fullmatch(r"\d+", c["run_id"]) and re.fullmatch(r"[\w-]+", c["artifact"])
           assert re.fullmatch(r"[0-9:,]*", c["pairs"]) and 0 < float(c["budget_usd"]) <= 1.0 and 1 <= int(c["reps"]) <= 4
           assert c.get("starts", "") in ("", "--starts")
-          print(f"starts={c.get('starts', '')}")
+          assert re.fullmatch(r"[0-9:,]*", c.get("tracks", ""))
+          print(f"starts={c.get('starts', '')}"); print(f"tracks={c.get('tracks', '')}")
           for name in ("run_id", "artifact", "pairs", "budget_usd", "reps"):
               print(f"{name}={c[name]}")
           PY
@@ -56,7 +57,7 @@ jobs:
           R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
         run: |
           python scripts/ride_evidence_probe.py --diagnostics "$RUNNER_TEMP/diag" --out "$RUNNER_TEMP/probe.json" \
-            --reps "${{ steps.cfg.outputs.reps }}" --budget-usd "${{ steps.cfg.outputs.budget_usd }}" --pairs "${{ steps.cfg.outputs.pairs }}" ${{ steps.cfg.outputs.starts }}
+            --reps "${{ steps.cfg.outputs.reps }}" --budget-usd "${{ steps.cfg.outputs.budget_usd }}" --pairs "${{ steps.cfg.outputs.pairs }}" --tracks "${{ steps.cfg.outputs.tracks }}" ${{ steps.cfg.outputs.starts }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
