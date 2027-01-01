@@ -1,86 +1,9 @@
 {
   "footage": {
-    "kind": "public",
-    "clips": [
-      {
-        "url": "https://huggingface.co/datasets/FastVideo/Mixkit-Src/resolve/main/sea/mixkit-aerial-view-of-people-surfing-1074_clip_1.mp4",
-        "cut_sec": [
-          0,
-          6
-        ]
-      },
-      {
-        "url": "https://huggingface.co/datasets/FastVideo/Mixkit-Src/resolve/main/sea/mixkit-aerial-view-of-the-sea-and-people-surfing-1071_clip_1.mp4",
-        "cut_sec": [
-          0,
-          6
-        ]
-      },
-      {
-        "url": "https://huggingface.co/datasets/FastVideo/Mixkit-Src/resolve/main/Birds/mixkit-people-practicing-paddle-surfing-aerial-view-51444_clip_1.mp4",
-        "cut_sec": [
-          0,
-          6
-        ]
-      },
-      {
-        "url": "https://huggingface.co/datasets/FastVideo/Mixkit-Src/resolve/main/sea/mixkit-people-surfing-1163_clip_1.mp4",
-        "cut_sec": [
-          0,
-          6
-        ]
-      },
-      {
-        "url": "https://huggingface.co/datasets/FastVideo/Mixkit-Src/resolve/main/sea/mixkit-person-surfing-1127_clip_1.mp4",
-        "cut_sec": [
-          0,
-          6
-        ]
-      },
-      {
-        "url": "https://huggingface.co/datasets/FastVideo/Mixkit-Src/resolve/main/sea/mixkit-surfer-riding-the-waves-1076_clip_1.mp4",
-        "cut_sec": [
-          0,
-          6
-        ]
-      },
-      {
-        "url": "https://huggingface.co/datasets/FastVideo/Mixkit-Src/resolve/main/sea/mixkit-surfers-on-waves-of-a-beach-from-above-38927_clip_1.mp4",
-        "cut_sec": [
-          0,
-          6
-        ]
-      },
-      {
-        "url": "https://huggingface.co/datasets/FastVideo/Mixkit-Src/resolve/main/sea/mixkit-surfing-waves-near-a-shoreline-at-sunset-38901_clip_1.mp4",
-        "cut_sec": [
-          0,
-          6
-        ]
-      },
-      {
-        "url": "https://huggingface.co/datasets/FastVideo/Mixkit-Src/resolve/main/sea/mixkit-waves-on-a-beach-with-a-few-surfers-38939_clip_1.mp4",
-        "cut_sec": [
-          0,
-          6
-        ]
-      },
-      {
-        "url": "https://huggingface.co/datasets/FastVideo/Mixkit-Src/resolve/main/sea/mixkit-waves-with-surfers-reaching-a-beach-38933_clip_1.mp4",
-        "cut_sec": [
-          0,
-          6
-        ]
-      },
-      {
-        "url": "https://huggingface.co/datasets/FastVideo/Mixkit-Src/resolve/main/sea/mixkit-woman-paddling-on-a-surfboard-1042_clip_1.mp4",
-        "cut_sec": [
-          0,
-          6
-        ]
-      }
-    ]
+    "kind": "archive",
+    "key_pattern": "raw/2026-10-0[34]T[0-9-]+_DJI_[0-9]+_[0-9]+_D\\.MP4",
+    "expected": 24
   },
-  "llm_budget_usd": 0.5,
-  "llm_downstream_reserve_usd": 0.15
+  "llm_budget_usd": 1.8,
+  "llm_downstream_reserve_usd": 0.6
 }
