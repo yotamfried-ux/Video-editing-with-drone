@@ -1216,6 +1216,12 @@ def _verify_multi_clusters(clusters: list[dict]) -> list[dict]:
     return merged
 
 
+def _split_lookalikes(clusters: list[dict]) -> list[dict]:
+    from pipeline import identity_looks
+    return identity_looks.split_lookalikes(
+        clusters, lambda app: identity_looks.describe_appearance(app, lambda prompt, images: _consensus_ask(prompt, images)))
+
+
 _MERGE_CHECK_PROMPT = """\
 Image A and Image B each show one tracked person from a different drone clip of the same surf/sports session.
 Each image may be a contact sheet of up to 4 crops (2x2 grid) of that one person at different moments.
@@ -1485,6 +1491,7 @@ def _post_process_clusters_inner(clusters: list[dict], clip_analyses: list[dict]
     clusters = _merge_duplicate_clusters(clusters)
     clusters = _merge_compatible_structured_clusters(clusters)
     clusters = _split_impossible_clusters(clusters)
+    clusters = _split_lookalikes(clusters)
     clusters = _verify_multi_clusters(clusters)
     clusters = _merge_compatible_structured_clusters(clusters)
     clusters = _split_impossible_clusters(clusters)
@@ -1493,6 +1500,7 @@ def _post_process_clusters_inner(clusters: list[dict], clip_analyses: list[dict]
     clusters = _verify_merge_candidates(clusters)
     clusters = _split_impossible_clusters(clusters)
     # Every merge above ends here: a cluster that is not confirmed as a whole is verified as a whole.
+    clusters = _split_lookalikes(clusters)
     clusters = _verify_multi_clusters(clusters)
     try:
         from pipeline.identity_decision_engine import IdentityDecisionEngine

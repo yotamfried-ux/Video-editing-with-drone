@@ -10,7 +10,8 @@ import json
 import os
 import subprocess
 import tempfile
-from typing import Any
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any, Callable
 
 CROPS = 6
 TILE = 512
@@ -82,3 +83,74 @@ def sheet(video_path: str, events: list[dict[str, Any]], detections: list[Any]) 
         image.save(out, "JPEG", quality=92)
         with open(out, "rb") as handle:
             return handle.read()
+
+
+# ------------------------------------------------------------------ telling lookalikes apart
+# What light, distance and a turned body do not change. Measured on real rides (evaluation/qualification/
+# RESULT-EXP-17-001.md): sleeves never differed between two rides of one athlete; hair length and the front foot did, so
+# they separate nobody.
+SEPARATING = ("sleeves", "people_on_board")
+LOOKS_KEY = "_looks"
+
+
+def _agreed(looks: list[dict[str, Any] | None], term: str) -> str | None:
+    values = {(look or {}).get(term, UNKNOWN) for look in looks}
+    return values.pop() if len(values) == 1 and UNKNOWN not in values else None
+
+
+def _look_again(apps: list[dict[str, Any]], count: int, describe: Callable[[dict[str, Any]], dict[str, Any] | None]) -> None:
+    missing = [app for app in apps if len(app.get(LOOKS_KEY) or []) < count]
+    if missing:
+        with ThreadPoolExecutor(4) as pool:
+            for app, look in zip(missing, pool.map(describe, missing)):
+                app[LOOKS_KEY] = [*(app.get(LOOKS_KEY) or []), look]
+
+
+def split_lookalikes(clusters: list[dict[str, Any]], describe: Callable[[dict[str, Any]], dict[str, Any] | None]) -> list[dict[str, Any]]:
+    """Take a group apart when its rides show different people.
+
+    Every ride of a group of two or more is described once. Only when two descriptions differ in a separating term are
+    the rides described again, and only a difference that both looks confirm counts. Rides that agree stay together;
+    a ride without a confirmed description leaves a group that turned out to be mixed. Doubt never splits a group: it
+    goes on to the pair check as before. An owner's decision is not touched.
+    """
+    from pipeline import identity_evidence as ev
+
+    out: list[dict[str, Any]] = []
+    for cluster in clusters:
+        apps = list(cluster.get("appearances") or [])
+        if len(apps) < 2 or (cluster.get(ev.EVIDENCE_KEY) or {}).get("method") == ev.OPERATOR_REVIEW:
+            out.append(cluster)
+            continue
+        _look_again(apps, 1, describe)
+        if all(len({v for app in apps if (v := _agreed(app[LOOKS_KEY][:1], term))}) < 2 for term in SEPARATING):
+            out.append(cluster)
+            continue
+        _look_again(apps, 2, describe)
+        labels = [tuple(_agreed(app[LOOKS_KEY], term) for term in SEPARATING) for app in apps]
+        if all(len({label[i] for label in labels if label[i]}) < 2 for i in range(len(SEPARATING))):
+            out.append(cluster)
+            continue
+        groups: dict[Any, list[dict[str, Any]]] = {}
+        for i, (app, label) in enumerate(zip(apps, labels)):
+            groups.setdefault(label if label[0] else i, []).append(app)
+        print(f"  👕 '{str(cluster.get('description', '?'))[:40]}' shows {len(groups)} different looks: taken apart")
+        for members in groups.values():
+            part = ev.clear({**cluster, "appearances": members})
+            part["description"] = members[0].get("_description") or cluster.get("description", "unknown athlete")
+            out.append(part)
+    return out
+
+
+def describe_appearance(app: dict[str, Any], ask: Callable[[str, list[bytes]], str]) -> dict[str, Any] | None:
+    """One blind description of a ride. None (nothing known) on any error, so a failure never separates anybody."""
+    from pipeline import runtime_quality as quality
+
+    try:
+        image = sheet(app["path"], app.get("events") or [], quality._load_detections(app["path"]))
+        if image is None:
+            return None
+        return parse(ask(PROMPT, [image])) or parse(ask(PROMPT, [image]))      # a cut-off answer is asked for once more
+    except Exception as exc:  # noqa: BLE001
+        print(f"  ⚠️ description of a ride failed: {type(exc).__name__}")
+        return None
