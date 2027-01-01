@@ -139,6 +139,13 @@ def main() -> int:
         row = run_row(run_id)
         assert code != 0 and admitted is None and row["status"] == "failed", (code, admitted, row)
         assert "preflight_frozen_inputs.py" in row["error"], row["error"]
+        s3.put_object(Bucket=BUCKET, Key=keys[0], Body=b"e" + c)
+        for _ in range(2):  # the admission alone leaves the run unfinished, so it ends as failed
+            db.table("pipeline_runs").update({"status": "queued", "finished_at": None}).eq("id", run_id).execute()
+            assert run(run_id) == (0, keys)
+            batch = db.table("upload_batches").select("state,input_manifest").eq("batch_id", broken).single().execute().data
+            assert (batch["state"], len(batch["input_manifest"])) == ("failed", 1), batch
+        print("ok a failed run can be repeated, more than once")
         print("ok a missing video stops the run before analysis, and the error names the step")
     finally:
         server.stop()

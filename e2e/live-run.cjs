@@ -139,7 +139,12 @@ async function run() {
     if (mode === 'retry') {
       report.batch = runs.find((item) => item.id === TARGET)?.meta?.batch_id;
       check(report.batch, 'the run is not in the list, or has no batch');
-      report.latest_run = (await api('pipeline/retry', { pipeline_run_id: TARGET, batch_id: report.batch })).pipeline_run_id;
+      // A batch that is ready again gets a new run.
+      const again = await api('pipeline/retry', { pipeline_run_id: TARGET, batch_id: report.batch }).catch((error) => {
+        console.log(plain(error.message));
+        return api('pipeline/start', { batch_id: report.batch });
+      });
+      report.latest_run = again.pipeline_run_id;
       await page.goto(`${BASE}/discover`);
     } else {
       report.batch = await upload(page, files);
