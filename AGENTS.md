@@ -16,7 +16,7 @@ See [INFRASTRUCTURE.md](INFRASTRUCTURE.md).
 10. **Escalate genuine unresolved infrastructure contradictions** rather than guessing.
 
 ## Cloud cost rules
-- The owner's limit is 25 USD a month for all cloud projects together.
+- The owner's limit is 45 USD a month for all cloud projects together.
 - Quick tests run in the worktree. Full tests run in GitHub Actions, which is free for this public repo.
 - Cloud Build uses the default machine only. Never set `machineType`, and never pass `--machine-type`.
 - Run a full build once, when the change is ready, not after every small edit.
