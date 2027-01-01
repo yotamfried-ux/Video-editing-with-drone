@@ -231,6 +231,7 @@ def observe_event(event: dict[str, Any], video_path: str, detections: list[Any],
         if not (ident["ok"] and cov["covers_start"] and cov["covers_end"]):
             continue
         kept = [(t, s) for t, s in zip(times, samples) if s is not None]
+        checks[-1]["crops"] = [t for t, _ in kept]      # the seconds the pass's states stand for
         grid = build_grid(video_path, [s for _, s in kept], [t for t, _ in kept])
         if grid is None:
             checks[-1]["grid"] = "crop_failed"

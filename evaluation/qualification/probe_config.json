@@ -1,9 +1,9 @@
 {
   "run_id": "53133787052",
   "artifact": "site-full-run",
-  "reps": 3,
+  "reps": 5,
   "budget_usd": 0.3,
   "pairs": "",
   "starts": "--starts",
-  "note": "EXP-17 probe: does the second look at a ride's beginning find the start of 0094's second ride, and does it stop at the right second when the first 6 s of other rides are kept from it?"
+  "note": "EXP-17 probe 2: the beginning is now read from close-ups of the tracked athlete (probe 53145790913, whole frames: 0094 moved only to 21-24 s, catalogued 16.9 s). Does it find 0094's second ride, and does it stop at the right second when the first 6 s of other rides are kept from it?"
 }

@@ -144,7 +144,7 @@ def main() -> int:
             for _ in range(a.reps):
                 seen = avr.observe_event(dict(event), video, detections)
                 row["stance"].append({"verdict": seen.get("verdict"), "basis": seen.get("basis"), "passes": [
-                    {"times": c["times"], "states": (p or {}).get("states"), "confidence": (p or {}).get("confidence")}
+                    {"times": c.get("crops") or c["times"], "states": (p or {}).get("states"), "confidence": (p or {}).get("confidence")}
                     for c, p in zip(seen.get("checks") or [], seen.get("passes") or [])]})
             person = {"id": f"g{ride['group']}t{ride['track']}"}
             sheet, evidence = runtime_quality._identity_sheet(video, person, [event], detections)

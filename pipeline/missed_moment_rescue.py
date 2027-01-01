@@ -537,28 +537,9 @@ def rescue_missed_moments(video_path: str, people: list[dict[str, Any]], candida
 
 # ------------------------------------------------------------------ the beginning of a ride the analyzer did name
 # Site run 53133787052, 0094: the analyzer gave a tandem ride only its last third (from the moment the child stands up),
-# and the check of single frames called the seconds before it "waiting", because the riders were lying on the board. The
-# tracker had followed them across the picture for 13.7 s before that. A track with a kept ride is no missed moment, so
-# nothing looked at it again.
-EARLIER_START_LOOKS = 2
-EARLIER_START_PROMPT_VERSION = "earlier-start-v1"
-
-_EARLIER_PROMPT = """\
-This clip is a window from drone/phone footage of a sports session ({activity}). Follow ONE person: {person}.
-In this clip they are at [{y}, {x}] ([y, x], 0-1000 of the frame) at second {at}. From second {known} on they are
-already known to perform the action. Other people do not count, even when they look alike.
-
-Follow this person from the first second of the clip. Were they ALREADY performing the action before second {known},
-in one stretch that runs on into it? Performing means one of:
-{performing}
-Alone or together with someone on the same equipment both count. Waiting, resting, drifting, swimming, walking, and
-paddling or moving into position do NOT count; neither does an earlier action that ended before this one began.
-
-Return ONLY JSON, no markdown:
-{{"already_performing": true|false, "start": <second of THIS clip at which this unbroken stretch begins>,
-  "reason": "<what is visible at that second, one short sentence>"}}
-"""
-
+# and the check of whole frames called the seconds before it "waiting", because the riders were small and lay on the
+# board. The tracker had followed them across the picture for 13.7 s before that. A track with a kept ride is no missed
+# moment, so nothing looked at it again.
 
 def _tracked_lead(samples: list[tuple[float, float, float]], start: float) -> list[tuple[float, float, float]]:
     """The unbroken stretch in which this athlete was already followed, up to the ride's start."""
@@ -570,23 +551,35 @@ def _tracked_lead(samples: list[tuple[float, float, float]], start: float) -> li
     return lead[::-1]
 
 
-def find_earlier_starts(video_path: str, people: list[dict[str, Any]], detections: list, activity: str = "") -> int:
-    """Look again at a ride whose athlete was followed across the picture for a long time before its start. The start
-    only moves earlier, never before the track, and only as far as every look agrees on. Returns how many moved."""
+def _performing_since(times: list[float], states: list[str], known: float, performing: frozenset[str]) -> float | None:
+    """The first second of the unbroken run of the action that reaches the known start, or None without such a run."""
+    since = None
+    for t, state in reversed([(t, state) for t, state in zip(times, states) if t <= known]):
+        if state not in performing:
+            break
+        since = t
+    return since
+
+
+def find_earlier_starts(video_path: str, people: list[dict[str, Any]], detections: list, activity: str = "",
+                        ask: Any = None) -> int:
+    """Look again at a ride whose athlete was followed across the picture for a long time before its start, at close-ups
+    of that athlete (action_validity_runtime). The start only moves earlier, over the seconds in which BOTH passes saw
+    the action, plus the usual lead-in to it, and never before the track. Returns how many rides moved."""
     if not _enabled():
         return 0
+    from pipeline import action_validity_runtime as look
+    from pipeline.complete_action_window_policy import SETUP_LEAD_IN_MAX_SEC
     from pipeline.sport_profiles import profile_for
     policy = profile_for(activity).action_validity
-    meanings = dict(policy.state_definitions)
-    performing = "\n".join(f"- {meanings[s]}" for s in sorted(policy.established_states) if s in meanings)
+    performing = policy.established_states | policy.transitional_states
     tracks, moved, name = None, 0, Path(str(video_path)).name
-    for person in people if performing else []:
+    for person in people if policy.established_states else []:
         for event in person.get("events") or []:
             refinement = event.get("window_refinement")
             if not isinstance(refinement, dict) or event.get("target_track_id") is None:
                 continue
-            starts = [event.get("start"), refinement.get("observed_running_from_sec")]
-            known = min(float(s) for s in starts if s is not None)
+            known = min(float(s) for s in (event["start"], refinement.get("observed_running_from_sec")) if s is not None)
             tracks = _track_samples(detections) if tracks is None else tracks
             # What this athlete did in a ride of its own before this one is not its beginning.
             ended = max((float(e["end"]) for e in person["events"] if e is not event and float(e["end"]) <= known),
@@ -595,29 +588,18 @@ def find_earlier_starts(video_path: str, people: list[dict[str, Any]], detection
             if not lead or known - lead[0][0] < MIN_SPAN_SEC \
                     or sum(abs(b[1] - a[1]) for a, b in zip(lead, lead[1:])) < MIN_TRAVEL_FRAMES:
                 continue
-            lo, hi = max(0.0, lead[0][0] - _PAD_SEC), known + 2 * _PAD_SEC
-            at, x, y = lead[-1]
-            prompt = _EARLIER_PROMPT.format(
-                activity=activity or "sports", person=str(person.get("description") or "the athlete")[:200],
-                y=round(y * 1000), x=round(x * 1000), at=round(at - lo, 1), known=round(known - lo, 1),
-                performing=performing)
-            clip, found = _cut_window(str(video_path), lo, hi), []
-            try:
-                for _ in range(EARLIER_START_LOOKS if clip else 0):
-                    answer = _parse(_ask_model(clip, prompt))     # the run's model budget limits these calls
-                    found.append(lo + float(answer["start"]) if answer.get("already_performing") is True else None)
-            except Exception as exc:  # an unanswered question leaves the ride as it is
-                logger.warning("earlier-start check failed for %s: %s", name, exc)
-                found = []
-            finally:
-                if clip:
-                    os.remove(clip)
-            agreed = max(found) if found and None not in found else None
-            print(f"   ⏪ earlier-start check {name}: starts {known:.1f}s, followed since {lead[0][0]:.1f}s, looks "
-                  f"{[None if f is None else round(f, 1) for f in found]}")
-            if agreed is None or not agreed < known - 0.5:
+            followed = lead[0][0]
+            seen = look.observe_event({"type": event.get("type"), "description": event.get("description"),
+                                       "sport": event.get("sport") or activity, "start": followed, "end": known + 1.0,
+                                       "target_track_id": event["target_track_id"]}, str(video_path), detections, ask)
+            since = [_performing_since(check.get("crops") or [], (one or {}).get("states") or [], known, performing)
+                     if (one or {}).get("confidence") in {"high", "medium"} else None
+                     for check, one in zip(seen.get("checks") or [], seen.get("passes") or [])]
+            print(f"   ⏪ earlier-start check {name}: starts {known:.1f}s, followed since {followed:.1f}s, "
+                  f"performing since {since} ({seen.get('basis')})")
+            if not since or None in since or not max(since) < known - 0.5:
                 continue
-            refinement.update({"observed_running_from_sec": round(max(agreed, lead[0][0]), 2), "observed_before": None,
-                               "earlier_start_looks": [round(f, 2) for f in found]})
+            refinement.update({"observed_running_from_sec": round(max(followed, max(since) - SETUP_LEAD_IN_MAX_SEC), 2),
+                               "observed_before": None, "earlier_start_passes": since})
             moved += 1
     return moved

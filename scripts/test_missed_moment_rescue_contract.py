@@ -70,40 +70,49 @@ def _source(path: str, seconds: float) -> None:
 
 def _earlier_starts(rescue, video: str, det) -> None:
     """Site run 53133787052, 0094: the analyzer gave a tandem ride only its last third."""
-    global ANSWER
-    from pipeline.complete_action_window_policy import normalize_complete_action_event
+    import re
+    from pipeline.complete_action_window_policy import SETUP_LEAD_IN_MAX_SEC, normalize_complete_action_event
 
     followed = [det(7, 10.0 + 0.2 * i, 100 + 8 * i) for i in range(0, 120)]
+    asked: list[str] = []
 
-    def people(**event):
-        return [{"id": "person_B", "description": "surfer in a pink top", "events": [
-            {"type": "wave_catch", "start": 27.0, "end": 33.5, "score": 8, "target_track_id": "7", "description": "ride",
-             "window_refinement": {"observed_running_from_sec": 27.0, "observed_before": "waiting"}, **event}]}]
+    def states(of):
+        def ask(_image: bytes, prompt: str) -> str:
+            asked.append(prompt)
+            times = [float(t) for t in re.search(r"in seconds \(([0-9., ]+)\)", prompt).group(1).split(",")]
+            return json.dumps({"frames": [{"t": t, "state": of(t, len(asked)), "carried": True} for t in times],
+                               "confidence": "high"})
+        return ask
 
-    def ask(persons, detections=followed, answer=None):
-        global ANSWER
-        ANSWER = answer or {"already_performing": True, "start": 5.0, "reason": "both lie on the board in the whitewater"}
-        before = len(CALLS)
-        moved = rescue.find_earlier_starts(video, persons, detections, "surfing")
-        return moved, len(CALLS) - before, persons[0]["events"][0]
+    def look(of, detections=followed, before=()):
+        people = [{"id": "person_B", "description": "surfer in a pink top", "events": [
+            {"type": "wave_catch", "start": 27.0, "end": 33.5, "score": 8, "target_track_id": "7", "description": "surf ride",
+             "window_refinement": {"observed_running_from_sec": 27.0, "observed_before": "waiting"}}, *before]}]
+        asked.clear()
+        return rescue.find_earlier_starts(video, people, detections, "surfing", states(of)), people[0]["events"][0]
 
-    moved, calls, event = ask(people())
-    if (moved, calls) != (1, 2) or normalize_complete_action_event(event, video)["start"] != 14.0:
-        fail(f"the cut opens where both looks saw the ride begin: {moved}, {calls}, {event}")
-    if "balanced on the knees" not in CALLS[-1]["prompt"] or "paddling or moving into position do NOT count" not in CALLS[-1]["prompt"]:
-        fail("the question uses the sport profile's definition of the action")
-    for answer in ({"already_performing": False, "start": None}, {"already_performing": True, "start": 18.0}, {"start": 1}):
-        moved, _, event = ask(people(), answer=answer)
+    def lying_then_up(t, _call):
+        return "paddling" if t < 16 else "prone_riding" if t < 20 else "popping_up" if t < 22 else "standing_riding"
+
+    moved, event = look(lying_then_up)
+    start = normalize_complete_action_event(event, video)["start"]
+    if moved != 1 or len(asked) != 2 or not 16.0 - SETUP_LEAD_IN_MAX_SEC <= start <= 17.3 - SETUP_LEAD_IN_MAX_SEC:
+        fail(f"the cut opens where both passes saw the ride begin, with its lead-in: {moved}, {len(asked)}, {event}")
+    for of, why in ((lambda t, c: "paddling" if t < 26.5 else "standing_riding", "waiting before the ride"),
+                    (lambda t, c: "paddling" if t < 26.5 and c == 1 else "standing_riding", "only one pass saw it")):
+        moved, event = look(of)
         if moved or event["window_refinement"]["observed_running_from_sec"] != 27.0:
-            fail(f"no clear earlier beginning leaves the ride as it is: {answer}")
+            fail(f"{why} leaves the ride as it is")
     still = [det(7, 10.0 + 0.2 * i, 100) for i in range(0, 120)]
     hole = [d for d in followed if not 20.0 < d.time_sec < 24.0]
-    for detections, why in ((still, "an athlete who did not move"), (hole, "an athlete lost in between")):
-        if ask(people(), detections)[1]:
-            fail(f"{why} costs no question")
-    twice = people()
-    twice[0]["events"].append({"start": 11.0, "end": 24.0, "target_track_id": "7"})
-    if ask(twice)[1]:
+    look(lying_then_up, still)
+    if asked:
+        fail("an athlete who did not move costs no question")
+    look(lying_then_up, hole)
+    if asked:
+        fail("an athlete lost in between costs no question")
+    look(lying_then_up, before=({"start": 11.0, "end": 24.0, "target_track_id": "7"},))
+    if asked:
         fail("the athlete's ride before this one is not its beginning")
 
 
