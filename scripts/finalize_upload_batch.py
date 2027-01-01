@@ -59,7 +59,7 @@ def main() -> int:
         print("batch-finalize: database credentials missing; cannot finalize")
         return 0
 
-    query = urllib.parse.urlencode({"select": "id,status", "id": f"eq.{run_id}", "limit": "1"})
+    query = urllib.parse.urlencode({"select": "id,status,input_files", "id": f"eq.{run_id}", "limit": "1"})
     try:
         rows = request_json("GET", f"{base}/rest/v1/pipeline_runs?{query}", key)
         if not rows:
@@ -79,9 +79,12 @@ def main() -> int:
             "pipeline_run_id": f"eq.{run_id}",
             "state": "eq.running",
         })
-        changed = request_json("PATCH", f"{base}/rest/v1/upload_batches?{q}", key, {
-            "state": target,
-        })
+        update: dict = {"state": target}
+        if target == "failed" and rows[0].get("input_files"):
+            # The database empties the manifest of a running batch when one of its uploads changes, and a run that
+            # stores checksums changes them. The run can only be repeated on the manifest that it was given.
+            update["input_manifest"] = rows[0]["input_files"]
+        changed = request_json("PATCH", f"{base}/rest/v1/upload_batches?{q}", key, update)
         if changed:
             print(f"batch-finalize: {batch_id} -> {target} for pipeline {run_id}")
         else:

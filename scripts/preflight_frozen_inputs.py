@@ -154,6 +154,11 @@ def main() -> int:
             expected_sha256=expected,
             recover_legacy_flat=args.recover_legacy_flat,
         )
+        if args.phase == "run" and not args.audit and row["state"] == "failed":
+            # A repeated run. While the batch is "failed", any update of its uploads (the pipeline stores their
+            # checksums) makes the database reopen it as "ready", and the end of the run is then not recorded on it.
+            _db("PATCH", "upload_batches?" + urllib.parse.urlencode(
+                {"batch_id": f"eq.{batch}", "pipeline_run_id": f"eq.{run_id}", "state": "eq.failed"}), {"state": "running"})
     except FrozenInputError as exc:
         print(f"::error::frozen-input preflight FAILED: {exc}", file=sys.stderr)
         return 1

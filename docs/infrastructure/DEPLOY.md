@@ -40,8 +40,8 @@ No key is stored in GitHub: the workflow signs in with Workload Identity Federat
 5. **Secret values:** save them without a byte order mark or line end (PowerShell's `Out-File` and `>` add them). The pipeline job removes both; the web service does not.
 6. **Pipeline job settings:** `SPORTREEL_NOTIFICATION_API` = `https://<host>/api/operator/delivery-notify` and `OPERATOR_SECRET` (from Secret Manager). Set both: the job uses them to have the web service send e-mails after a delivery. The web service needs `RESEND_API_KEY`.
 7. **GitHub secrets:** `GCP_WIF_PROVIDER` (full provider resource name), `GCP_DEPLOYER_SA` (e-mail), `PRODUCTION_OPERATOR_SECRET` (for the read-only operator checks).
-7. **GitHub variables** (public values, from the Firebase console's web app configuration): `EXPO_PUBLIC_FIREBASE_API_KEY`, `EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN`, `EXPO_PUBLIC_FIREBASE_PROJECT_ID`, `EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL`.
-8. **GitHub environment** `production`. Add a required reviewer if releases should wait for approval.
+8. **GitHub variables** (public values, from the Firebase console's web app configuration): `EXPO_PUBLIC_FIREBASE_API_KEY`, `EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN`, `EXPO_PUBLIC_FIREBASE_PROJECT_ID`, `EXPO_PUBLIC_FIREBASE_TENANT_ID_SPORTREEL`.
+9. **GitHub environment** `production`. Add a required reviewer if releases should wait for approval.
 
 Optional variables, with their defaults in the workflow: `GCP_PROJECT`, `GCP_REGION`, `CLOUD_RUN_SERVICE`, `PIPELINE_JOB`, `PIPELINE_TIMEOUT`, `PUBLIC_URL`, `ARTIFACT_REGISTRY`. After the domain cutover set `PUBLIC_URL` to the public domain.
 

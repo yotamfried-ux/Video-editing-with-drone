@@ -14,6 +14,7 @@ on:
       - 'scripts/preflight_frozen_inputs.py'
       - 'scripts/check_gemini_access.py'
       - 'scripts/finalize_unfinished_run.py'
+      - 'scripts/finalize_upload_batch.py'
       - 'pipeline/r2_batch_restore.py'
       - 'pipeline/r2_batch_scope.py'
       - 'pipeline/source_upload_dedup.py'
