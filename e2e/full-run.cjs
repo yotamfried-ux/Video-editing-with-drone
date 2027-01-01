@@ -110,8 +110,8 @@ async function main(browser) {
     check(answer.ok, `the drafts were refused: ${answer.status}`);
     const { drafts } = await answer.json();
     check(drafts.length > 0, 'there are no drafts');
-    // The console locks itself an hour after it was opened, and a run can take longer.
-    if (!await page.getByTestId('operator-nav-review').count()) await knock();
+    // The console locks itself an hour after it was opened, and a run can take longer: the operator comes back later.
+    await knock();
     await open('review');
     for (const draft of drafts) {
       const button = page.getByTestId(controlId(draft.name));
