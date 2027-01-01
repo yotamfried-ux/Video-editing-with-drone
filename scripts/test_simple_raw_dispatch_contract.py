@@ -21,8 +21,11 @@ assert "status: 'dispatch_failed'" in route_all
 assert "pipeline_run_id: run.id" in route_all
 assert "dispatchOperatorPipelineRun('process')" in route and "dispatchOperatorPipelineRun('reset_and_rerun'" in reset_route
 assert "requireOperator(req)" in reset_route and "enforceRateLimit(req" in reset_route
-assert "start-raw" in mobile[mobile.index("  const runPipeline = async"):mobile.index("  const confirmReset = () => {")]
-assert "batch_id: dispatchBatchId" not in mobile[mobile.index("  const runPipeline = async"):mobile.index("  const confirmReset = () => {")]
+# The button runs what was just uploaded. All of RAW only runs when the operator chooses it in the question.
+button = mobile[mobile.index("  const dispatchRun = async"):mobile.index("  const confirmReset = () => {")]
+assert "'/api/operator/pipeline/start-raw'" in button and "'/api/operator/pipeline/start'" in button
+assert "if (uploaded) return dispatchRun(uploaded);" in button
+assert button.count("dispatchRun(null)") == 1 and button.index("'Everything waiting'") < button.index("dispatchRun(null)")
 assert "frozen-input preflight skipped: batchless RAW run (tracked or legacy)" in (ROOT / "scripts/preflight_frozen_inputs.py").read_text()
 assert 'if args.phase == "predispatch":' in (ROOT / "scripts/preflight_frozen_inputs.py").read_text()
 assert "&& (github.event.client_payload.batch_id || inputs.batch_id || '') != ''" in workflow

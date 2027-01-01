@@ -21,7 +21,7 @@ import { usePipelineStatus } from '@/features/operator/hooks/usePipelineStatus';
 import { operatorFetch } from '@/features/operator/lib/operatorApi';
 import { uploadLargeFile } from '@/features/operator/lib/multipartUploadClient';
 import { hasIncompleteUploads, isRetryableUploadError, runQueue, withRetry } from '@/features/operator/lib/uploadQueue';
-import { reserveUploadBatch } from '@/features/operator/lib/uploadBatch';
+import { reserveUploadBatch, uploadedBatchToRun } from '@/features/operator/lib/uploadBatch';
 import type {
   OperatorUploadInitResponse,
   PipelineDispatchResponse,
@@ -412,15 +412,22 @@ export default function PipelineScreen() {
     showAlert(title, `Run ${runId.slice(0, 8)} ${detail} It appears under Recent pipeline runs with live stage, progress and a link to the GitHub run.`);
   }, [refreshPipelineStatus]);
 
-  const runPipeline = async () => {
-    // Simple RAW-folder mode: the server dispatches a batch-less workflow.
+  // One batch, or with null every video that waits in RAW.
+  const dispatchRun = async (batchId: string | null) => {
     setTriggering(true);
     try {
-      const result = await operatorFetch<{ ok: boolean; pipeline_run_id: string; github_actions_url: string | null }>('/api/operator/pipeline/start-raw', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
-      });
+      const result = await operatorFetch<{ ok: boolean; pipeline_run_id: string; github_actions_url: string | null }>(
+        batchId ? '/api/operator/pipeline/start' : '/api/operator/pipeline/start-raw',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(batchId ? { batch_id: batchId } : {}),
+        },
+      );
+      if (batchId) {
+        setLastBatchId(batchId);
+        setActiveBatchId(null);
+      }
       onRunDispatched(result.pipeline_run_id, 'Pipeline triggered', 'queued.');
     } catch (error) {
       handleOperatorError(error);
@@ -429,6 +436,36 @@ export default function PipelineScreen() {
     } finally {
       setTriggering(false);
     }
+  };
+
+  // Runs the videos that were just uploaded here. Without them it asks: RAW keeps every original that was never
+  // processed, so a run on all of it can be far larger than the operator expects.
+  const runPipeline = async () => {
+    const uploaded = uploadedBatchToRun(uploadItems, lastBatchId);
+    if (uploaded) return dispatchRun(uploaded);
+    setTriggering(true);
+    let latest: { batch_id: string; expected_file_count: number; updated_at: string | null } | undefined;
+    try {
+      const { batches } = await operatorFetch<{ batches: Array<NonNullable<typeof latest>> }>('/api/operator/upload/batch');
+      latest = batches?.[0];
+    } catch (error) {
+      handleOperatorError(error);
+      return;
+    } finally {
+      setTriggering(false);
+    }
+    const batch = latest;
+    showAlert(
+      'Which videos?',
+      batch
+        ? `The last upload has ${batch.expected_file_count} video${batch.expected_file_count === 1 ? '' : 's'}${batch.updated_at ? `, from ${new Date(batch.updated_at).toLocaleString()}` : ''}. Everything waiting also includes older videos that were never processed.`
+        : 'There is no new upload to run. Everything waiting includes older videos that were never processed.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        ...(batch ? [{ text: 'Last upload', onPress: () => void dispatchRun(batch.batch_id) }] : []),
+        { text: 'Everything waiting', style: 'destructive' as const, onPress: () => void dispatchRun(null) },
+      ],
+    );
   };
 
   const confirmReset = () => {
