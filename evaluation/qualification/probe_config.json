@@ -1,10 +1,10 @@
 {
   "run_id": "53162225645",
   "artifact": "site-full-run",
-  "reps": 2,
-  "budget_usd": 0.7,
-  "pairs": "0074:0151,0143:0152,0162:0143",
-  "starts": "--groups",
+  "reps": 5,
+  "budget_usd": 0.15,
+  "pairs": "0104:0112,0126:0131,0140:0095,0143:0152",
+  "starts": "--looks",
   "tracks": "",
-  "note": "EXP-17 probe 4: replays the production grouping from the groups the model proposed in site run EXP-17-004. Expected: 0104, 0112, 0126, 0131 and 0140 end in one group in both replays; 0143 and 0152 end apart; the forced pairs 0074+0151, 0143+0152 and 0162+0143 (different athletes in the catalogue) end apart; 0070+0108, 0097+0115, 0160+0163 and the four 9524 rides stay together."
+  "note": "EXP-17 probe 5: in one of two replays of probe 4 the group lost 0112 and 0140, and 0143 and 0152 stayed together in the other. What does the production description answer for these rides, five times each: another sleeve length, cannot_tell, or nothing usable?"
 }

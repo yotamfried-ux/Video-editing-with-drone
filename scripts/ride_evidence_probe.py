@@ -12,6 +12,7 @@ repository is public, so no image, crop or video leaves the job's temporary fold
             tracker have bound, and do they ride?
   groups    (--groups, alone) the production grouping, replayed --reps times from the groups the clustering model proposed
             in that run; then each pair of --pairs once as if the model had put those two in one group
+  looks     (--looks, alone) the raw answers of the production description for the rides named in --pairs, --reps times each
   pairs     the production pair check (pipeline.identity_pair_consensus) for every pair inside a reel, and for --pairs
 
 usage: ride_evidence_probe.py --diagnostics DIR --out FILE [--reps 2] [--budget-usd 0.6] [--pairs 0143:0074,...] [--tracks 0126:10003,...]
@@ -66,6 +67,7 @@ def main() -> int:
     ap.add_argument("--starts", action="store_true")
     ap.add_argument("--tracks", default="")
     ap.add_argument("--groups", action="store_true")
+    ap.add_argument("--looks", action="store_true")
     a = ap.parse_args()
 
     tmp = tempfile.mkdtemp(prefix="probe-")
@@ -146,7 +148,7 @@ def main() -> int:
         print(f"starts={len(found)} spent=${spent}")
         return 0
 
-    if a.groups:
+    if a.groups or a.looks:
         from pipeline import identity_failsafe, identity_review
         from pipeline.stages import identity
         identity_failsafe.install()
@@ -168,6 +170,28 @@ def main() -> int:
             apps[key] = {"path": video, "_clip_index": list(by_name).index(person["source"]), "_person_id": person["person_id"], "events": events,
                          "_description": person["description"], "thumbnail": sheet, "_sheet_crops": evidence.get("crops", 0),
                          "source_sha256": sha}
+
+        if a.looks:
+            wanted_rides = [(k, x) for k, x in apps.items() if index_of(k) in re.split("[:,]", a.pairs)]
+
+            def describe(job: tuple[str, dict]) -> dict:
+                key, app = job
+                image = identity_looks.sheet(app["path"], app["events"], runtime_quality._load_detections(app["path"]))
+                row = {"index": index_of(key), "image_bytes": len(image or b""), "answers": []}
+                for _ in range(a.reps):
+                    try:
+                        raw = identity._ask_about_images(identity_looks.PROMPT, [image])
+                        row["answers"].append(identity_looks.parse(raw) or {"unreadable": raw[-300:]})
+                    except Exception as exc:  # noqa: BLE001 - what fails is the question
+                        row["answers"].append({"error": f"{type(exc).__name__}: {exc}"[:300]})
+                return row
+
+            with ThreadPoolExecutor(4) as pool:                # as many at once as the production looks
+                found = list(pool.map(describe, wanted_rides))
+            spent = round(sum(float(c.get("cost_usd") or 0) for c in llm_cost.snapshot()), 4)
+            a.out.write_text(json.dumps({"schema": "sportreel.ride_evidence_probe.v1", "spent_usd": spent, "looks": found}, indent=1))
+            print(f"looks={len(found)} spent=${spent}")
+            return 0
 
         def group(proposed: list[dict]) -> list[list[str]]:
             clusters = [{"description": c["description"], "appearances": [dict(apps[m]) for m in c["members"] if m in apps]}
