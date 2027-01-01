@@ -4,6 +4,10 @@
 #
 #   PGHOST=127.0.0.1 PGUSER=postgres e2e/run.sh [screenshots-dir]
 #
+# With E2E_FOOTAGE=<folder of videos>, the jobs that the app starts really run as well (e2e/full-run.cjs): upload,
+# pipeline, review, delivery and the public clip. That needs the pipeline's own packages and GEMINI_API_KEY, and it costs
+# money. With E2E_JOB_IMAGE=<image built from Dockerfile.pipeline> each job runs in that image, as on Cloud Run.
+#
 # Needs: PostgreSQL, Node 22, Java (sign-in emulator), ffmpeg, Python with boto3, moto[server] and psycopg,
 # Playwright with Chromium, and "npm ci" done in mobile/ and web-api/.
 set -euo pipefail
@@ -49,7 +53,9 @@ npm run -s build > "$OUT/web-build.log" 2>&1 || { tail -30 "$OUT/web-build.log";
 wait_for "$R2_ENDPOINT_URL" "$OUT/storage.log"
 wait_for "$E2E_AUTH_URL" "$OUT/auth.log"
 python3 "$ROOT/e2e/seed.py"
+JOURNEYS=journeys.cjs
+if [ -n "${E2E_FOOTAGE:-}" ]; then JOURNEYS=full-run.cjs; export E2E_RUN_JOB="$ROOT/e2e/run-job.sh"; fi
 NODE_OPTIONS="--require $ROOT/e2e/fake-cloud-run.cjs" node node_modules/next/dist/bin/next start -p 3101 > "$OUT/web.log" 2>&1 & PIDS+=($!)
 wait_for "$E2E_BASE_URL/api/health" "$OUT/web.log"
 cd "$ROOT/web-api"
-node "$ROOT/e2e/journeys.cjs" "$OUT"
+node "$ROOT/e2e/$JOURNEYS" "$OUT"

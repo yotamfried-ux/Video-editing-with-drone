@@ -51,6 +51,8 @@ def compile_multi_source_reel(*args, **kwargs):  # noqa: F811
 # Set to True by main() when pipeline exits with no new videos to process.
 # run_tracked.py reads this flag to write no_input instead of succeeded.
 no_input: bool = False
+# Set when every source was analysed and none of them shows a ride: a result, not a failure.
+no_rides: bool = False
 
 _LARGE_FILE_BYTES    = 100_000_000
 _MAX_DL_WORKERS      = min(4, config.MAX_CUT_WORKERS)
@@ -633,8 +635,8 @@ def _classify_input(videos: list[dict]) -> str:
             return int(v.get("size", "0"))
         except (ValueError, TypeError):
             return 0
-    if len(videos) == 1:
-        return "long_video" if _size(videos[0]) > _LARGE_FILE_BYTES else "clips_session"
+    # One large video is a session like any other. It used to go through _process_long_video, which does not match or verify
+    # athletes and which no qualification run covered: the same ride got another treatment when it was uploaded alone.
     if any(_size(v) > _LARGE_FILE_BYTES for v in videos):
         return "mixed_session"
     return "clips_session"
@@ -930,6 +932,11 @@ def _analyze_downloaded(downloaded: list[dict]) -> list[dict]:
                 _finish(futures[future], future.result())
     return [result for result in ordered if result is not None]
 
+def _note_no_rides(videos: list[dict], clip_analyses: list[dict]) -> None:
+    global no_rides
+    no_rides = len(clip_analyses) == len(videos)
+
+
 def _process_clips_session(videos: list[dict]) -> int:
     print(f"\n{'='*60}")
     print(f"🎬 Clips session: {len(videos)} clip(s)")
@@ -948,6 +955,7 @@ def _process_clips_session(videos: list[dict]) -> int:
     clusters = cluster_clips(keep_established_rides(clip_analyses))
     if not clusters:
         print("⚠️ No persons identified across clips")
+        _note_no_rides(videos, clip_analyses)
         for ca in clip_analyses:
             try: os.remove(ca["path"])
             except OSError: pass
@@ -987,6 +995,7 @@ def _process_mixed_session(videos: list[dict]) -> int:
     clusters = cluster_clips(keep_established_rides(clip_analyses))
     if not clusters:
         print("⚠️ No persons identified across sources")
+        _note_no_rides(videos, clip_analyses)
         for ca in clip_analyses:
             try: os.remove(ca["path"])
             except OSError: pass

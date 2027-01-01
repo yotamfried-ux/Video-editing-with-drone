@@ -1,0 +1,101 @@
+name: Site Full Run (real footage through the whole app)
+
+# The operator's working day with real videos (e2e/full-run.cjs): upload in the browser, the pipeline in the image that is
+# released to Cloud Run, review, delivery and the public clip. Database, storage and sign-in are on this machine. The
+# only real services are the model (capped) and, for the archive, reading the originals from R2 (GET only).
+# The repository is public: only text is kept, never a video, an image or a screenshot.
+#   label siterun-paid -> settings in evaluation/qualification/site_run_config.json
+on:
+  pull_request:
+    types: [labeled]
+permissions:
+  contents: read
+concurrency:
+  group: site-full-run
+  cancel-in-progress: false
+
+jobs:
+  day:
+    if: github.event.label.name == 'siterun-paid'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          df -h / | tail -1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            web-api/package-lock.json
+            mobile/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Settings (committed)
+        id: cfg
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          c = json.load(open("evaluation/qualification/site_run_config.json"))
+          budget, reserve = float(c["llm_budget_usd"]), float(c["llm_downstream_reserve_usd"])
+          assert 0 < budget <= 2.0 and 0 <= reserve < budget
+          print(f"budget={budget}"); print(f"reserve={reserve}")
+          PY
+      - name: Build the pipeline image and install the app
+        run: |
+          docker build -q -f Dockerfile.pipeline -t sportreel-job . & image=$!
+          (cd web-api && npm ci --no-audit --no-fund) & web=$!
+          (cd mobile && npm ci --no-audit --no-fund) & app=$!
+          python -m pip install --quiet --disable-pip-version-check boto3 "moto[server]" "psycopg[binary]" & py=$!
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          wait $web; wait $app; wait $py; wait $image
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/browser" playwright@1.56.1
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Get the footage
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID || secrets.ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || secrets.SECRET_KEY_ID }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET || 'sportreel' }}
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+        run: python e2e/get_footage.py evaluation/qualification/site_run_config.json "$RUNNER_TEMP/footage"
+      - name: The whole day
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          NODE_PATH: ${{ runner.temp }}/browser/node_modules
+          E2E_FOOTAGE: ${{ runner.temp }}/footage
+          E2E_JOB_IMAGE: sportreel-job
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SPORTREEL_LLM_BUDGET_USD: ${{ steps.cfg.outputs.budget }}
+          SPORTREEL_LLM_DOWNSTREAM_RESERVE_USD: ${{ steps.cfg.outputs.reserve }}
+        run: bash e2e/run.sh "$RUNNER_TEMP/day"
+      - name: Keep text only
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/keep"
+          cd "$RUNNER_TEMP/day" 2>/dev/null || exit 0
+          find . -type f \( -name 'full-run.json' -o -name 'jobs.log.*' -o -name 'web.log' -o -path './diagnostics/*.json' -o -path './diagnostics/*.jsonl' -o -path './diagnostics/*.log' \) \
+            -exec cp --parents {} "$RUNNER_TEMP/keep" \;
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: site-full-run
+          path: ${{ runner.temp }}/keep
+          retention-days: 30

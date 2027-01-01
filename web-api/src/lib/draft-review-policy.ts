@@ -23,10 +23,12 @@ export type OperatorQuestion = 'same_athlete' | 'footage';
 
 // Exact issue, or the issue with the event it is about: `<issue>:<event_uid>`.
 const QUESTION_ISSUES: Record<OperatorQuestion, string[]> = {
-  // Clips from different videos, and several rides in one video that the tracker could not connect.
+  // Clips from different videos, several rides in one video that the tracker could not connect, and a ride in which the
+  // tracker lost the athlete for a moment and found someone again.
   same_athlete: [
     'qualification:identity_identity_gate_kept_together_unconfirmed',
     'qualification:identity_several_people_in_one_source_reel',
+    'qualification:track_gap_identity_continuity_unproven',
   ],
   // The tracker lost the athlete for part of the clip, or could not measure whether they are really riding.
   footage: [

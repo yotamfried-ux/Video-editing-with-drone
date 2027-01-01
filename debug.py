@@ -683,10 +683,10 @@ def test_pipeline_helpers() -> None:
     from pipeline.orchestrator import _classify_input, _safe_draft_name  # noqa: PLC0415
 
     # ── _classify_input ───────────────────────────────
-    # single large file (>100 MB) → long_video
+    # single large file (>100 MB) → the same session path as several videos
     big = [{"id": "x", "name": "session.mp4", "size": "150000000"}]
-    if _classify_input(big) == "long_video":
-        ok("_classify_input — single >100MB → long_video")
+    if _classify_input(big) == "mixed_session":
+        ok("_classify_input — single >100MB → mixed_session")
     else:
         fail("_classify_input — single >100MB", f"got {_classify_input(big)!r}")
 
@@ -3023,14 +3023,14 @@ def test_run_routing() -> None:
     _no_clips = patch("pipeline.orchestrator._process_clips_session", return_value=0)
     _no_mixed = patch("pipeline.orchestrator._process_mixed_session", return_value=0)
 
-    # 1. Single large file → _process_long_video
+    # 1. Single large file → the same path as several videos
     with patch("pipeline.orchestrator.get_new_videos", return_value=big), \
          _no_long as mock_long, _no_clips as mock_clips, _no_mixed as mock_mixed:
         run.main()
-        if mock_long.call_count == 1 and mock_clips.call_count == 0:
-            ok("run.main(): large video → _process_long_video called")
+        if mock_mixed.call_count == 1 and mock_long.call_count == 0 and mock_clips.call_count == 0:
+            ok("run.main(): large video → _process_mixed_session called")
         else:
-            fail("run.main() long_video routing",
+            fail("run.main() large video routing",
                  f"long={mock_long.call_count} clips={mock_clips.call_count}")
 
     # 2. Small clips → _process_clips_session

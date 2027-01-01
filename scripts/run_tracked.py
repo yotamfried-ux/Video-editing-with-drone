@@ -55,6 +55,8 @@ def _selection_filter_path() -> Path:
 
 def _no_reviewable_drafts_meta() -> dict | None:
     """Return metadata when zero drafts is a valid diagnostic outcome."""
+    if _orchestrator.no_rides:
+        return {"error_code": "no_reviewable_drafts", "no_drafts_reason": "no_rides_in_the_videos"}
     path = _selection_filter_path()
     if not path.exists():
         return None
@@ -139,7 +141,7 @@ if __name__ == "__main__":
         no_reviewable = _no_reviewable_drafts_meta()
         if no_reviewable:
             mark_terminal_run(status="no_reviewable_drafts", stage="no_reviewable_drafts", progress=1.0, **no_reviewable)
-            print("ℹ️ No REVIEW drafts produced because all candidates were rejected before render; diagnostics artifact contains selection_filter_events.json")
+            print(f"ℹ️ No REVIEW drafts produced because {no_reviewable['no_drafts_reason']}")
         else:
             stage, error, meta = _no_drafts_failure()
             mark_terminal_run(status="failed", stage=stage, error=error, **meta)

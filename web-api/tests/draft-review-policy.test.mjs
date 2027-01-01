@@ -63,6 +63,14 @@ test('two rides in one video that the tracker could not connect are the same que
   }), []);
 });
 
+test('a ride in which the tracker lost the athlete and found someone again is the same question', () => {
+  // The row a real run wrote for a correct reel of a parent and child on one board.
+  const issue = 'qualification:track_gap_identity_continuity_unproven:ev2_1';
+  const gap = { ...oneAthleteQuestion, technical_issues: [issue], approval_blocked_reasons: [`${issue}:MULTI_a.mp4`] };
+  assert.deepEqual(operatorQuestions(gap), ['same_athlete']);
+  assert.deepEqual(operatorQuestions({ ...gap, qa_verdict: 'FAIL' }), []);
+});
+
 test('a correct ride the tracker lost for a moment can be settled by the operator', () => {
   // The rows a real run wrote for correct reels of clips 0220 and 0225.
   const lead = 'qualification:lead_before_verified_actor';
