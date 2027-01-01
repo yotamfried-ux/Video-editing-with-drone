@@ -19,6 +19,7 @@ from integrations.run_status import mark_run
 from integrations import qualification as _qualification
 from pipeline.stages.analyzer import analyze_session
 from pipeline.stages.editor   import create_reel, compile_multi_source_reel, drain_quality_issues
+from pipeline.action_validity_runtime import keep_established_rides
 from pipeline.stages.identity import cluster_clips
 from pipeline.stages.feedback import get_stats as _feedback_stats
 from integrations.ffmpeg      import get_source_info as _get_source_info
@@ -944,7 +945,7 @@ def _process_clips_session(videos: list[dict]) -> int:
         return 0
     activity = _dominant_activity(clip_analyses)
     print(f"\n🔍 Clustering {len(clip_analyses)} clip(s) by person identity...")
-    clusters = cluster_clips(clip_analyses)
+    clusters = cluster_clips(keep_established_rides(clip_analyses))
     if not clusters:
         print("⚠️ No persons identified across clips")
         for ca in clip_analyses:
@@ -983,7 +984,7 @@ def _process_mixed_session(videos: list[dict]) -> int:
         return 0
     activity = _dominant_activity(clip_analyses)
     print(f"\n🔍 Clustering {len(clip_analyses)} source(s) by person identity...")
-    clusters = cluster_clips(clip_analyses)
+    clusters = cluster_clips(keep_established_rides(clip_analyses))
     if not clusters:
         print("⚠️ No persons identified across sources")
         for ca in clip_analyses:

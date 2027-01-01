@@ -1,0 +1,8 @@
+{
+  "run_id": "51219306383",
+  "artifact": "qualification-diagnostics-q16-full-03-51219306383",
+  "reps": 2,
+  "budget_usd": 0.8,
+  "pairs": "0074:0151,0074:0162,0074:0142,0162:0112,0151:0115,0143:0131,0160:0165",
+  "note": "EXP-17 probe on the windows that EXP-16-003 rendered. Pairs: lookalikes from different reels, next to every pair inside a reel."
+}

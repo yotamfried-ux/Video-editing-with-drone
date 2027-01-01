@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""EXP-17 probe: what the original recordings show about every rendered ride of one finished run (EVALUATION ONLY).
+
+Reads the run's diagnostics (rendered windows, tracks) and the originals from R2 (GET only). Writes JSON text only: this
+repository is public, so no image, crop or video leaves the job's temporary folder. The Ground Truth is not read.
+
+  stance    the production look (pipeline.action_validity_runtime) at every rendered window, --reps times
+  looks     each person described on their own from a sheet of large crops, without seeing anybody else, --reps times
+  pairs     the production pair check (pipeline.identity_pair_consensus) for every pair inside a reel, and for --pairs
+
+usage: ride_evidence_probe.py --diagnostics DIR --out FILE [--reps 2] [--budget-usd 0.6] [--pairs 0143:0074,...]
+"""
+from __future__ import annotations
+
+import argparse
+import itertools
+import json
+import os
+import re
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+
+def index_of(name: str) -> str:
+    found = re.search(r"_(\d{4})_D", name)
+    return found.group(1) if found else name
+
+
+def rides_of(diagnostics: Path) -> list[dict]:
+    manifest = json.loads((diagnostics / "publishable_reel_manifest.json").read_text())
+    rides = []
+    for group, athlete in enumerate(manifest["athletes"]):
+        for part in athlete["parts"]:
+            names = {e["source_ref"]: e["source"] for e in part["action_evidence"]}
+            for event in part["qualification_inputs"]["events"]:
+                sha = event["source_sha256"]
+                rides.append({"group": group, "sha": sha, "source": names[f"sha256:{sha}"],
+                              "window": event["interval"]["rendered_window"],
+                              "track": str(event["actor_track_uid"]).rsplit("#", 1)[1]})
+    return rides
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--diagnostics", required=True, type=Path)
+    ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--reps", type=int, default=2)
+    ap.add_argument("--budget-usd", type=float, default=0.6)
+    ap.add_argument("--pairs", default="")
+    a = ap.parse_args()
+
+    tmp = tempfile.mkdtemp(prefix="probe-")
+    os.makedirs(os.path.join(tmp, "pipeline-debug"), exist_ok=True)
+    os.environ.update({"TMP_DIR": tmp, "SPORTREEL_LLM_BUDGET_USD": str(a.budget_usd), "SPORTREEL_IDENTITY_CROPS": "6",
+                       "SPORTREEL_LLM_DOWNSTREAM_RESERVE_USD": "0", "SPORTREEL_ACTION_VALIDITY": "1"})
+    import config
+    config.TMP_DIR = tmp
+    from google.genai import types
+
+    from integrations import llm_cost, r2_storage
+    from integrations.gemini import genai
+    from pipeline import action_validity_runtime as avr
+    from pipeline import identity_looks, runtime_quality
+    from pipeline import identity_pair_consensus as consensus
+    from pipeline.perception import runtime as perception
+
+    rides = rides_of(a.diagnostics)
+    client, bucket = r2_storage._client(), r2_storage._bucket()
+    keys = [o["Key"] for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix="raw/")
+            for o in page.get("Contents", [])]
+    sidecars = {}
+    for path in (a.diagnostics / "sidecars").glob("*.perception.json"):
+        payload = json.loads(path.read_text())
+        sidecars[payload["source_sha256"]] = payload
+
+    def ask(images: list[bytes], prompt: str) -> str:
+        from pipeline.stages.analyzer import ask_for_json
+        model = genai.GenerativeModel(model_name=avr.MODEL)
+        parts = [types.Part.from_bytes(data=image, mime_type="image/jpeg") for image in images]
+        return ask_for_json(lambda: (getattr(model.generate_content([*parts, prompt], request_options={"timeout": 90}),
+                                             "text", "") or "").strip())
+
+    videos: dict[str, str] = {}
+
+    def fetch(ride: dict) -> None:
+        key = next(k for k in sorted(keys) if k.endswith(ride["source"]))
+        videos[ride["sha"]] = os.path.join(tmp, os.path.basename(key))
+        client.download_file(bucket, key, videos[ride["sha"]])
+
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(fetch, {r["sha"]: r for r in rides}.values()))
+
+    def look(ride: dict) -> dict:
+        video = videos[ride["sha"]]
+        detections = perception._detections_from_payload(video, sidecars[ride["sha"]])
+        event = {"start": ride["window"][0], "end": ride["window"][1], "target_track_id": ride["track"],
+                 "track_id": ride["track"], "sport": "surfing", "event_type": "wave_catch", "score": 8}
+        row = {k: ride[k] for k in ("group", "source", "window", "track")} | {"index": index_of(ride["source"])}
+        try:
+            row["stance"] = []
+            for _ in range(a.reps):
+                seen = avr.observe_event(dict(event), video, detections)
+                row["stance"].append({"verdict": seen.get("verdict"), "basis": seen.get("basis"), "passes": [
+                    {"times": c["times"], "states": (p or {}).get("states"), "confidence": (p or {}).get("confidence")}
+                    for c, p in zip(seen.get("checks") or [], seen.get("passes") or [])]})
+            person = {"id": f"g{ride['group']}t{ride['track']}"}
+            sheet, evidence = runtime_quality._identity_sheet(video, person, [event], detections)
+            row["sheet"] = evidence
+            ride["sheet"] = Path(sheet).read_bytes() if sheet else None
+            large = identity_looks.sheet(video, [event], detections)
+            row["looks"] = [identity_looks.parse(ask([large], identity_looks.PROMPT)) for _ in range(a.reps)] if large else []
+        except Exception as exc:  # noqa: BLE001 - one unreadable ride must not hide the others
+            row["error"] = f"{type(exc).__name__}: {exc}"[:300]
+        return row
+
+    with ThreadPoolExecutor(3) as pool:
+        rows = list(pool.map(look, rides))
+
+    wanted = [(x, y) for x, y in itertools.combinations(range(len(rides)), 2)
+              if rides[x]["group"] == rides[y]["group"] or any(
+                  {index_of(rides[x]["source"]), index_of(rides[y]["source"])} == set(pair.split(":"))
+                  for pair in a.pairs.split(",") if pair)]
+
+    def compare(pair: tuple[int, int]) -> dict:
+        x, y = rides[pair[0]], rides[pair[1]]
+        out = {"a": index_of(x["source"]), "b": index_of(y["source"])}
+        if not x.get("sheet") or not y.get("sheet"):
+            return {**out, "decision": "no_sheet"}
+        seen = consensus.verify_pair(lambda prompt, images: ask(images, prompt), x["sheet"], y["sheet"])
+        return {**out, **{k: seen[k] for k in ("decision", "matching_features", "contradicting_features")}}
+
+    with ThreadPoolExecutor(3) as pool:
+        pairs = list(pool.map(compare, wanted))
+    spent = round(sum(float(c.get("cost_usd") or 0) for c in llm_cost.snapshot()), 4)
+    a.out.write_text(json.dumps({"schema": "sportreel.ride_evidence_probe.v1", "model": avr.MODEL, "spent_usd": spent,
+                                 "rides": rows, "pairs": pairs}, indent=1, ensure_ascii=False))
+    print(f"rides={len(rows)} errors={sum('error' in r for r in rows)} pairs={len(pairs)} spent=${spent}")
+    return 0 if all("error" not in r for r in rows) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

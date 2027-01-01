@@ -221,6 +221,33 @@ def main() -> int:
             os.environ.pop(av.ENV, None)
         check(m.calls == 2 and tail_ev["action_validity"]["verdict"] == av.VALID,
               f"R9 window to the recording end: {m.calls} grids, {tail_ev['action_validity'].get('basis')}")
+
+        # R10-R12: the same look before the athletes are matched.
+        def clips():
+            return [{"path": str(video), "meta": {"name": "a"}, "analysis": {"activity": "surfing", "persons": [
+                {"id": "p1", "events": [event(video)]}, {"id": "p2", "events": []}]}}]
+
+        for name, script, conf, left in (("R10 failed take-off is left out", failed, "high", 0),
+                                         ("R11 a ride stays", riding, "high", 1),
+                                         ("R12 doubt stays (withheld later, never dropped)", failed, "low", 1)):
+            m = Model(script, conf=conf)
+            os.environ[av.ENV] = "1"
+            try:
+                people = avr.keep_established_rides(clips(), ask=m)[0]["analysis"]["persons"]
+                kept = people[0]["events"]
+                again = avr.observe_events([dict(e) for e in kept], ask=m)
+            finally:
+                os.environ.pop(av.ENV, None)
+            check(len(kept) == left and len(people) == 2 and bool(people[0].get("no_output_reason")) == (not left)
+                  and m.calls == 2 and len(again) == left, f"{name}: {len(kept)} kept, {m.calls} model calls in all")
+        m = Model(riding)
+        os.environ[av.ENV] = "1"
+        try:
+            moved = avr.keep_established_rides(clips(), ask=m)[0]["analysis"]["persons"][0]["events"][0]
+            avr.observe_events([{**moved, "final_cut_start": 2.0, "final_cut_end": 7.5}], ask=m)
+        finally:
+            os.environ.pop(av.ENV, None)
+        check(m.calls == 4, f"R13 a cut that moved by more than half a second is looked at again ({m.calls} calls)")
     print(f"{len(FAILS)} failing")
     return 1 if FAILS else 0
 
