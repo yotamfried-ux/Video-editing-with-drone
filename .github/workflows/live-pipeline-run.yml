@@ -80,6 +80,16 @@ jobs:
           find "$RUNNER_TEMP/out" -type f -exec sed -i -E 's/X-Amz-[A-Za-z-]+=[^"&[:space:]]+/removed/g' {} +
           costs="$RUNNER_TEMP/out/diagnostics/llm_cost_calls.jsonl"
           [[ ! -f "$costs" ]] || jq -s '{model_calls: length, cost_usd: (map(.cost_usd // 0) | add)}' "$costs"
+      - name: Why sources failed
+        if: always()
+        run: |
+          log="$RUNNER_TEMP/out/diagnostics/run_tracked.log"
+          [[ -f "$log" ]] || exit 0
+          sed -i -E 's#https?://[^[:space:]]+#[address]#g' "$log"
+          echo "analysed: $(grep -c 'analyze_source took' "$log" || true)"
+          grep -oE '(returncode=-?[0-9]+|Killed|MemoryError|No space left on device|Errno [0-9]+[^;:]{0,40}|Analysis failed for|Insufficient disk[^(]*)' "$log" | sort | uniq -c | sort -rn | head -20
+          echo '--- end of the log'
+          tail -n 150 "$log" | cut -c1-400
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -87,3 +97,23 @@ jobs:
           path: ${{ runner.temp }}/out
           if-no-files-found: warn
           retention-days: 30
+
+  # The temporary disk of Cloud Run is part of its memory, so the limits decide how much footage one run can hold.
+  limits:
+    if: github.ref == 'refs/heads/main' && inputs.mode == 'inspect'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOYER_SA }}
+      - uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2
+      - name: Limits of the pipeline job
+        run: |
+          gcloud run jobs describe sportreel-pipeline-runner --project=sportreel-test-lab --region=us-central1 --format=json |
+            jq '.spec.template.spec.template.spec | {limits: .containers[0].resources.limits, timeout: .timeoutSeconds,
+              volumes: [.volumes[]? | {name, emptyDir}], settings: [.containers[0].env[]? | select(.value) | .name]}'
