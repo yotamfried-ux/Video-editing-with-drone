@@ -469,7 +469,7 @@ export default function PipelineScreen() {
   };
 
   const confirmReset = () => {
-    showAlert('Reset and rerun', 'Restore original videos to RAW and start again?', [
+    showAlert('Reset and rerun', 'This deletes the drafts in Review and processes every original video again, which costs money. Full clean also deletes the approved reels. Original videos are kept.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Standard reset', onPress: () => resetAndRerun(false) },
       { text: 'Full clean', style: 'destructive', onPress: () => resetAndRerun(true) },

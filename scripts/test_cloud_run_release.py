@@ -90,6 +90,7 @@ for label, change in {"superseded": {"main": "c" * 40}, "split traffic": {"split
 
 code, s, out = run("pipeline")
 assert code == 0 and s["job"] == IMAGE and "--max-retries=0" in s["job_args"], out
+assert "--memory=32Gi" in s["job_args"] and "--cpu=8" in s["job_args"], "the footage of a run is held in memory"
 code, s, out = run("pipeline", job_fails=True)
 assert code == 1 and s["job"] == "old-image", "a pipeline image that cannot start must be withdrawn"
 print("PASS: releases go live only after their checks, and every failure ends on the previous version")

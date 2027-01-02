@@ -20,7 +20,8 @@ release_pipeline() {
   assert_current
   # One attempt only: a repeat would pay for the whole analysis again, and the entrypoint refuses it.
   # Executions that are already running keep the image they started with.
-  gcloud run jobs update "$PIPELINE_JOB" "${scope[@]}" --image="$IMAGE" --tasks=1 --max-retries=0 \
+  # Memory is also the temporary disk, which holds the footage and the reels of a run. 32 GB needs 8 CPUs.
+  gcloud run jobs update "$PIPELINE_JOB" "${scope[@]}" --image="$IMAGE" --tasks=1 --max-retries=0 --cpu=8 --memory=32Gi \
     --task-timeout="$PIPELINE_TIMEOUT" --labels="commit-sha=$GITHUB_SHA" --quiet
   # Imports, model weights, database and storage; processes no footage and calls no paid API.
   if ! gcloud run jobs execute "$PIPELINE_JOB" "${scope[@]}" --update-env-vars=PIPELINE_MODE=smoke --wait --quiet; then

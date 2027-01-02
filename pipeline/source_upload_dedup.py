@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import re
 from pathlib import Path
 from typing import Any, Callable
 
@@ -40,6 +41,40 @@ def _remove_local(path: str | None) -> None:
         pass
     except OSError:
         logger.warning("Could not remove local dedup staging file %s", path, exc_info=True)
+
+
+_CGROUP_LIMITS = ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes")
+
+
+def _memory_limit() -> int | None:
+    """The memory of this Cloud Run job, or None elsewhere (a normal machine has a real disk)."""
+    if not os.getenv("CLOUD_RUN_JOB"):
+        return None
+    found = []
+    for path in _CGROUP_LIMITS:
+        try:
+            found.append(int(Path(path).read_text().strip()))
+        except (OSError, ValueError):
+            continue
+    try:
+        found.append(int(re.search(r"MemTotal:\s+(\d+) kB", Path("/proc/meminfo").read_text()).group(1)) * 1024)
+    except (OSError, AttributeError):
+        pass
+    return min(found, default=None)
+
+
+def _check_it_fits(videos: list[dict[str, Any]], limit: int | None = None) -> None:
+    """Refuse, before anything is paid for, footage that this run cannot hold.
+
+    The temporary disk of Cloud Run is memory. A run keeps its sources and its finished reels there, about as large
+    again, next to 6 GB for the model and ffmpeg. Without room every render is killed after the analysis was paid for.
+    """
+    limit = limit or _memory_limit()
+    total = sum(int(video.get("size") or 0) for video in videos)
+    if limit and total > max(0, (limit - 6 * 1024 ** 3) // 2):
+        raise RuntimeError(
+            f"{len(videos)} videos of {total / 1e9:.1f} GB are too much for one run, which holds up to "
+            f"{max(0, (limit - 6 * 1024 ** 3) // 2) / 1e9:.1f} GB. Upload and run them in smaller groups. Nothing was processed.")
 
 
 def _download_workers() -> int:
@@ -114,6 +149,7 @@ def prepare_canonical_sources(
     assert mark_removed is not None
     assert mark_removal_error is not None
 
+    _check_it_fits(videos)
     prepared_by_key: dict[str, dict[str, Any]] = {}
     order: list[str] = []
 

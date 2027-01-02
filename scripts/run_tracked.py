@@ -101,6 +101,9 @@ def _no_drafts_failure() -> tuple[str, str, dict]:
         error = f"{_NO_DRAFTS_ERROR} Last observed stage: {_last_observed_stage}."
         if _orchestrator.analysis_error:
             error += f" Analysis error: {_orchestrator.analysis_error}"
+        from pipeline import render_failures
+        if render_failures.sources():
+            error += f" {len(render_failures.sources())} video(s) could not be rendered and stay waiting: {render_failures.last_error}"
     meta = {
         "error_code": reason,
         "no_drafts_reason": reason,
