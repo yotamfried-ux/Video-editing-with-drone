@@ -54,6 +54,13 @@ export function isRetryableUploadError(error: unknown): boolean {
   return true;
 }
 
+/** The line or the server was away for a moment, so the same request can work a little later. */
+export function isConnectionError(error: unknown): boolean {
+  const status = errorStatus(error);
+  if (status !== null) return status === 408 || status === 429 || status >= 500;
+  return error instanceof Error && /failed to fetch|load failed|network ?error|network request failed|timeout|timed out/i.test(error.message);
+}
+
 export function createClientBatchId(now = new Date(), random = Math.random()): string {
   const stamp = now.toISOString().replace(/[:.]/g, '-').slice(0, 19);
   return `batch_${stamp}_${random.toString(36).slice(2, 10)}`;

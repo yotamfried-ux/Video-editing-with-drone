@@ -292,12 +292,15 @@ async function operator(browser, signedIn) {
       await route.continue().catch(() => {});
       travelling -= 1;
     });
+    // A short loss of the connection before a video starts must not fail it.
+    let lost = 3;
+    await page.route(/multipart\/start$/, (route) => ((lost -= 1) >= 0 ? route.abort('internetdisconnected') : route.continue()));
     const reserved = [];
     page.on('request', (r) => r.method() === 'POST' && r.url().endsWith('/operator/upload/batch') && reserved.push(r.postDataJSON().batch_id));
     await choose(files);
     await open('pricing');
     await page.getByTestId('upload-banner').waitFor();
-    for (let i = 0; i < 60 && sent.length < 2; i += 1) await page.waitForTimeout(250);
+    for (let i = 0; i < 80 && (sent.length < 2 || most < 5); i += 1) await page.waitForTimeout(250);
     check(sent.length === 2 && most >= 5, `${sent.length} parts arrived, ${most} travelled together`);
     await page.waitForTimeout(1500); // the arrived parts are written down
     await shot('upload-banner-desktop');
@@ -311,6 +314,8 @@ async function operator(browser, signedIn) {
     await choose(files);
     await page.getByTestId('upload-item-status-verified').nth(1).waitFor({ timeout: 60_000 });
     await page.unroute(/partNumber=/);
+    await page.unroute(/multipart\/start$/);
+    check(lost < 0, 'the connection was not lost');
     files.forEach((file) => fs.rmSync(file));
     check(reserved.length === 1, 'the continued upload opened a second batch');
     check(new Set(sent).size === sent.length, 'a part that had arrived was sent again');

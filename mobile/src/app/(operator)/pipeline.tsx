@@ -20,7 +20,8 @@ import { CleanVideoStorageCard } from '@/features/operator/components/CleanVideo
 import { usePipelineStatus } from '@/features/operator/hooks/usePipelineStatus';
 import { operatorFetch } from '@/features/operator/lib/operatorApi';
 import { uploadLargeFile } from '@/features/operator/lib/multipartUploadClient';
-import { hasIncompleteUploads, isRetryableUploadError, runQueue, withRetry } from '@/features/operator/lib/uploadQueue';
+import { waitForConnection } from '@/features/operator/lib/partTransfer';
+import { hasIncompleteUploads, isConnectionError, isRetryableUploadError, runQueue, withRetry } from '@/features/operator/lib/uploadQueue';
 import { loadUploadSelection, markSelectionVerified, saveUploadSelection, selectionToContinue, type UploadSelection } from '@/features/operator/lib/uploadSelection';
 import { countSentBytes, isUploading, useUploads, type UploadFileState, type UploadItemStatus } from '@/features/operator/lib/uploadStore';
 import { reserveUploadBatch, uploadedBatchToRun } from '@/features/operator/lib/uploadBatch';
@@ -40,6 +41,9 @@ const UPLOAD_CONCURRENCY_LIMIT = 3;
 const LARGE_UPLOAD_CONCURRENCY_LIMIT = 2; // the parts of both share the connections (partTransfer.ts)
 const MAX_UPLOAD_ATTEMPTS = 3;
 const UPLOAD_RETRY_BACKOFF_MS = [2000, 5000];
+// A video in parts continues where it stopped, so a lost connection is worth waiting for: about ten minutes in all.
+const LARGE_UPLOAD_ATTEMPTS = 15;
+const LARGE_UPLOAD_BACKOFF_MS = [3000, 10_000, 30_000, 45_000];
 const VIDEO_FILE_EXTENSIONS = new Set([
   '.mp4',
   '.mov',
@@ -613,7 +617,15 @@ export default function PipelineScreen() {
   const uploadItemWithRetry = async (item: UploadFileState): Promise<void> => {
     try {
       if (item.uploadMode === 'multipart') {
-        await uploadMultipartItem(item);
+        await withRetry(() => uploadMultipartItem(item), {
+          maxAttempts: LARGE_UPLOAD_ATTEMPTS,
+          backoffMs: LARGE_UPLOAD_BACKOFF_MS,
+          shouldRetry: isConnectionError,
+          wait: (ms) => {
+            updateUploadItem(item.id, { error: 'The connection was lost. Trying again by itself.' });
+            return waitForConnection(ms);
+          },
+        });
         return;
       }
 

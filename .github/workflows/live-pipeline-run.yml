@@ -134,3 +134,34 @@ jobs:
           gcloud run jobs describe sportreel-pipeline-runner --project=sportreel-test-lab --region=us-central1 --format=json |
             jq '.spec.template.spec.template.spec | {limits: .containers[0].resources.limits, timeout: .timeoutSeconds,
               volumes: [.volumes[]? | {name, emptyDir}], settings: [.containers[0].env[]? | select(.value) | .name]}'
+
+  # What the service and the database say about the uploads of the last day. No addresses, names or people.
+  uploads:
+    if: github.ref == 'refs/heads/main' && inputs.mode == 'inspect'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: ./.github/actions/gcp-database
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOYER_SA }}
+      - name: Uploads in the database
+        run: |
+          psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
+          select to_char(created_at, 'HH24:MI:SS') as created, to_char(updated_at, 'HH24:MI:SS') as updated, left(batch_id, 28) as batch,
+            upload_protocol, status, source_size_bytes / 1000000 as mb, completed_part_count as parts,
+            left(regexp_replace(coalesce(last_error, ''), '(raw/|https?://)[^[:space:]]+', '[address]', 'g'), 160) as last_error
+          from source_uploads where created_at > now() - interval '1 day' order by created_at desc limit 40;
+          select to_char(created_at, 'MM-DD HH24:MI:SS') as created, left(batch_id, 28) as batch, state, expected_file_count, actual_file_count, verified_file_count
+          from upload_batches order by created_at desc limit 8;
+          SQL
+      - name: Upload requests of the last two hours
+        if: always()
+        run: |
+          gcloud logging read 'resource.type="cloud_run_revision" AND logName:"run.googleapis.com%2Frequests" AND httpRequest.requestUrl:"/api/operator/upload"' \
+            --project=sportreel-test-lab --freshness=2h --limit=2000 --format=json > "$RUNNER_TEMP/requests.json"
+          jq -r '.[] | "\(.timestamp[11:16]) \(.httpRequest.status) \(.httpRequest.requestMethod) \(.httpRequest.requestUrl | sub("^https?://[^/]+"; "") | sub("[?].*"; ""))"' "$RUNNER_TEMP/requests.json" | sort | uniq -c | tail -80
