@@ -66,6 +66,23 @@ jobs:
           print(f"{len(videos)} originals, {len(waiting)} waiting, {sum(o['Size'] for o in waiting) / 1e9:.1f} GB")
           print("waiting by upload day:", dict(sorted(Counter(str(o["LastModified"])[:10] for o in waiting).items())))
           PY
+      - name: Uploads that have not finished
+        if: always()
+        run: |
+          export R2_ENDPOINT_URL="https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" PYTHONPATH=.
+          python3 - <<'PY'
+          from datetime import datetime, timezone
+          from integrations import r2_storage as r2
+          s3, bucket, now = r2._client(), r2._bucket(), datetime.now(timezone.utc)
+          for upload in s3.list_multipart_uploads(Bucket=bucket).get("Uploads", []):
+              parts = s3.list_parts(Bucket=bucket, Key=upload["Key"], UploadId=upload["UploadId"]).get("Parts", [])
+              print(f"started {(now - upload['Initiated']).total_seconds() / 60:.0f} min ago, {len(parts)} parts, "
+                    f"{sum(p['Size'] for p in parts) / 1e6:.0f} MB")
+              for part in parts[-8:]:
+                  print(f"  part {part['PartNumber']}: {part['Size'] / 1e6:.1f} MB, {(now - part['LastModified']).total_seconds() / 60:.1f} min ago")
+          newest = sorted(r2._list_objects(r2.RAW_PREFIX), key=lambda o: o["LastModified"])[-3:]
+          print("newest originals:", [str(o["LastModified"])[:19] for o in newest])
+          PY
       - name: Fetch the text reports of the run
         if: always()
         run: |
