@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireOperator } from '@/lib/operator-auth';
 import { dbClient } from '@/lib/database';
 import { listFolder } from '@/lib/google-drive';
-import { createR2SignedGetUrl, listR2Prefix, shouldUseR2Storage } from '@/lib/r2-storage';
+import { createR2SignedGetUrl, listR2Prefix, reviewCopyKey, shouldUseR2Storage } from '@/lib/r2-storage';
 import { evaluateDraftReviewPolicy, operatorQuestions } from '@/lib/draft-review-policy';
 import {
   loadAuthoritativeDraftPublishability,
@@ -112,13 +112,15 @@ export async function GET(req: NextRequest) {
 
   try {
     if (shouldUseR2Storage()) {
-      const files = await listR2Prefix('review/');
+      const [files, copies] = await Promise.all([listR2Prefix('review/'), listR2Prefix('previews/review/')]);
+      const copyKeys = new Set(copies.map((copy) => copy.key));
       const drafts: StorageDraft[] = files.map((f) => ({
         id: f.key,
         name: f.name,
         created_at: f.created_at,
         size: f.size,
-        watch_url: createR2SignedGetUrl(f.key),
+        // The draft is a 4K master, too heavy to stream; without a copy it is still watchable, slowly.
+        watch_url: createR2SignedGetUrl(copyKeys.has(reviewCopyKey(f)) ? reviewCopyKey(f) : f.key),
         storage_backend: 'r2',
         storage_key: f.key,
       }));

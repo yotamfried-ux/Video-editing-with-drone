@@ -85,6 +85,10 @@ Both only read. With `OPERATOR_SECRET` set, the first one also reads the operato
 
 The workflow `live-pipeline-run.yml` is started by hand, from `main`. `inspect` lists the latest runs with their errors and fetches the text reports of one; it only reads. `run` uploads the three archive videos of `e2e/live_footage.json` through the site, starts the live pipeline and checks that its drafts play. `retry` does the same for the failed run in `run_id`, on the videos already uploaded. It costs model money (the live job has no spending cap) and leaves its upload, run and drafts for the operator. It approves, publishes and deletes nothing.
 
+## Light copies of drafts
+
+The review screen plays a 720p copy from `previews/review/`, which the pipeline makes with each draft. The workflow `review-copies.yml`, started by hand from `main`, makes it for drafts that have none. The 4K draft is unchanged, and it is what gets approved and delivered.
+
 ## Manual rollback
 
 ```bash

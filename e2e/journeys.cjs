@@ -288,6 +288,12 @@ async function operator(browser, signedIn) {
     check((await approve({ file_id: mixed })).status === 409, 'approved without an answer');
     check((await approve({ file_id: mixed, confirmed_for: 'older' })).status === 409, 'approved with an answer about another version');
   });
+  await step('a draft is watched in its light copy, never in the copy of an older version', async () => {
+    const { drafts } = (await api('/api/operator/drafts')).body;
+    const plays = (name) => new URL(drafts.find((draft) => draft.name === name).watch_url).pathname;
+    check(plays('surf_maya_part1.mp4').includes('/previews/review/'), 'the light copy is not used');
+    check(plays('surf_dan_part1.mp4').endsWith('/review/surf_dan_part1.mp4') && !plays('surf_dan_part1.mp4').includes('previews'), 'an old copy is used');
+  });
   await step('the operator approves a draft', async () => {
     await open('review');
     await page.getByTestId('review-approve-surf_maya_part1_mp4').click();

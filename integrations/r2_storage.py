@@ -362,6 +362,8 @@ def upload_draft(draft_path: str, draft_name: str) -> str:
     from integrations.reel_store import revoke_draft_publishability
     revoke_draft_publishability(key)
     upload_object(draft_path, key, "video/mp4")
+    from integrations import review_copy
+    review_copy.publish(draft_path, draft_name)
     return key
 
 
