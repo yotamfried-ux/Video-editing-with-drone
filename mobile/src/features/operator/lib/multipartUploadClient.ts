@@ -1,6 +1,8 @@
 import { browserSourceReader } from './browserSourceReader';
 import { operatorFetch } from './operatorApi';
+import { PARALLEL_PARTS, putPart, waitForConnection, withTransferSlot } from './partTransfer';
 import { isRetryableUploadError, withRetry } from './uploadQueue';
+import { countSentBytes } from './uploadStore';
 import {
   findDurableMultipartUpload,
   getOrCreatePendingMultipartStart,
@@ -11,8 +13,9 @@ import {
   type DurableMultipartUpload,
 } from './multipartUploadLedger';
 
-const MAX_PART_ATTEMPTS = 3;
-const PART_RETRY_BACKOFF_MS = [2000, 5000];
+const MAX_PART_ATTEMPTS = 6;
+const PART_RETRY_BACKOFF_MS = [2000, 5000, 10_000, 20_000, 30_000];
+const PROGRESS_INTERVAL_MS = 500;
 
 type MultipartStartResponse = {
   ok: boolean;
@@ -101,13 +104,14 @@ function emit(
   ledger: DurableMultipartUpload | null,
   stage: LargeUploadProgress['stage'],
   uploadedParts: number,
-  totalParts: number
+  totalParts: number,
+  progress = totalParts > 0 ? uploadedParts / totalParts : 0
 ): void {
   input.onProgress?.({
     stage,
     uploadedParts,
     totalParts,
-    progress: totalParts > 0 ? uploadedParts / totalParts : 0,
+    progress,
     uploadId: ledger?.uploadId,
     batchId: ledger?.batchId,
   });
@@ -214,7 +218,8 @@ async function reconcileWithServer(
 
 async function uploadOnePart(
   ledger: DurableMultipartUpload,
-  partNumber: number
+  partNumber: number,
+  onSent: (sentBytes: number) => void
 ): Promise<DurableMultipartPart> {
   const offset = (partNumber - 1) * ledger.partSizeBytes;
   const expectedSize = expectedPartSize(ledger, partNumber);
@@ -222,36 +227,27 @@ async function uploadOnePart(
   let recorded: DurableMultipartPart | null = null;
   await withRetry(
     async () => {
-      const partTarget = await operatorFetch<MultipartPartUrlResponse>(
-        '/api/operator/upload/multipart/part-url',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ upload_id: ledger.uploadId, part_number: partNumber }),
+      const etag = await withTransferSlot(async () => {
+        onSent(0);
+        const partTarget = await operatorFetch<MultipartPartUrlResponse>(
+          '/api/operator/upload/multipart/part-url',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ upload_id: ledger.uploadId, part_number: partNumber }),
+          }
+        );
+        if (partTarget.size_bytes !== expectedSize) {
+          throw new Error(`Part ${partNumber} size changed: expected ${expectedSize}, server returned ${partTarget.size_bytes}.`);
         }
-      );
-      if (partTarget.size_bytes !== expectedSize) {
-        throw new Error(`Part ${partNumber} size changed: expected ${expectedSize}, server returned ${partTarget.size_bytes}.`);
-      }
 
-      const bytes = await browserSourceReader.readRange(ledger.sourceUri, offset, expectedSize);
-      if (bytes.byteLength !== expectedSize) {
-        throw new Error(`Part ${partNumber} read returned ${bytes.byteLength} bytes; expected ${expectedSize}.`);
-      }
+        const bytes = await browserSourceReader.readRange(ledger.sourceUri, offset, expectedSize);
+        if (bytes.byteLength !== expectedSize) {
+          throw new Error(`Part ${partNumber} read returned ${bytes.byteLength} bytes; expected ${expectedSize}.`);
+        }
 
-      const response = await fetch(partTarget.upload_url, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/octet-stream' },
-        body: bytes as unknown as BodyInit,
+        return putPart(partTarget.upload_url, bytes, partNumber, onSent);
       });
-      if (!response.ok) {
-        throw new Error(`R2 part ${partNumber} upload failed with status ${response.status}.`);
-      }
-
-      const etag = response.headers.get('etag')?.trim();
-      if (!etag) {
-        throw new Error(`R2 part ${partNumber} response did not expose the exact ETag.`);
-      }
 
       await operatorFetch('/api/operator/upload/multipart/record-part', {
         method: 'POST',
@@ -270,6 +266,7 @@ async function uploadOnePart(
       maxAttempts: MAX_PART_ATTEMPTS,
       backoffMs: PART_RETRY_BACKOFF_MS,
       shouldRetry: isRetryableUploadError,
+      wait: waitForConnection,
     }
   );
 
@@ -299,18 +296,50 @@ async function resumeUpload(
 
   try {
     const completed = new Map(ledger.completedParts.map((part) => [part.partNumber, part]));
+    const missing: number[] = [];
     for (let partNumber = 1; partNumber <= ledger.expectedPartCount; partNumber += 1) {
-      if (completed.has(partNumber)) continue;
-      const part = await uploadOnePart(ledger, partNumber);
-      completed.set(partNumber, part);
-      ledger = await upsertDurableMultipartUpload({
-        ...ledger,
-        status: 'uploading',
-        completedParts: [...completed.values()].sort((left, right) => left.partNumber - right.partNumber),
-        lastError: null,
-      });
-      emit(input, ledger, 'uploading', completed.size, ledger.expectedPartCount);
+      if (!completed.has(partNumber)) missing.push(partNumber);
     }
+
+    const inFlight = new Map<number, number>();
+    let lastShown = 0;
+    const showProgress = (force = false) => {
+      if (!force && Date.now() - lastShown < PROGRESS_INTERVAL_MS) return;
+      lastShown = Date.now();
+      const sent = [...completed.values()].reduce((sum, part) => sum + part.sizeBytes, 0)
+        + [...inFlight.values()].reduce((sum, bytes) => sum + bytes, 0);
+      emit(input, ledger, 'uploading', completed.size, ledger.expectedPartCount, Math.min(1, sent / ledger.sourceSizeBytes));
+    };
+
+    let failed = false;
+    const sendParts = async () => {
+      while (missing.length && !failed) {
+        const partNumber = missing.shift() as number;
+        try {
+          const part = await uploadOnePart(ledger, partNumber, (sent) => {
+            countSentBytes(sent - (inFlight.get(partNumber) ?? 0));
+            inFlight.set(partNumber, sent);
+            showProgress();
+          });
+          completed.set(partNumber, part);
+          inFlight.delete(partNumber);
+          ledger = await upsertDurableMultipartUpload({
+            ...ledger,
+            status: 'uploading',
+            completedParts: [...completed.values()].sort((left, right) => left.partNumber - right.partNumber),
+            lastError: null,
+          });
+          showProgress(true);
+        } catch (error) {
+          failed = true;
+          throw error;
+        }
+      }
+    };
+    // Every worker ends before an error is reported, so a retry never meets a part that is still on its way.
+    const workers = await Promise.allSettled(Array.from({ length: Math.min(PARALLEL_PARTS, missing.length) }, sendParts));
+    const broken = workers.find((worker): worker is PromiseRejectedResult => worker.status === 'rejected');
+    if (broken) throw broken.reason;
 
     ledger = await upsertDurableMultipartUpload({
       ...ledger,
@@ -354,13 +383,23 @@ export async function uploadLargeFile(
     sourceUri: input.sourceUri,
     sourceSizeBytes: source.sizeBytes,
   });
-  if (existing) return resumeUpload(input, existing);
+  if (existing && (!input.batchId || existing.batchId === input.batchId)) return resumeUpload(input, existing);
+  if (existing) {
+    // Left over from another selection. Its parts belong to that batch, so this video starts again in the new one.
+    await operatorFetch('/api/operator/upload/multipart/abort', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ upload_id: existing.uploadId, reason: 'selected_again_in_another_batch' }),
+    }).catch(() => undefined);
+    await removeDurableMultipartUpload(existing.localId);
+  }
 
   const pendingStart = await getOrCreatePendingMultipartStart({
     sourceUri: input.sourceUri,
     sourceFilename: input.filename,
     mimeType: input.mimeType,
     sourceSizeBytes: source.sizeBytes,
+    batchId: input.batchId ?? null,
   });
 
   emit(input, null, 'starting', 0, 0);

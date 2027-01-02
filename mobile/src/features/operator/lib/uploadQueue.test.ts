@@ -1,4 +1,4 @@
-import {
+import { isConnectionError,
   assignSharedUploadBatchId,
   createClientBatchId,
   hasIncompleteUploads,
@@ -274,5 +274,20 @@ describe('runQueue', () => {
     const retryPass = await runQueue(failedItems, worker, 3);
 
     expect(retryPass.every((r) => r.status === 'fulfilled')).toBe(true);
+  });
+});
+
+describe('isConnectionError', () => {
+  it('waits for a lost line or a busy server, in the words of every browser', () => {
+    for (const message of ['Failed to fetch', 'Load failed', 'NetworkError when attempting to fetch resource.', 'Network error while sending part 3.', 'API timeout after 15000ms: /x', 'R2 part 3 upload failed with status 503.']) {
+      expect(isConnectionError(new Error(message))).toBe(true);
+    }
+  });
+
+  it('does not wait for a refusal or a file that changed', () => {
+    for (const message of ['R2 part 3 upload failed with status 403.', 'Part 3 size changed: expected 1, server returned 2.']) {
+      expect(isConnectionError(new Error(message))).toBe(false);
+    }
+    expect(isConnectionError(Object.assign(new Error('sealed'), { status: 409 }))).toBe(false);
   });
 });

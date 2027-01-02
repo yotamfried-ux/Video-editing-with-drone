@@ -33,6 +33,7 @@ export type PendingMultipartStart = {
   sourceFilename: string;
   mimeType: string;
   sourceSizeBytes: number;
+  batchId?: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -148,6 +149,7 @@ export function getOrCreatePendingMultipartStart(input: {
   sourceFilename: string;
   mimeType: string;
   sourceSizeBytes: number;
+  batchId: string | null;
 }): Promise<PendingMultipartStart> {
   return serializeMutation(async () => {
     const ledger = await readLedger();
@@ -155,6 +157,7 @@ export function getOrCreatePendingMultipartStart(input: {
       pending.sourceUri === input.sourceUri
       && pending.sourceSizeBytes === input.sourceSizeBytes
       && pending.sourceFilename === input.sourceFilename
+      && (pending.batchId ?? null) === input.batchId
     ));
     if (existing) return existing;
 
@@ -166,6 +169,7 @@ export function getOrCreatePendingMultipartStart(input: {
       sourceFilename: input.sourceFilename,
       mimeType: input.mimeType,
       sourceSizeBytes: input.sourceSizeBytes,
+      batchId: input.batchId,
       createdAt: now,
       updatedAt: now,
     };

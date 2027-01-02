@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { View, StyleSheet, ScrollView, Pressable } from 'react-native';
 import { useRouter, usePathname } from 'expo-router';
 import { Text } from '@/shared/components/Text';
+import { UploadBanner } from './UploadBanner';
 import { useOperatorUnlock } from '@/features/operator/hooks/useOperatorUnlock';
 import { ui } from '@/shared/lib/ui';
 import { Colors, Spacing, Radius } from '@/shared/constants/theme';
@@ -65,6 +66,7 @@ export function OperatorNav() {
           );
         })}
       </ScrollView>
+      <UploadBanner />
     </View>
   );
 }

@@ -16,15 +16,17 @@ def require(source: str, tokens: list[str], label: str) -> None:
 
 
 require(screen, [
-    "uploadLargeFile({", "LARGE_UPLOAD_CONCURRENCY_LIMIT = 1", "registerBrowserSourceFile",
-    "beforeunload", "pipeline-upload-keep-open", "await uploadSelectedItems(", "Retry",
+    "uploadLargeFile({", "LARGE_UPLOAD_CONCURRENCY_LIMIT = 2", "registerBrowserSourceFile",
+    "selectionToContinue(", "pipeline-upload-keep-open", "await uploadSelectedItems(", "Retry",
 ], "upload screen")
 require(client, [
     "findDurableMultipartUpload", "reconcileWithServer", "completed_parts", "browserSourceReader.readRange",
-    "MAX_PART_ATTEMPTS = 3", "'/api/operator/upload/multipart/part-url'", "'/api/operator/upload/multipart/record-part'",
+    "MAX_PART_ATTEMPTS = 6", "'/api/operator/upload/multipart/part-url'", "'/api/operator/upload/multipart/record-part'",
     "'/api/operator/upload/multipart/complete'", "'/api/operator/upload/multipart/cleanup'",
-    "response.headers.get('etag')", "removeDurableMultipartUpload",
+    "withTransferSlot(", "putPart(", "waitForConnection", "removeDurableMultipartUpload",
 ], "resumable multipart client")
+require((OPERATOR / "partTransfer.ts").read_text(encoding="utf-8"), ["PARALLEL_PARTS = 6", "getResponseHeader('etag')", "STALL_MS"], "parallel parts")
+require((OPERATOR / "uploadStore.ts").read_text(encoding="utf-8"), ["beforeunload", "wakeLock"], "upload that outlives its screen")
 require(ledger, [
     "sportreel:multipart-upload-ledger:v1", "uploadId: string", "completedParts: DurableMultipartPart[]",
     "AsyncStorage.setItem", "serializeMutation",
