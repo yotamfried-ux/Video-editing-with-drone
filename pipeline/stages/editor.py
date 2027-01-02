@@ -19,6 +19,7 @@ from pathlib import Path
 
 import config
 from integrations import event_funnel as _funnel
+from pipeline import render_failures
 from pipeline.event_length import usable_window
 from pipeline.window_policy import MAX_NORMAL_WINDOW
 from integrations.ffmpeg import (
@@ -1155,11 +1156,13 @@ def cut_clip(
         if r.returncode != 0:
             logger.error("FFmpeg clip %d: %s", index, r.stderr[-1500:])
             print(f"❌ Clip {index} failed: {r.stderr[-300:]}")
+            render_failures.note(r.returncode, r.stderr)
             _remove_partial()
             return None
         return out
     except subprocess.TimeoutExpired:
         print(f"❌ Clip {index} timed out")
+        render_failures.note(None, "timed out")
         _remove_partial()
         return None
     except FileNotFoundError:
@@ -1501,6 +1504,7 @@ def compile_reel(
         if r.returncode != 0:
             logger.error("Reel compile: %s", r.stderr[-2000:])
             print(f"❌ Compile failed: {r.stderr[-400:]}")
+            render_failures.note(r.returncode, r.stderr)
             return None
 
         size_mb = os.path.getsize(output_path) / 1_000_000
@@ -1509,6 +1513,7 @@ def compile_reel(
 
     except subprocess.TimeoutExpired:
         print("❌ Compilation timed out")
+        render_failures.note(None, "timed out")
         return None
     except Exception as e:
         logger.error("Reel compile unexpected: %s", e)

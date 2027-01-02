@@ -89,6 +89,10 @@ The workflow `live-pipeline-run.yml` is started by hand, from `main`. `inspect` 
 
 The review screen plays a 720p copy from `previews/review/`, which the pipeline makes with each draft. The workflow `review-copies.yml`, started by hand from `main`, makes it for drafts that have none. The 4K draft is unchanged, and it is what gets approved and delivered.
 
+## Size of a run
+
+The pipeline job has 8 CPUs and 32 GB of memory, set at each release. Cloud Run keeps temporary files in memory, so one run holds up to about 14 GB of footage and refuses more before it pays for anything. A source whose reel could not be rendered stays waiting.
+
 ## Manual rollback
 
 ```bash

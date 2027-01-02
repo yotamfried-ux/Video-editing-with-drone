@@ -31,6 +31,8 @@ from integrations.stage_timer import timed as _timed
 from integrations import event_funnel as _event_funnel
 
 _raw_create_reel = create_reel
+from pipeline import render_failures as _render_failures  # noqa: E402
+
 _raw_compile_multi_source_reel = compile_multi_source_reel
 
 
@@ -42,9 +44,11 @@ def create_reel(*args, **kwargs):  # noqa: F811 - timed wrapper over the editor 
 def compile_multi_source_reel(*args, **kwargs):  # noqa: F811
     # Every cluster compile (including the context-QA and re-edit paths that replace _compile_clusters) goes
     # through here, so this is where events in and reels out are recorded per athlete.
+    errors_before = _render_failures.count()
     with _timed("render_reels", athlete=kwargs.get("athlete_label", "")):
         reels = _raw_compile_multi_source_reel(*args, **kwargs)
     appearances = args[0] if args else kwargs.get("appearances")
+    _render_failures.record(appearances, kwargs.get("athlete_label", ""), reels, errors_before)
     _event_funnel.record_compile(kwargs.get("athlete_label", ""), appearances, reels)
     return reels
 
@@ -946,6 +950,18 @@ def _note_no_rides(videos: list[dict], clip_analyses: list[dict]) -> None:
     no_rides = len(clip_analyses) == len(videos)
 
 
+def _finish_sources(clip_analyses: list[dict]) -> None:
+    """Close the sources of this run. One whose reel could not be rendered stays waiting for the next run."""
+    unrendered = _render_failures.sources()
+    for ca in clip_analyses:
+        try: os.remove(ca["path"])
+        except OSError: pass
+        if ca["path"] in unrendered:
+            print(f"⚠️ '{ca['meta']['name']}' stays waiting: its reel could not be rendered")
+            continue
+        mark_as_processed(ca["meta"]["id"])
+
+
 def _process_clips_session(videos: list[dict]) -> int:
     print(f"\n{'='*60}")
     print(f"🎬 Clips session: {len(videos)} clip(s)")
@@ -974,10 +990,7 @@ def _process_clips_session(videos: list[dict]) -> int:
     fn_to_id = {Path(ca["path"]).name: ca["meta"]["id"] for ca in clip_analyses}
     drafts = _compile_clusters(clusters, activity, fn_to_id)
     _drain_and_flag(fn_to_id)
-    for ca in clip_analyses:
-        try: os.remove(ca["path"])
-        except OSError: pass
-        mark_as_processed(ca["meta"]["id"])
+    _finish_sources(clip_analyses)
     return drafts
 
 
@@ -1014,10 +1027,7 @@ def _process_mixed_session(videos: list[dict]) -> int:
     fn_to_id = {Path(ca["path"]).name: ca["meta"]["id"] for ca in clip_analyses}
     drafts = _compile_clusters(clusters, activity, fn_to_id)
     _drain_and_flag(fn_to_id)
-    for ca in clip_analyses:
-        try: os.remove(ca["path"])
-        except OSError: pass
-        mark_as_processed(ca["meta"]["id"])
+    _finish_sources(clip_analyses)
     return drafts
 
 

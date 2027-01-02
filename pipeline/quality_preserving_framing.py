@@ -23,6 +23,8 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
+from pipeline import render_failures
+
 logger = logging.getLogger(__name__)
 
 OUTPUT_WIDTH = 2160
@@ -694,9 +696,11 @@ def _encode_clip(out: str, video_path: str, start: float, duration: float, filte
         completed = subprocess.run(command, capture_output=True, text=True, timeout=900)
     except (OSError, subprocess.TimeoutExpired) as exc:
         logger.error("4K framing render failed for %s: %s", video_path, exc)
+        render_failures.note(None, str(exc))
         return None
     if completed.returncode != 0:
         logger.error("4K framing render failed: %s", completed.stderr[-1500:])
+        render_failures.note(completed.returncode, completed.stderr)
         try:
             os.remove(out)
         except OSError:
