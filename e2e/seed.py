@@ -72,6 +72,8 @@ with psycopg.connect(DATABASE_URL, autocommit=True) as conn, conn.cursor() as cu
     # Somebody is paying for clip 6 right now. Cleaning must keep its files, and those of the sold clip 7.
     cur.execute("INSERT INTO purchases(reel_id, token, amount_ils) SELECT id, token, 4900 FROM reels WHERE token = 'demo-reel-0006'")
     draft(cur, "surf_maya_part1.mp4", publishable=True, verdict="PASS", revision="r1")
+    put(f"previews/review/{len(video)}_surf_maya_part1.mp4")
+    put("previews/review/1_surf_dan_part1.mp4")  # of an older version of that draft
     draft(cur, "surf_two_videos_part1.mp4", publishable=False, verdict="PASS", revision="r2",
           issues=[UNCONFIRMED, "qa_gate_review_required"],
           reasons=["qa_gate:IDENTITY_UNCONFIRMED: the same athlete across these sources was not independently confirmed (x)",

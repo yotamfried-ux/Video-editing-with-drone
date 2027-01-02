@@ -281,6 +281,9 @@ export async function abortR2MultipartUpload(key: string, multipartUploadId: str
   }
 }
 
+/** The light copy of a draft for the review screen, made by integrations/review_copy.py (same rule there). */
+export const reviewCopyKey = (draft: { name: string; size: number | null }) => `previews/review/${draft.size}_${draft.name}`;
+
 export async function listR2Prefix(prefix: string): Promise<R2Object[]> {
   const objects: R2Object[] = [];
   let token = '';

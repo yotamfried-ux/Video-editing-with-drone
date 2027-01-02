@@ -9,6 +9,9 @@ on:
     paths:
       - 'integrations/r2_storage.py'
       - 'integrations/source_uploads.py'
+      - 'integrations/review_copy.py'
+      - 'scripts/make_review_copies.py'
+      - 'scripts/test_review_copy.py'
       - 'pipeline/r2_batch_scope.py'
       - 'pipeline/source_upload_dedup.py'
       - 'scripts/reset_and_rerun.py'
@@ -44,6 +47,10 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check boto3 "moto[server]" pyyaml python-dotenv httplib2 \
             google-api-python-client google-auth google-auth-httplib2 google-auth-oauthlib
+      - name: A draft has a light copy for the review screen
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+          python scripts/test_review_copy.py
       - name: RAW permanence (run -> re-run -> reset -> dedup -> guard -> legacy copy-back)
         run: python scripts/test_raw_permanence_e2e.py
       - name: RAW recovery planner (read-only plan, copy-only apply)
