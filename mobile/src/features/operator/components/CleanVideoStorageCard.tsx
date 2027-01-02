@@ -10,6 +10,8 @@ import {
   runCleanVideoStorage,
 } from '../lib/cleanVideoStorage';
 import type { StorageCleanPreviewResponse, StorageCleanRun } from '../types/contracts';
+import { saveUploadSelection } from '@/features/operator/lib/uploadSelection';
+import { isUploading, useUploads } from '@/features/operator/lib/uploadStore';
 
 type Phase =
   | { name: 'idle' }
@@ -41,6 +43,8 @@ export function CleanVideoStorageCard() {
     setPhase({ name: 'running', run: null });
     try {
       const outcome = await runCleanVideoStorage((run) => setPhase({ name: 'running', run }), undefined, resumeRunId);
+      // Cleaning closes unfinished uploads on the server, so there is nothing left to continue.
+      if (outcome.kind === 'success') await saveUploadSelection(null);
       if (outcome.kind === 'success') setPhase({ name: 'success', run: outcome.run });
       else if (outcome.kind === 'failed') setPhase({ name: 'failed', run: outcome.run });
       else setPhase({ name: 'interrupted', runId: outcome.runId, error: outcome.error });
@@ -49,6 +53,7 @@ export function CleanVideoStorageCard() {
     }
   }, []);
 
+  const uploading = useUploads((state) => isUploading(state.items));
   const close = () => { if (phase.name !== 'running') setPhase({ name: 'idle' }); };
   const modalVisible = phase.name !== 'idle';
   const inv = phase.name === 'confirm' ? phase.preview?.inventory : null;
@@ -57,7 +62,7 @@ export function CleanVideoStorageCard() {
     <Card bordered style={{ gap: Spacing.sm }}>
       <Text variant="title">Clean Video Storage / נקה חומר וידאו</Text>
       <Text variant="caption" color={Colors.textSecondary}>
-        Start a new game/batch with a clean video environment. Removes the previous job's video files.
+        Start a new game/batch with a clean video environment. Removes the previous job's drafts and clips. Your original uploads are always kept. Not available while videos upload.
       </Text>
       <Button
         testID="clean-video-storage-open"
@@ -65,7 +70,7 @@ export function CleanVideoStorageCard() {
         // Outlined, not filled: it opens a confirmation and must not be the loudest thing on the screen.
         variant="secondary"
         onPress={open}
-        disabled={phase.name === 'running' || phase.name === 'loading_preview'}
+        disabled={uploading || phase.name === 'running' || phase.name === 'loading_preview'}
         style={{ minHeight: 44, borderColor: Colors.danger }}
       />
 

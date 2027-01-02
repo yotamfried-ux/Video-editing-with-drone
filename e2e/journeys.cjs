@@ -205,6 +205,14 @@ async function operator(browser, signedIn) {
   page = await newPage(browser, DESKTOP, await signedIn.context().storageState({ indexedDB: true }));
   const open = (screen) => page.getByTestId(`operator-nav-${screen}`).click();
 
+  // After a reload the console is locked; the secret is still stored on the device.
+  const unlock = async () => {
+    await page.goto(`${BASE}/profile`);
+    const logo = page.getByTestId('profile-operator-entry');
+    for (let i = 0; i < 5; i += 1) await logo.click();
+    await page.getByTestId('operator-nav-pipeline').first().waitFor();
+    await open('pipeline');
+  };
   await step('the operator unlocks the console with the secret', async () => {
     await page.goto(`${BASE}/profile`);
     const logo = page.getByTestId('profile-operator-entry');
@@ -261,6 +269,51 @@ async function operator(browser, signedIn) {
     files.forEach((file) => fs.rmSync(file));
     check(parts.length > 2, `only ${parts.length} parts were sent`);
     await shot('upload-desktop');
+    await closeMessages();
+  });
+  await step('a cut upload goes on in parallel on other screens, and continues after the tab was closed', async () => {
+    const names = ['cut-1.mp4', 'cut-2.mp4'];
+    const files = names.map((name, index) => {
+      const file = path.join(OUT, name);
+      fs.writeFileSync(file, Buffer.alloc((index ? 50 : 90) * 1_048_576, 8 + index));
+      return file;
+    });
+    const sent = [];
+    let travelling = 0;
+    let most = 0;
+    let cut = true;
+    await page.route(/partNumber=/, async (route) => {
+      const url = new URL(route.request().url());
+      const part = `${url.pathname.slice(-9)}#${url.searchParams.get('partNumber')}`;
+      most = Math.max(most, travelling += 1);
+      if (cut && !part.endsWith('#1')) return; // never answered: the line is cut after the first part of each video
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      sent.push(part);
+      await route.continue().catch(() => {});
+      travelling -= 1;
+    });
+    const reserved = [];
+    page.on('request', (r) => r.method() === 'POST' && r.url().endsWith('/operator/upload/batch') && reserved.push(r.postDataJSON().batch_id));
+    await choose(files);
+    await open('pricing');
+    await page.getByTestId('upload-banner').waitFor();
+    for (let i = 0; i < 60 && sent.length < 2; i += 1) await page.waitForTimeout(250);
+    check(sent.length === 2 && most >= 5, `${sent.length} parts arrived, ${most} travelled together`);
+    await page.waitForTimeout(1500); // the arrived parts are written down
+    await shot('upload-banner-desktop');
+    await open('pipeline');
+    await page.getByText('cut-1.mp4').waitFor();
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.reload();
+    cut = false;
+    if (!/pipeline/.test(page.url()) || !(await page.getByTestId('pipeline-upload-gallery').isVisible().catch(() => false))) await unlock();
+    await page.getByTestId('pipeline-upload-stopped').waitFor();
+    await choose(files);
+    await page.getByTestId('upload-item-status-verified').nth(1).waitFor({ timeout: 60_000 });
+    await page.unroute(/partNumber=/);
+    files.forEach((file) => fs.rmSync(file));
+    check(reserved.length === 1, 'the continued upload opened a second batch');
+    check(new Set(sent).size === sent.length, 'a part that had arrived was sent again');
     await closeMessages();
   });
   await step('a run is requested once, and a second one is refused', async () => {
@@ -335,7 +388,7 @@ async function operator(browser, signedIn) {
     await db.end();
     const stored = async (prefix) => (await (await fetch(`${process.env.R2_ENDPOINT_URL}/${process.env.R2_BUCKET}?list-type=2&prefix=${prefix}`)).text()).split('<Key>').length - 1;
     const originals = await stored('raw/');
-    check(originals === 3 && await stored('review/') > 0, 'the uploads and drafts are not in storage');
+    check(originals === 5 && await stored('review/') > 0, 'the uploads and drafts are not in storage');
     await open('pipeline');
     await page.getByTestId('clean-video-storage-open').click();
     await page.getByTestId('clean-video-storage-preview').waitFor();

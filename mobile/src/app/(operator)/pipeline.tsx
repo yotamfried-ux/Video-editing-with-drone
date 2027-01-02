@@ -21,6 +21,8 @@ import { usePipelineStatus } from '@/features/operator/hooks/usePipelineStatus';
 import { operatorFetch } from '@/features/operator/lib/operatorApi';
 import { uploadLargeFile } from '@/features/operator/lib/multipartUploadClient';
 import { hasIncompleteUploads, isRetryableUploadError, runQueue, withRetry } from '@/features/operator/lib/uploadQueue';
+import { loadUploadSelection, markSelectionVerified, saveUploadSelection, selectionToContinue, type UploadSelection } from '@/features/operator/lib/uploadSelection';
+import { countSentBytes, isUploading, useUploads, type UploadFileState, type UploadItemStatus } from '@/features/operator/lib/uploadStore';
 import { reserveUploadBatch, uploadedBatchToRun } from '@/features/operator/lib/uploadBatch';
 import type {
   OperatorUploadInitResponse,
@@ -35,7 +37,7 @@ import { Colors, Spacing, WIDE_BREAKPOINT } from '@/shared/constants/theme';
 
 const STAGES = ['idle', 'downloading', 'analyzing', 'editing', 'qa', 'uploading', 'done'];
 const UPLOAD_CONCURRENCY_LIMIT = 3;
-const LARGE_UPLOAD_CONCURRENCY_LIMIT = 1;
+const LARGE_UPLOAD_CONCURRENCY_LIMIT = 2; // the parts of both share the connections (partTransfer.ts)
 const MAX_UPLOAD_ATTEMPTS = 3;
 const UPLOAD_RETRY_BACKOFF_MS = [2000, 5000];
 const VIDEO_FILE_EXTENSIONS = new Set([
@@ -61,24 +63,6 @@ type UploadSession = OperatorUploadInitResponse & {
 
 type UploadInit = UploadSession & {
   uploads?: UploadSession[];
-};
-
-type UploadItemStatus = 'queued' | 'initializing' | 'uploading' | 'verified' | 'failed';
-type UploadMode = 'single_put' | 'multipart';
-
-type UploadFileState = {
-  id: string;
-  uri: string;
-  filename: string;
-  mimeType: string;
-  sourceSizeBytes?: number;
-  clientUploadId?: string;
-  progress: number;
-  status: UploadItemStatus;
-  batch_id?: string | null;
-  error?: string | null;
-  uploadMode?: UploadMode;
-  attempt?: number;
 };
 
 const GALLERY_UPLOAD_QUEUE_KEY = 'sportreel:gallery-upload-queue:v1';
@@ -326,10 +310,10 @@ export default function PipelineScreen() {
   const [requests, setRequests] = useState<ReprocessRow[]>([]);
   const [triggering, setTriggering] = useState(false);
   const [resetting, setResetting] = useState(false);
-  const [uploadItems, setUploadItems] = useState<UploadFileState[]>([]);
+  const { items: uploadItems, setItems: setUploadItems, batchId: activeBatchId, setBatchId: setActiveBatchId } = useUploads();
+  const [stoppedSelection, setStoppedSelection] = useState<UploadSelection | null>(null);
   const [lastRunId, setLastRunId] = useState<string | null>(null);
   const [runsRefreshKey, setRunsRefreshKey] = useState(0);
-  const [activeBatchId, setActiveBatchId] = useState<string | null>(null);
   const [lastBatchId, setLastBatchId] = useState<string | null>(null);
   const [restoredServerBatch, setRestoredServerBatch] = useState<{ batch_id: string; expected_file_count: number } | null>(null);
 
@@ -343,7 +327,7 @@ export default function PipelineScreen() {
         setRestoredServerBatch({ batch_id: batches[0].batch_id, expected_file_count: batches[0].expected_file_count });
       } else {
         setRestoredServerBatch(null);
-        if (batches.length === 0) setActiveBatchId(null);
+        if (batches.length === 0 && !useUploads.getState().items.length) setActiveBatchId(null);
       }
     } catch (error) {
       console.warn('SportReel durable batch restore failed', error);
@@ -360,6 +344,9 @@ export default function PipelineScreen() {
 
   useEffect(() => {
     let cancelled = false;
+    // Coming back to this screen during an upload: it is still running, there is nothing to restore.
+    if (useUploads.getState().items.length) return;
+    void loadUploadSelection().then((saved) => { if (!cancelled) setStoppedSelection(saved); });
     restoreGalleryUploadQueue()
       .then(async (restored) => {
         if (cancelled || !restored.length) return;
@@ -522,11 +509,16 @@ export default function PipelineScreen() {
     if (!browserFile) {
       throw new Error('Browser file handle is no longer in memory; re-select the video file to upload.');
     }
+    let lastPct = 0;
     const httpStatus = await browserPutWithProgress(
       session.uploadUrl,
       browserFile,
       item.mimeType,
-      (pct) => updateUploadItem(item.id, { progress: pct })
+      (pct) => {
+        countSentBytes(((pct - lastPct) / 100) * browserFile.size);
+        lastPct = pct;
+        updateUploadItem(item.id, { progress: pct });
+      }
     );
     if (httpStatus >= 300 || httpStatus === 0) {
       throw new Error(`Upload failed with status ${httpStatus}`);
@@ -644,16 +636,27 @@ export default function PipelineScreen() {
     }
   };
 
+  const finishItem = async (item: UploadFileState): Promise<void> => {
+    try {
+      await uploadItemWithRetry(item);
+      await markSelectionVerified(item.uri);
+    } catch (error) {
+      // The server no longer accepts this batch (for example after the storage was cleaned): the next pick starts anew.
+      if ((error as { status?: number }).status === 409) await saveUploadSelection(null);
+      throw error;
+    }
+  };
+
   const runUploadQueue = (items: UploadFileState[]): Promise<PromiseSettledResult<void>[]> => {
     const concurrencyLimit = items.some((item) => item.uploadMode === 'multipart')
       ? LARGE_UPLOAD_CONCURRENCY_LIMIT
       : UPLOAD_CONCURRENCY_LIMIT;
-    return runQueue(items, (item) => uploadItemWithRetry(item), concurrencyLimit);
+    return runQueue(items, (item) => finishItem(item), concurrencyLimit);
   };
 
   const retryUploadItem = async (item: UploadFileState) => {
     try {
-      await uploadItemWithRetry(item);
+      await finishItem(item);
     } catch (e) {
       handleOperatorError(e);
     }
@@ -677,21 +680,39 @@ export default function PipelineScreen() {
   };
 
   const uploadSelectedItems = async (items: UploadFileState[]) => {
-    setUploadItems(items);
-    const batchId = await reserveUploadBatch(
-      (body) => operatorFetch('/api/operator/upload/batch', { method: 'POST', body: JSON.stringify(body) }),
-      items.length,
-    );
-    for (const item of items) item.batch_id = batchId;
-    setActiveBatchId(batchId);
-    setUploadItems([...items]);
+    setStoppedSelection(null);
+    const stopped = selectionToContinue(await loadUploadSelection(), items.map((item) => item.uri));
+    if (stopped) {
+      // The same videos again after the upload was cut: same batch, and nothing that arrived is sent twice.
+      for (const item of items) {
+        const known = stopped.files.find((file) => file.uri === item.uri);
+        item.batch_id = stopped.batchId;
+        item.clientUploadId = known?.clientUploadId ?? item.clientUploadId;
+        if (known?.verified) Object.assign(item, { status: 'verified', progress: 100 });
+      }
+      setActiveBatchId(stopped.batchId);
+      setUploadItems([...items]);
+    } else {
+      setUploadItems(items);
+      const batchId = await reserveUploadBatch(
+        (body) => operatorFetch('/api/operator/upload/batch', { method: 'POST', body: JSON.stringify(body) }),
+        items.length,
+      );
+      for (const item of items) item.batch_id = batchId;
+      setActiveBatchId(batchId);
+      setUploadItems([...items]);
+      await saveUploadSelection(batchId ? {
+        batchId,
+        files: items.map((item) => ({ uri: item.uri, filename: item.filename, clientUploadId: item.clientUploadId ?? '', verified: false })),
+      } : null);
+    }
 
     try {
       // Persist gallery selections before the first network attempt so a
       // process death cannot erase the stable clientUploadId needed for an
       // idempotent retry.
       await persistGalleryUploadQueue(items);
-      const results = await runUploadQueue(items);
+      const results = await runUploadQueue(items.filter((item) => item.status !== 'verified'));
       const failed = results.filter((uploadResult) => uploadResult.status === 'rejected');
       if (failed.length) {
         showAlert('Some uploads failed', `${failed.length} of ${items.length} files failed after automatic part retries. Check the connection, then press Retry all failed.`);
@@ -732,15 +753,7 @@ export default function PipelineScreen() {
     await uploadSelectedItems(items);
   };
 
-  const uploadBusy = uploadItems.some((item) => ['queued', 'initializing', 'uploading'].includes(item.status));
-
-  // An upload runs in this tab, so closing it stops the upload: let the browser ask first.
-  useEffect(() => {
-    if (!uploadBusy) return;
-    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [uploadBusy]);
+  const uploadBusy = isUploading(uploadItems);
 
   const verifiedUploads = uploadItems.filter((item) => item.status === 'verified').length;
   const failedUploadCount = uploadItems.filter((item) => item.status === 'failed').length;
@@ -801,7 +814,12 @@ export default function PipelineScreen() {
             />
             {uploadBusy && (
               <Text testID="pipeline-upload-keep-open" variant="caption" color={Colors.textSecondary}>
-                Keep this tab open until every video is verified.
+                You can use other screens and other tabs meanwhile. Keep this tab open until every video is verified. If it closes, select the same videos again and the upload continues.
+              </Text>
+            )}
+            {!uploadBusy && stoppedSelection && (
+              <Text testID="pipeline-upload-stopped" variant="caption" color={Colors.accent}>
+                {`An upload stopped after ${stoppedSelection.files.filter((file) => file.verified).length} of ${stoppedSelection.files.length} videos. Select the same videos again to continue it.`}
               </Text>
             )}
             <Button testID="pipeline-reset" label={resetting ? 'Resetting...' : 'Reset and rerun'} onPress={confirmReset} disabled={busy} variant="secondary" style={{ minHeight: 44, borderColor: Colors.danger }} />
